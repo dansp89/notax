@@ -12,8 +12,6 @@ onMounted(reload)
 
 <template>
   <div class="grid grid-cols-1 gap-5">
-    <RouterLink :to="{ name: 'settings' }" class="justify-self-start py-1 text-sm font-medium text-brand underline-offset-4 hover:underline">Voltar para configurações</RouterLink>
-    <h1 class="text-2xl font-bold">Auditoria</h1>
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
     <UiCard v-if="items.length">
       <ol class="-my-2 divide-y divide-line">

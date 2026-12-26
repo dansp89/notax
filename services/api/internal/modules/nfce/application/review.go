@@ -21,7 +21,7 @@ func (s *Service) Update(ctx context.Context, a Actor, id identity.ID, c documen
 	if _, err := s.authorize(ctx, a, authorization.DocumentsUpdate); err != nil {
 		return Detail{}, err
 	}
-	var out documents.Detail
+	var out Detail
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		changes, err := documents.Apply(ctx, tx, a.WorkspaceID, a.UserID, domain.Model, id, c)
 		if err != nil {
@@ -33,10 +33,10 @@ func (s *Service) Update(ctx context.Context, a Actor, id identity.ID, c documen
 				return err
 			}
 		}
-		out, err = documents.Get(ctx, tx, a.WorkspaceID, domain.Model, id)
+		out, err = detail(ctx, tx, a.WorkspaceID, id)
 		return err
 	})
-	return withLookup(out), err
+	return out, err
 }
 
 func (s *Service) History(ctx context.Context, a Actor, id identity.ID, page httpx.Page) (httpx.List[documents.HistoryEntry], error) {

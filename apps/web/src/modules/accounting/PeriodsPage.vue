@@ -11,10 +11,7 @@ onMounted(reload)
 
 <template>
   <div class="grid grid-cols-1 gap-5">
-    <header>
-      <h1 class="text-2xl font-bold">Fechamentos</h1>
-      <p class="mt-1 text-sm text-muted">Confira as notas de cada mês e gere o pacote para a contabilidade.</p>
-    </header>
+    <p class="px-1 text-sm text-muted">Confira as notas de cada mês e gere o pacote para a contabilidade.</p>
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
     <UiAlert v-if="state.loaded && !items.length && !state.error">
       Os meses aparecem aqui quando há notas.
@@ -25,7 +22,7 @@ onMounted(reload)
         <li v-for="p in items" :key="p.id">
           <RouterLink
             :to="{ name: 'period', params: { id: p.id } }"
-            class="flex items-center justify-between gap-4 py-3 focus-visible:outline-2 focus-visible:outline-brand"
+            class="flex items-center justify-between gap-4 rounded-xl py-3 transition active:opacity-60 focus-visible:outline-2 focus-visible:outline-brand"
           >
             <div>
               <p class="font-medium tabular-nums">{{ formatCompetence(p.competence) }}</p>

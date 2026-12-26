@@ -36,11 +36,12 @@ const Prefix = "/api/v1"
 type App struct {
 	Handler http.Handler
 	Worker  *jobs.Worker
-	Routes  []string // "MÉTODO /caminho", para conferência com o contrato OpenAPI
+	Lookups *jobs.Worker // consultas externas, que podem demorar
+	Routes  []string     // "MÉTODO /caminho", para conferência com o contrato OpenAPI
 	pool    *pgxpool.Pool
 }
 
-func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, mail mailer.Mailer, files storage.FileStorage) (*App, error) {
+func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, mail mailer.Mailer, files storage.FileStorage, pages application.PageFetcher) (*App, error) {
 	limiter := ratelimit.New(cache)
 	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, workspace.CreateInitial)
 	if err != nil {
@@ -50,7 +51,8 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	shares := sharing.NewService(pool, limiter, mail, packages, cfg.AppURL, cfg.AppSecret)
 	handlers := auth.JobHandlers()
 	maps.Copy(handlers, shares.JobHandlers())
-	a := &App{pool: pool, Worker: jobs.NewWorker(pool, handlers)}
+	notes := application.NewService(pool, limiter, files, pages)
+	a := &App{pool: pool, Worker: jobs.NewWorker(pool, handlers), Lookups: jobs.NewWorker(pool, notes.JobHandlers())}
 
 	mux := http.NewServeMux()
 	handle := func(pattern string, h http.HandlerFunc) {
@@ -64,7 +66,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	shares.Routes(handle, auth.Require)
 	platform.Routes(pool, handle, auth.Require)
 	audittransport.Routes(pool, handle, auth.Require)
-	transport.Routes(application.NewService(pool, limiter, files), handle, auth.Require)
+	transport.Routes(notes, handle, auth.Require)
 
 	mux.HandleFunc("/", httpx.Handle(func(http.ResponseWriter, *http.Request) error { return apperr.NotFound() }))
 	mux.HandleFunc("GET /healthz", httpx.Handle(func(w http.ResponseWriter, _ *http.Request) error { return httpx.NoContent(w) }))
@@ -78,21 +80,8 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 		return httpx.NoContent(w)
 	}))
 
-	a.Handler = httpx.Middleware(cfg.TrustProxy, blockCrossOrigin(mux))
+	a.Handler = httpx.Middleware(cfg.TrustProxy, guardOrigin(mux))
 	return a, nil
-}
-
-// blockCrossOrigin complementa o SameSite=Strict. Requisições com Authorization
-// não dependem de cookies e, por isso, não estão sujeitas a CSRF.
-func blockCrossOrigin(next http.Handler) http.Handler {
-	protection := http.NewCrossOriginProtection()
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Authorization") == "" && protection.Check(r) != nil {
-			httpx.WriteError(w, r, apperr.New(apperr.KindForbidden, "CROSS_ORIGIN_BLOCKED", "Origem não autorizada."))
-			return
-		}
-		next.ServeHTTP(w, r)
-	})
 }
 
 // RunRetention remove registros temporários vencidos a cada hora.

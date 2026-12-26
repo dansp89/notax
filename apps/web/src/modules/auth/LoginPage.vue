@@ -2,10 +2,12 @@
 import { reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { UiAlert, UiButton, UiInput } from '@notax/ui'
+import { platform } from '../../lib/platform'
 import { authenticate } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 
 const router = useRouter()
+const server = platform.native && new URL(platform.native.server).host
 const form = reactive({ email: '', password: '' })
 const { state, run } = useAction()
 
@@ -27,5 +29,8 @@ const submit = () =>
       <RouterLink :to="{ name: 'register' }" class="py-2 font-medium text-brand underline-offset-4 hover:underline">Criar conta</RouterLink>
       <RouterLink :to="{ name: 'forgot' }" class="py-2 font-medium text-brand underline-offset-4 hover:underline">Esqueci a senha</RouterLink>
     </p>
+    <RouterLink v-if="server" :to="{ name: 'server' }" class="rounded-xl bg-line/40 px-4 py-3 text-center text-sm text-muted">
+      Servidor: <span class="font-medium break-all text-ink">{{ server }}</span>
+    </RouterLink>
   </form>
 </template>

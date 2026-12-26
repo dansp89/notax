@@ -99,6 +99,17 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 		}
 		return httpx.WriteJSON(w, http.StatusOK, out)
 	}))
+	handle("POST /nfce/documents/{id}/retry", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		out, err := s.Retry(r.Context(), a, id)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
 	handle("GET /nfce/documents/{id}/history", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
 		id, err := httpx.PathID(r, "id")
 		if err != nil {

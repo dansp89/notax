@@ -2,9 +2,10 @@ FROM oven/bun:1.4-alpine AS build
 WORKDIR /src
 COPY package.json bun.lock ./
 COPY apps/web/package.json apps/web/
+COPY apps/mobile/package.json apps/mobile/
 COPY packages/contracts/package.json packages/contracts/
 COPY packages/ui/package.json packages/ui/
-RUN bun install --frozen-lockfile
+RUN bun install --frozen-lockfile --filter @notax/web
 COPY packages packages
 COPY apps/web apps/web
 RUN bun run build

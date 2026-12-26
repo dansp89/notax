@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
-import { qrDecoder } from './decodeQr'
+import { platform } from '../../lib/platform'
+import { decodePhoto, frameDecoder } from './decodeQr'
 
 defineProps<{ busy: boolean }>()
 const emit = defineEmits<{ read: [value: string] }>()
@@ -25,6 +26,17 @@ onBeforeUnmount(stop)
 
 async function start() {
   stop()
+  const { native } = platform
+  if (native) {
+    error.value = ''
+    try {
+      const value = await native.scan()
+      if (value) emit('read', value)
+    } catch {
+      error.value = 'Não foi possível abrir a câmera. Confira a permissão nas configurações do aparelho ou escolha uma foto do QR Code.'
+    }
+    return
+  }
   const current = ++run
   error.value = ''
   active.value = true
@@ -38,7 +50,7 @@ async function start() {
     if ((track?.getCapabilities?.() as { torch?: boolean } | undefined)?.torch) torch.value = false
     video.value!.srcObject = opened
     await video.value!.play()
-    const decode = await qrDecoder()
+    const decode = frameDecoder()
     while (current === run) {
       const value = await decode(video.value!).catch(() => null)
       if (value && current === run) {
@@ -78,10 +90,10 @@ async function readImage(event: Event) {
   error.value = ''
   try {
     const bitmap = await createImageBitmap(file)
-    const value = await (await qrDecoder())(bitmap)
+    const value = await decodePhoto(bitmap)
     bitmap.close()
     if (value) emit('read', value)
-    else error.value = 'Nenhum QR Code encontrado na foto. Aproxime o código e evite reflexos.'
+    else error.value = 'Nenhum QR Code encontrado na foto. Aproxime o código e evite reflexos, ou digite a chave de acesso.'
   } catch {
     error.value = 'Não foi possível ler esta imagem.'
   }

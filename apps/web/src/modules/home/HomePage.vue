@@ -1,25 +1,45 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { UiAlert, UiButton, UiCard } from '@notax/ui'
-import { api } from '../../lib/api'
-import { roleLabels } from '../../lib/labels'
+import { computed, onMounted, ref } from 'vue'
+import { UiAlert, UiButton } from '@notax/ui'
+import AppIcon from '../../components/AppIcon.vue'
+import ListGroup from '../../components/ListGroup.vue'
+import NavRow from '../../components/NavRow.vue'
+import { api, type DocumentSummary, type FiscalPeriod, type Page } from '../../lib/api'
+import { countNotes, formatCompetence, formatMoney } from '../../lib/labels'
+import { pending } from '../../lib/captures'
 import { session, workspace } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
+import DocumentRow from '../documents/DocumentRow.vue'
 
 const sent = ref(false)
+const period = ref<FiscalPeriod>()
+const recent = ref<DocumentSummary[]>([])
 const { state, run } = useAction()
+const summary = useAction()
+const canCapture = computed(() => workspace.value && workspace.value.role !== 'viewer')
 const resend = () =>
   run(async () => {
     await api('POST', '/auth/email-verification')
     sent.value = true
   })
+onMounted(() => {
+  if (!workspace.value) return
+  void summary.run(async () => {
+    const [periods, documents] = await Promise.all([
+      api<Page<FiscalPeriod>>('GET', '/fiscal-periods?limit=1'),
+      api<Page<DocumentSummary>>('GET', '/nfce/documents?limit=5'),
+    ])
+    period.value = periods.items[0]
+    recent.value = documents.items
+  })
+})
 </script>
 
 <template>
   <div class="grid grid-cols-1 gap-5">
-    <header>
-      <h1 class="text-2xl font-bold">Olá, {{ session.user?.name }}</h1>
-      <RouterLink v-if="session.user?.systemRole === 'develop'" :to="{ name: 'develop' }" class="inline-block py-1 text-sm font-medium text-brand underline-offset-4 hover:underline">Administrar a instalação</RouterLink>
+    <header class="px-1">
+      <h1 class="text-2xl font-bold tracking-tight break-words">Olá, {{ session.user?.name }}</h1>
+      <p v-if="workspace" class="truncate text-muted">{{ workspace.name }}</p>
     </header>
     <UiAlert v-if="session.user && !session.user.emailVerified">
       <p>Confirme seu e-mail pelo link enviado para <strong class="break-all">{{ session.user.email }}</strong>.</p>
@@ -27,13 +47,42 @@ const resend = () =>
       <UiButton v-else variant="secondary" class="mt-3" :busy="state.busy" @click="resend">Reenviar link</UiButton>
       <p v-if="state.error" class="mt-2 text-danger">{{ state.error }}</p>
     </UiAlert>
-    <UiCard v-if="workspace" :title="workspace.name">
-      <p class="text-sm text-muted">Seu papel: {{ roleLabels[workspace.role] }}</p>
-      <div class="mt-4 flex flex-wrap gap-3">
-        <UiButton v-if="workspace.role !== 'viewer'" @click="$router.push({ name: 'capture' })">Capturar nota</UiButton>
-        <UiButton variant="secondary" @click="$router.push({ name: 'documents' })">Ver cupons</UiButton>
-      </div>
-    </UiCard>
+    <template v-if="workspace">
+      <RouterLink
+        v-if="canCapture"
+        :to="{ name: 'capture' }"
+        class="flex items-center gap-4 rounded-3xl bg-brand p-5 text-on-brand shadow-float transition active:scale-[.98] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+      >
+        <span class="grid size-14 shrink-0 place-items-center rounded-2xl bg-on-brand/15"><AppIcon name="scan" class="!size-8" /></span>
+        <span>
+          <span class="block text-lg font-bold">Capturar nota</span>
+          <span class="block text-sm">QR Code, chave ou XML</span>
+        </span>
+      </RouterLink>
+      <ListGroup v-if="pending.length">
+        <NavRow :to="{ name: 'capture' }" icon="cloud" :title="pending.length === 1 ? '1 captura no aparelho' : `${pending.length} capturas no aparelho`" text="Ainda não chegaram ao servidor" />
+      </ListGroup>
+      <RouterLink
+        v-if="period"
+        :to="{ name: 'period', params: { id: period.id } }"
+        class="rounded-2xl bg-surface p-5 shadow-card transition active:scale-[.98] focus-visible:outline-2 focus-visible:outline-brand"
+      >
+        <span class="block text-sm text-muted">Compras de {{ formatCompetence(period.competence) }}</span>
+        <span class="mt-1 block text-3xl font-bold tracking-tight tabular-nums">{{ Number(period.totalAmount) ? formatMoney(period.totalAmount) : 'Sem valores' }}</span>
+        <span class="mt-1 block text-sm text-muted">{{ countNotes(period.documentCount) }} · {{ period.status === 'closed' ? 'Mês fechado' : 'Mês aberto' }}</span>
+      </RouterLink>
+      <UiAlert v-if="summary.state.error" tone="error">{{ summary.state.error }}</UiAlert>
+      <section v-if="recent.length" aria-labelledby="recentes">
+        <div class="mb-2 flex items-center justify-between px-1">
+          <h2 id="recentes" class="font-semibold">Últimas notas</h2>
+          <RouterLink :to="{ name: 'documents' }" class="py-2 text-sm font-medium text-brand">Ver todas</RouterLink>
+        </div>
+        <ListGroup tag="ul"><li v-for="d in recent" :key="d.id"><DocumentRow :document="d" /></li></ListGroup>
+      </section>
+      <ListGroup v-if="session.user?.systemRole === 'develop'">
+        <NavRow :to="{ name: 'develop' }" icon="shield" title="Administrar a instalação" text="Contas e configurações globais" />
+      </ListGroup>
+    </template>
     <UiAlert v-else>Você não participa de nenhum workspace. Crie um em Configurações.</UiAlert>
   </div>
 </template>

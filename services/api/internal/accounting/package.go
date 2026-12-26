@@ -132,7 +132,7 @@ func (b *builder) write(out io.Writer) error {
 			manual[i] = fieldLabel(f)
 		}
 		docs.row(date(d.IssueDate), key, integer(d.Number), integer(d.Series), taxID(d.IssuerTaxID), str(d.IssuerName), number(d.TotalAmount), number(d.DiscountAmount),
-			number(d.ApproxTaxesAmount), label(sourceLabels, d.DataSource), label(fiscalLabels, d.FiscalStatus), str(d.AuthorizationProtocol), str(d.ReviewedByName),
+			number(d.ApproxTaxesAmount), label(sourceLabels, d.DataSource), label(fiscalLabels, fiscalLabel(d.Summary)), str(d.AuthorizationProtocol), str(d.ReviewedByName),
 			strings.Join(manual, ", "), str(d.Notes))
 		for _, i := range d.Items {
 			pos := strconv.Itoa(i.Position)
@@ -363,13 +363,13 @@ func taxID(id *string) string {
 }
 
 var (
-	sourceLabels  = map[string]string{"access_key": "Chave de acesso", "qr_code": "QR Code", "xml": "XML"}
-	fiscalLabels  = map[string]string{"unknown": "Não comprovada", "authorized": "Autorizada segundo o XML", "cancelled": "Cancelada"}
+	sourceLabels  = map[string]string{"access_key": "Chave de acesso", "qr_code": "QR Code", "sefaz": "Consulta à SEFAZ", "xml": "XML"}
+	fiscalLabels  = map[string]string{"unknown": "Não comprovada", "authorized": "Autorizada segundo o XML", "sefaz_page": "Autorizada segundo a SEFAZ", "cancelled": "Cancelada"}
 	taxLabels     = map[string]string{"IBS_UF": "IBS estadual", "IBS_MUN": "IBS municipal"}
 	pendingLabels = map[string]string{
-		PendingXML: "Sem XML: itens e tributos desconhecidos", PendingTotal: "Valor total não informado", PendingIssueDate: "Data de emissão não informada",
+		PendingXML: "Sem o XML da nota", PendingTotal: "Valor total não informado", PendingIssueDate: "Data de emissão não informada",
 		PendingManual: "Contém dados informados manualmente", PendingStatus: "XML sem protocolo de autorização",
-		documents.WarningItemsTotal: "Soma dos itens diferente do total declarado",
+		documents.WarningItemsTotal: "Soma dos itens diferente do total declarado", documents.WarningNotice: "Com aviso na página da SEFAZ",
 	}
 )
 
@@ -382,4 +382,12 @@ func label(m map[string]string, k string) string {
 		return l
 	}
 	return k
+}
+
+// fiscalLabel distingue a autorização vista na página oficial da contida no XML.
+func fiscalLabel(d documents.Summary) string {
+	if d.FiscalStatusSource != nil && *d.FiscalStatusSource == documents.StatusSourceSEFAZ {
+		return *d.FiscalStatusSource
+	}
+	return d.FiscalStatus
 }

@@ -16,6 +16,7 @@ type QRCode struct {
 	Key       AccessKey
 	Version   string
 	Host      string
+	Params    string // conteúdo do parâmetro "p"
 	IssueDate string // AAAA-MM-DD
 	Total     decimal.Decimal
 }
@@ -55,7 +56,7 @@ func ParseQRCode(raw string) (QRCode, error) {
 	if err != nil {
 		return QRCode{}, err
 	}
-	q := QRCode{Key: key, Version: parts[1], Host: strings.ToLower(u.Hostname())}
+	q := QRCode{Key: key, Version: parts[1], Host: strings.ToLower(u.Hostname()), Params: u.Query().Get("p")}
 	online := map[string]int{"2": 5, "3": 3}[q.Version]
 	offline := key.EmissionType() == offlineEmission
 	if online == 0 || (offline && len(parts) != 8) || (!offline && len(parts) != online) {

@@ -1,6 +1,6 @@
 # Arquitetura do NotaX
 
-Status: **aprovada em 26/12/2026** · Etapas 1 (Fundação), 2 (Captura AM) e 3 (Documentos) implementadas
+Status: **aprovada em 26/12/2026** · Etapas 1 a 6 implementadas; no mobile, o iOS ainda não foi compilado
 
 ## 1. Escopo do MVP
 
@@ -18,22 +18,22 @@ Status: **aprovada em 26/12/2026** · Etapas 1 (Fundação), 2 (Captura AM) e 3 
 |---|---|
 | `https://sistemas.sefaz.am.gov.br/nfceweb/formConsulta.do` | Ativo. Pede chave e código de imagem (captcha) |
 | `https://www.sefaz.am.gov.br/nfce/consulta` | Ativo. Redireciona para um formulário equivalente |
-| `https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp` | Ativo. Citado em fórum técnico como endereço do QR Code; não testado com uma nota |
+| `https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp` | Ativo. É o endereço do QR Code. Com os parâmetros do código, mostra a nota inteira sem captcha (testado com um cupom real) |
 | `https://nfce.sefaz.am.gov.br/` | Falha TLS sem certificado de cliente |
 
 ### Consequências
 
 1. **A chave digitada apenas identifica a nota.** O sistema não contorna captcha. O usuário pode abrir a página oficial e conferir a nota por conta própria.
-2. **O QR Code identifica a nota.** Ainda não sabemos se a página aberta por ele mostra os itens sem captcha, nem se a consulta automatizada é permitida.
+2. **O QR Code dá acesso à nota.** A página aberta por ele traz emitente, itens, total e protocolo. Não foi confirmado com a SEFAZ-AM se a consulta automatizada é permitida; por isso ela vem desligada.
 3. **O XML é a única origem completa assegurada no MVP.** Não foi encontrada opção pública de download do XML; ele precisa vir do emitente ou de outra origem do usuário.
 
-O adaptador do AM começa validando e interpretando o QR Code, sem rede. A consulta automática só será ligada após os testes e a confirmação das condições de uso.
+O adaptador do AM valida e interpreta o QR Code sem rede. A consulta é uma etapa separada, ligada por quem administra a instalação (`nfce.sefaz_lookup`).
 
 ### Regras do adaptador
 
 - Allowlist inicial: `sistemas.sefaz.am.gov.br` e `www.sefaz.am.gov.br`, só HTTPS na porta 443.
 - O servidor nunca acessa a URL lida. Ele extrai os parâmetros e monta uma URL própria.
-- Se a consulta for ligada: bloquear IPs privados após o DNS, revalidar cada redirecionamento e limitar tempo e tamanho da resposta.
+- Na consulta: IPs privados bloqueados após o DNS, nenhum redirecionamento, nenhum cookie, tempo e tamanho limitados.
 - QR Code com endereço `http://` pode ser interpretado, mas nunca acessado sem HTTPS.
 - Registrar fonte, horário e resultado de cada tentativa.
 
@@ -215,7 +215,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Confirmação de e-mail:** não constava na especificação. Só contas confirmadas podem ser adicionadas a um workspace; sem isso, alguém poderia cadastrar o e-mail de outra pessoa e receber o acesso dela.
 - **Links por e-mail:** o segredo vai no fragmento da URL, que não chega ao servidor. É gerado no momento do envio, nunca fica na fila, e o banco guarda só o hash.
 - **Sessão:** validada no PostgreSQL a cada requisição. Expira após 7 dias sem uso ou 30 dias no total, valores ajustáveis em `system_settings`.
-- **CSRF:** `SameSite=Strict` e verificação de origem. Requisições com `Authorization` não usam cookie. O aplicativo mobile precisará de uma origem liberada para o login, na etapa mobile.
+- **CSRF:** `SameSite=Strict` e verificação de origem. Requisições com `Authorization` não usam cookie. A exceção para o aplicativo está na seção 17.
 - **Rate limit sem Dragonfly:** cada instância passa a contar em memória. O limite nunca deixa de existir.
 - **Papéis:** `owner` e `admin` gerenciam; `member` e `viewer` consultam. Os dois últimos se diferenciam quando houver documentos. Todo workspace mantém ao menos um proprietário.
 - **Cadastro revela se o e-mail já existe:** aceito em troca de uma mensagem clara, com limite por IP. Login e recuperação de senha não revelam.
@@ -225,7 +225,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 ## 13. Decisões da Etapa 2
 
 - **Escopo da requisição:** as rotas de NFC-e exigem o cabeçalho `X-Workspace-Id`. A participação e a permissão são verificadas no PostgreSQL a cada chamada.
-- **QR Code:** aceita as versões 2 e 3, on-line e em contingência. O hash do CSC e a assinatura não são verificados. Só as notas em contingência trazem dia e valor. Nada é consultado na SEFAZ.
+- **QR Code:** aceita as versões 2 e 3, on-line e em contingência. O hash do CSC e a assinatura não são verificados. Só as notas em contingência trazem dia e valor. A captura não consulta a SEFAZ; ver a seção 18.
 - **Precedência das fontes:** chave < QR Code < XML. Uma captura só acrescenta dados; nunca apaga os de uma fonte melhor.
 - **XML recusado:** com DTD, de homologação, de outro modelo ou com dados que contradizem a chave ou o protocolo.
 - **Divergência de totais:** gera aviso, sem impedir a importação.
@@ -243,7 +243,6 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Histórico e auditoria:** guardam o valor anterior e o novo. O conteúdo das observações não é copiado. O histórico da nota é visível a todos os membros; a auditoria do workspace, com IP, só a proprietários e administradores.
 - **Arquivos:** o SHA-256 é conferido a cada download, que fica registrado. Não há URL pública nem temporária.
 - **Busca:** ignora acentos (extensão `unaccent`) e percorre as notas do workspace sem índice de texto. Se o volume crescer, avaliar `pg_trgm`.
-- **`POST /nfce/documents/{id}/retry`:** não implementado, pois não existe consulta externa a repetir.
 
 ## 15. Decisões da etapa contábil
 
@@ -273,7 +272,32 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Parâmetros:** validade, tentativas, intervalos e limites ficam em `system_settings`, com prefixo `share.`. Os registros de acesso são mantidos por 365 dias.
 - **Limitação:** quem baixou os arquivos continua com eles após a revogação.
 
-## 17. Riscos
+## 17. Decisões da etapa mobile
+
+- **Mesmas telas:** `apps/mobile` compila a aplicação web e fornece só o que depende do aparelho, pela interface `Platform` (`apps/web/src/lib/platform.ts`). O web não carrega código do Capacitor.
+- **Servidor configurável:** cada instalação tem o próprio endereço, sempre com HTTPS. Trocar de servidor encerra a sessão no aparelho.
+- **Origem:** as telas usam `app.notax.localhost`, domínio reservado. A API aceita essa origem somente com o token em `Authorization` e ignora qualquer cookie que venha dela.
+- **Sessão:** token guardado no Keystore (Android) ou no Keychain (iOS). Sair sem conexão apaga a sessão do aparelho; no servidor, ela termina ao expirar ou quando for encerrada em Configurações.
+- **Fila de capturas:** toda captura é gravada no SQLite antes do envio e só sai após a confirmação do servidor. O ULID gerado no aparelho é a chave de idempotência. Falhas temporárias são repetidas em intervalos de 5 segundos a 5 minutos; recusas ficam visíveis até a pessoa tentar de novo ou descartar.
+- **Dono da captura:** cada item pertence a um servidor, uma conta e um workspace, e só é enviado por eles.
+- **Sem conexão:** o aplicativo abre com os últimos dados da conta e captura normalmente. Consultar notas e fechamentos exige conexão.
+- **Envio com o aplicativo fechado:** não existe. A fila anda enquanto o aplicativo está aberto.
+- **Dados no aparelho:** a fila e os dados da conta ficam na área privada do aplicativo, sem criptografia própria, e fora dos backups no Android.
+- **Downloads:** o arquivo vai para uma pasta temporária e é entregue ao menu de compartilhamento do sistema. O próximo download apaga o anterior.
+- **Fotografar o cupom inteiro:** depende de OCR e continua fora do MVP. A galeria serve para ler o QR Code de uma foto.
+
+## 18. Decisões da consulta à SEFAZ-AM
+
+- **Separada da captura:** a nota é salva na hora, e a busca entra na fila na mesma transação. Uma fila própria evita que a lentidão da SEFAZ atrase os e-mails. São até 8 tentativas em cerca de 20 minutos; depois, a pessoa pode repetir.
+- **Só com QR Code:** a consulta por chave exige captcha, que não é contornado. Nesse caso, a tela copia a chave e abre a página oficial.
+- **Uma consulta por nota:** ler de novo o QR Code de uma nota completa não gera outra.
+- **Precedência:** chave < QR Code < página da SEFAZ < XML. O XML substitui todos os dados da página.
+- **Conferência:** chave, CNPJ, número, série, mês e ambiente precisam bater, e a quantidade de itens lidos precisa ser a declarada. Se algo falhar, nada é gravado.
+- **O que não é gravado:** consumidor, por privacidade; horários, porque vêm sem fuso; forma de pagamento, porque a página nem sempre a informa.
+- **Avisos e cancelamento:** ainda não vimos uma página assim. Qualquer aviso deixa a situação fiscal em aberto e orienta a conferir no site.
+- **QR Code cortado:** quando o leitor comum falha, os marcadores de canto são reconstruídos (`repairQr.ts`). Funciona com até 2 colunas perdidas e depende da correção de erros do próprio código. Vale para fotos e para a câmera do navegador; o leitor nativo do aplicativo não passa por ele.
+
+## 19. Riscos
 
 | Risco | Impacto | Tratamento |
 |---|---|---|
@@ -283,7 +307,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 | Dados pessoais nas notas | Alto | Storage privado, logs sem conteúdo e retenção definida |
 | E-mail indisponível impede o acesso do contador | Médio | Nova tentativa e download ZIP pelo usuário |
 
-## 18. Ordem de implementação
+## 20. Ordem de implementação
 
 1. **Fundação:** repositório, Docker, migrations 1 e 2, autenticação e workspaces
 2. **Captura AM:** chave, QR Code, XML, idempotência e migration 3
@@ -293,10 +317,13 @@ A especificação exige estas funções, mas não lista suas rotas:
 6. **Mobile:** câmera, scanner e fila offline
 7. **Publicação:** revisão de segurança, documentação e licença
 
-## 19. Pendências
+## 21. Pendências
 
+- [ ] Compilar e testar o aplicativo no iOS, com um Mac.
+- [ ] Testar o leitor e a lanterna em aparelhos reais.
 - [ ] Testar o QR Code de uma NFC-e real do AM, sem incluí-la no repositório.
-- [ ] Confirmar com a SEFAZ-AM as condições de consulta automatizada.
+- [ ] Confirmar com a SEFAZ-AM as condições de consulta automatizada, antes de abrir uma instalação ao público.
+- [ ] Conferir a página da SEFAZ-AM com notas que tenham desconto, cancelamento ou contingência.
 - [x] Conferir os formatos do QR Code v2 e v3 na NT 2025.001 v1.02.
 - [ ] Conferir se há versão mais recente da NT 2025.001 e ler o texto oficial da NT Conjunta 2025.001 (CNPJ alfanumérico), cuja regra veio de fontes secundárias.
 - [ ] Testar a importação com um XML real do AM e conferir o leiaute vigente de IBS, CBS e IS.

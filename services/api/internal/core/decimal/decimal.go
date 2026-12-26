@@ -36,9 +36,18 @@ func (d Decimal) rat() *big.Rat {
 
 // SumEquals compara a soma exata das parcelas com o total.
 func SumEquals(total Decimal, parts ...Decimal) bool {
-	sum := new(big.Rat)
+	return SameSum([]Decimal{total}, parts)
+}
+
+// SameSum compara a soma exata de duas listas.
+func SameSum(a, b []Decimal) bool {
+	return sum(a).Cmp(sum(b)) == 0
+}
+
+func sum(parts []Decimal) *big.Rat {
+	out := new(big.Rat)
 	for _, p := range parts {
-		sum.Add(sum, p.rat())
+		out.Add(out, p.rat())
 	}
-	return sum.Cmp(total.rat()) == 0
+	return out
 }

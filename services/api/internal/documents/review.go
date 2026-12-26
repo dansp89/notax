@@ -137,7 +137,7 @@ func Apply(ctx context.Context, tx pgx.Tx, ws, user identity.ID, model string, i
 	switch {
 	case reviewed:
 		status = StatusReviewed
-	case s.source == SourceXML:
+	case s.source == SourceXML || s.source == SourceSEFAZ:
 		status = StatusRetrieved
 	}
 	manual, err := json.Marshal(s.manual)

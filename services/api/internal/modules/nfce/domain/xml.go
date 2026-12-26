@@ -181,7 +181,8 @@ func parseXML(data []byte) (id documents.Identification, c documents.Content, er
 	total := p.amount(inf.Total.Total)
 	id = documents.Identification{Model: Model, AccessKey: string(key), UF: key.UF(), Series: series, Number: number,
 		IssuerTaxID: taxID, Competence: key.Competence(), IssueDate: &issueDate, Total: &total, Source: documents.SourceXML}
-	c = documents.Content{IssuedAt: issuedAt, Products: p.amount(inf.Total.Products), Discount: p.optional(inf.Total.Discount, 13, 2),
+	products := p.amount(inf.Total.Products)
+	c = documents.Content{IssuedAt: &issuedAt, Products: &products, Discount: p.optional(inf.Total.Discount, 13, 2),
 		ApproxTaxes: p.optional(inf.Total.ApproxTaxes, 13, 2), Change: p.optional(inf.Payment.Change, 13, 2), SignatureValue: nfe.Digest}
 
 	issuer := inf.Issuer.party(documents.RoleIssuer, inf.Issuer.Address)
@@ -232,7 +233,7 @@ func parseXML(data []byte) (id documents.Identification, c documents.Content, er
 	if p.err != nil {
 		return id, c, p.err
 	}
-	if !decimal.SumEquals(c.Products, inTotal...) {
+	if !decimal.SumEquals(products, inTotal...) {
 		c.Warnings = append(c.Warnings, documents.WarningItemsTotal)
 	}
 	c.Authorization, err = authorization(prot, key, nfe.Digest)
@@ -255,7 +256,7 @@ func authorization(prot *xmlProtocol, key AccessKey, digest string) (*documents.
 	if err != nil {
 		return nil, err
 	}
-	return &documents.Authorization{Protocol: prot.Protocol, At: at}, nil
+	return &documents.Authorization{Protocol: prot.Protocol, At: &at, Source: documents.StatusSourceXML}, nil
 }
 
 // inspect recusa DTD (e, com ela, qualquer entidade), aninhamento excessivo e

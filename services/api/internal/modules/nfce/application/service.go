@@ -39,16 +39,18 @@ const (
 var (
 	ruleCapture = ratelimit.Rule{Name: "nfce-capture", Limit: 120, Window: time.Minute}
 	ruleImport  = ratelimit.Rule{Name: "nfce-import", Limit: 30, Window: time.Minute}
+	ruleLookup  = ratelimit.Rule{Name: "nfce-lookup", Limit: 10, Window: time.Minute}
 )
 
 type Service struct {
 	pool    *pgxpool.Pool
 	limiter *ratelimit.Limiter
 	files   storage.FileStorage
+	pages   PageFetcher
 }
 
-func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, files storage.FileStorage) *Service {
-	return &Service{pool: pool, limiter: limiter, files: files}
+func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, files storage.FileStorage, pages PageFetcher) *Service {
+	return &Service{pool: pool, limiter: limiter, files: files, pages: pages}
 }
 
 // Actor identifica quem opera e em qual workspace.
@@ -160,7 +162,7 @@ func itemError(err error) (*ItemError, error) {
 }
 
 func (s *Service) capture(ctx context.Context, a Actor, ufs []string, idempotencyKey string, in CaptureInput) (Result, error) {
-	id, source, err := identify(in, ufs)
+	id, source, params, err := identify(in, ufs)
 	if err != nil {
 		return Result{}, err
 	}
@@ -180,49 +182,55 @@ func (s *Service) capture(ctx context.Context, a Actor, ufs []string, idempotenc
 			}
 			outcome = documents.OutcomeCompleted
 		}
+		if params != "" {
+			if err := requestLookup(ctx, tx, a, doc.ID, params); err != nil {
+				return Result{}, err
+			}
+		}
 		return s.finish(ctx, tx, a, doc.ID, id.Source, outcome, source)
 	})
 }
 
-// identify obtém os dados da chave ou do QR Code, sem consultar a SEFAZ.
-func identify(in CaptureInput, ufs []string) (documents.Identification, map[string]any, error) {
+// identify obtém os dados da chave ou do QR Code, sem consultar a SEFAZ. params
+// é o que permite a consulta posterior; a chave sozinha não basta.
+func identify(in CaptureInput, ufs []string) (id documents.Identification, source map[string]any, params string, err error) {
 	var key domain.AccessKey
-	id := documents.Identification{Source: in.Type}
-	source := map[string]any{}
+	id = documents.Identification{Source: in.Type}
+	source = map[string]any{}
 	switch in.Type {
 	case documents.SourceAccessKey:
 		k, err := domain.ParseAccessKey(in.Value)
 		if err != nil {
-			return id, nil, err
+			return id, nil, "", err
 		}
 		if _, err := adapterFor(k, ufs); err != nil {
-			return id, nil, err
+			return id, nil, "", err
 		}
 		key = k
 	case documents.SourceQRCode:
 		q, err := domain.ParseQRCode(in.Value)
 		if err != nil {
-			return id, nil, err
+			return id, nil, "", err
 		}
 		adapter, err := adapterFor(q.Key, ufs)
 		if err != nil {
-			return id, nil, err
+			return id, nil, "", err
 		}
 		if err := adapter.CheckQRCode(q); err != nil {
-			return id, nil, err
+			return id, nil, "", err
 		}
-		key = q.Key
+		key, params = q.Key, q.Params
 		source["host"], source["qrCodeVersion"] = q.Host, q.Version
 		if q.IssueDate != "" {
 			id.IssueDate, id.Total = &q.IssueDate, &q.Total
 		}
 	default:
-		return id, nil, apperr.Validation(map[string]string{"type": "Use access_key ou qr_code."})
+		return id, nil, "", apperr.Validation(map[string]string{"type": "Use access_key ou qr_code."})
 	}
 	id.Model, id.AccessKey, id.UF = domain.Model, string(key), key.UF()
 	id.Series, id.Number = key.Series(), key.Number()
 	id.IssuerTaxID, id.Competence = key.IssuerTaxID(), key.Competence()
-	return id, source, nil
+	return id, source, params, nil
 }
 
 func (s *Service) finish(ctx context.Context, tx pgx.Tx, a Actor, docID identity.ID, method, outcome string, source map[string]any) (Result, error) {
@@ -384,26 +392,37 @@ func (s *Service) List(ctx context.Context, a Actor, f documents.Filter, page ht
 
 type Detail struct {
 	documents.Detail
-	LookupURL *string `json:"lookupUrl"` // página oficial para conferência manual
+	LookupURL *string           `json:"lookupUrl"` // página oficial para conferência manual
+	PageURL   *string           `json:"pageUrl"`   // a própria nota na SEFAZ; exige o QR Code
+	Lookup    *documents.Lookup `json:"lookup"`    // nulo quando nunca houve consulta
 }
 
 func (s *Service) Get(ctx context.Context, a Actor, id identity.ID) (Detail, error) {
 	if _, err := s.authorize(ctx, a, authorization.DocumentsRead); err != nil {
 		return Detail{}, err
 	}
-	var out documents.Detail
+	var out Detail
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (err error) {
-		out, err = documents.Get(ctx, tx, a.WorkspaceID, domain.Model, id)
+		out, err = detail(ctx, tx, a.WorkspaceID, id)
 		return err
 	})
-	return withLookup(out), err
+	return out, err
 }
 
-func withLookup(d documents.Detail) Detail {
-	out := Detail{Detail: d}
+func detail(ctx context.Context, tx pgx.Tx, ws, id identity.ID) (out Detail, err error) {
+	if out.Detail, err = documents.Get(ctx, tx, ws, domain.Model, id); err != nil {
+		return out, err
+	}
+	if out.Lookup, err = documents.GetLookup(ctx, tx, ws, id); err != nil {
+		return out, err
+	}
 	if adapter, ok := uf.For(out.UF); ok {
 		page := adapter.LookupPage()
 		out.LookupURL = &page
+		if out.Lookup != nil {
+			direct := adapter.QRCodePage(out.Lookup.Params)
+			out.PageURL = &direct
+		}
 	}
-	return out
+	return out, nil
 }

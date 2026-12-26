@@ -21,6 +21,8 @@ import (
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/mailer"
 	"notax/api/internal/infrastructure/storage"
+	"notax/api/internal/modules/nfce/infrastructure/sefaz"
+	"notax/api/internal/modules/nfce/infrastructure/uf"
 )
 
 func main() {
@@ -64,12 +66,13 @@ func serve() error {
 	}
 	defer files.Close()
 
-	a, err := app.New(ctx, cfg, pool, cache, mailer.NewSMTP(cfg.SMTP), files)
+	a, err := app.New(ctx, cfg, pool, cache, mailer.NewSMTP(cfg.SMTP), files, sefaz.NewClient(uf.PageHosts...))
 	if err != nil {
 		return err
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() { a.Worker.Run(ctx) })
+	wg.Go(func() { a.Lookups.Run(ctx) })
 	wg.Go(func() { a.RunRetention(ctx) })
 
 	srv := &http.Server{

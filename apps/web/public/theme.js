@@ -1,6 +1,2 @@
-// Aplica o tema antes da primeira pintura.
-;(() => {
-  const saved = localStorage.getItem('notax:theme')
-  const dark = saved === 'dark' || (saved !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches)
-  document.documentElement.classList.toggle('dark', dark)
-})()
+// Aplica o tema antes da primeira pintura. O claro é o padrão.
+document.documentElement.classList.toggle('dark', localStorage.getItem('notax:theme') === 'dark')

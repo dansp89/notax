@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, reactive, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
+import { UiAlert, UiButton, UiCombobox, UiInput } from '@notax/ui'
+import ListGroup from '../../components/ListGroup.vue'
 import type { DocumentSummary } from '../../lib/api'
-import { formatCompetence, formatDate, formatMoney, issuerLabel } from '../../lib/labels'
+import { formatCompetence } from '../../lib/labels'
 import { usePagedList } from '../../lib/usePagedList'
-import StatusText from './StatusText.vue'
+import DocumentRow from './DocumentRow.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -49,7 +50,6 @@ const clear = () => Object.assign(filters, { q: '', competence: '', status: '' }
 
 <template>
   <div class="grid grid-cols-1 gap-5">
-    <h1 class="text-2xl font-bold">Cupons</h1>
     <div class="grid grid-cols-2 gap-3 md:grid-cols-[minmax(0,1fr)_11rem_14rem]" role="search">
       <div class="col-span-2 md:col-span-1">
         <UiInput v-model="filters.q" label="Buscar" type="search" placeholder="Loja, item, CNPJ ou número" maxlength="200" autocomplete="off" />
@@ -68,25 +68,9 @@ const clear = () => Object.assign(filters, { q: '', competence: '', status: '' }
         <RouterLink :to="{ name: 'capture' }" class="font-medium text-brand underline">Capturar a primeira</RouterLink>
       </template>
     </UiAlert>
-    <UiCard v-if="items.length" :aria-busy="state.busy">
-      <ul class="-my-2 divide-y divide-line">
-        <li v-for="d in items" :key="d.id">
-          <RouterLink
-            :to="{ name: 'document', params: { id: d.id } }"
-            class="flex items-center justify-between gap-4 py-3 focus-visible:outline-2 focus-visible:outline-brand"
-          >
-            <div class="min-w-0">
-              <p class="truncate font-medium">{{ issuerLabel(d) }}</p>
-              <p class="text-sm text-muted">Nº {{ d.number }} · {{ d.issueDate ? formatDate(d.issueDate) : formatCompetence(d.competence) }}</p>
-            </div>
-            <div class="shrink-0 text-right">
-              <p class="font-medium tabular-nums">{{ d.totalAmount ? formatMoney(d.totalAmount) : 'Sem valor' }}</p>
-              <StatusText :document="d" />
-            </div>
-          </RouterLink>
-        </li>
-      </ul>
-    </UiCard>
+    <ListGroup v-if="items.length" tag="ul" :aria-busy="state.busy">
+      <li v-for="d in items" :key="d.id"><DocumentRow :document="d" /></li>
+    </ListGroup>
     <UiButton v-if="cursor || (state.error && !state.loaded)" variant="secondary" class="justify-self-start" :busy="state.busy" @click="state.loaded ? more() : reload()">
       {{ state.loaded ? 'Carregar mais' : 'Tentar novamente' }}
     </UiButton>

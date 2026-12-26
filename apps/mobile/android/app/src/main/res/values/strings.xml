@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NotaX</string>
+    <string name="title_activity_main">NotaX</string>
+    <string name="package_name">br.notax.app</string>
+    <string name="custom_url_scheme">br.notax.app</string>
+</resources>

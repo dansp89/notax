@@ -5,7 +5,7 @@ withDefaults(defineProps<{ tone?: 'info' | 'error' | 'success' }>(), { tone: 'in
 <template>
   <div
     :role="tone === 'error' ? 'alert' : 'status'"
-    class="rounded-lg border px-4 py-3 text-sm"
+    class="rounded-2xl border px-4 py-3 text-sm"
     :class="{
       'border-line bg-surface text-ink': tone === 'info',
       'border-danger/40 bg-danger/10 text-danger': tone === 'error',

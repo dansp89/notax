@@ -7,6 +7,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -34,10 +36,13 @@ func Enqueue(ctx context.Context, q database.Querier, kind string, payload any) 
 type Worker struct {
 	pool     *pgxpool.Pool
 	handlers map[string]Handler
+	kinds    []string
 }
 
+// NewWorker cria um executor que só pega os tipos que sabe tratar. Trabalhos lentos
+// podem ter o seu próprio, para não atrasar os demais.
 func NewWorker(pool *pgxpool.Pool, handlers map[string]Handler) *Worker {
-	return &Worker{pool: pool, handlers: handlers}
+	return &Worker{pool: pool, handlers: handlers, kinds: slices.Collect(maps.Keys(handlers))}
 }
 
 func (w *Worker) Run(ctx context.Context) {
@@ -71,9 +76,9 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 	)
 	err := w.pool.QueryRow(ctx, `
 		UPDATE jobs SET attempts = attempts + 1, run_at = now() + $1::interval
-		WHERE id = (SELECT id FROM jobs WHERE status = 'pending' AND run_at <= now()
+		WHERE id = (SELECT id FROM jobs WHERE status = 'pending' AND run_at <= now() AND kind = ANY($2)
 		            ORDER BY run_at FOR UPDATE SKIP LOCKED LIMIT 1)
-		RETURNING id, kind, payload, attempts, max_attempts`, lease).
+		RETURNING id, kind, payload, attempts, max_attempts`, lease, w.kinds).
 		Scan(&id, &kind, &payload, &attempts, &maxTries)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
