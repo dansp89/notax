@@ -36,14 +36,18 @@ func CreateIfAbsent(ctx context.Context, tx pgx.Tx, ws, user identity.ID, d Iden
 		identity.New(), ws, d.Model, d.AccessKey, d.UF, d.Series, d.Number, d.IssuerTaxID,
 		d.Competence, d.IssueDate, d.Total, d.Source, user).Scan(&e.ID)
 	if err == nil {
-		return e, true, nil
+		// Toda nota pertence a uma competência. Capturas são aceitas mesmo depois do
+		// fechamento: o pacote entregue não muda e a novidade é sinalizada no período.
+		_, err := tx.Exec(ctx, `INSERT INTO fiscal_periods (id, workspace_id, competence) VALUES ($1, $2, $3)
+			ON CONFLICT (workspace_id, competence) DO NOTHING`, identity.New(), ws, d.Competence)
+		return e, true, err
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return e, false, err
 	}
 	err = tx.QueryRow(ctx, `
 		SELECT id, data_source, fiscal_status, signature_digest, manual_fields FROM fiscal_documents
-		WHERE workspace_id = $1 AND access_key = $2 FOR UPDATE`, ws, d.AccessKey).
+		WHERE workspace_id = $1 AND access_key = $2 FOR NO KEY UPDATE`, ws, d.AccessKey).
 		Scan(&e.ID, &e.DataSource, &e.FiscalStatus, &e.SignatureDigest, &e.ManualFields)
 	return e, false, err
 }
@@ -252,4 +256,28 @@ func collect[T any](ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+}
+
+// ByCompetence devolve as notas de um mês em ordem de emissão; sem data, ao final.
+func ByCompetence(ctx context.Context, tx pgx.Tx, ws identity.ID, competence string, limit int) ([]Summary, error) {
+	rows, err := tx.Query(ctx, `SELECT `+summaryColumns+fromDocuments+`
+		WHERE d.workspace_id = $1 AND d.competence = $2 ORDER BY d.issue_date NULLS LAST, d.id LIMIT $3`, ws, competence, limit)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Summary, error) {
+		var s Summary
+		return s, r.Scan(s.dest()...)
+	})
+}
+
+// OriginalFiles localiza os arquivos de uma nota para inclusão em um pacote.
+func OriginalFiles(ctx context.Context, tx pgx.Tx, ws, id identity.ID) ([]File, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id, storage_key, original_name, media_type, size_bytes, sha256
+		FROM fiscal_files WHERE workspace_id = $1 AND document_id = $2 ORDER BY id`, ws, id)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[File])
 }

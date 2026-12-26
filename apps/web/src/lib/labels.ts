@@ -53,5 +53,16 @@ export const paymentLabel = (code: string) => payments[code] ?? `Código ${code}
 const taxes: Record<string, string> = { IBS_UF: 'IBS estadual', IBS_MUN: 'IBS municipal' }
 export const taxLabel = (tax: string) => taxes[tax] ?? tax
 
+const pendings: Record<string, string> = {
+  MISSING_XML: 'Sem XML: itens e tributos desconhecidos',
+  MISSING_TOTAL: 'Valor total não informado',
+  MISSING_ISSUE_DATE: 'Data de emissão não informada',
+  MANUAL_DATA: 'Com dados informados manualmente',
+  FISCAL_STATUS_UNKNOWN: 'XML sem protocolo de autorização',
+  ITEMS_TOTAL_MISMATCH: 'Soma dos itens diferente do total',
+}
+export const pendingLabel = (code: string) => pendings[code] ?? code
+export const countNotes = (n: number) => (n === 1 ? '1 nota' : `${n} notas`)
+
 const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso))

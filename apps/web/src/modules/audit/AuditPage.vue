@@ -22,6 +22,7 @@ onMounted(reload)
             <p class="font-medium">{{ describeActivity(l.action, l.metadata).title }}</p>
             <p v-for="n in describeActivity(l.action, l.metadata).notes" :key="n" class="text-sm break-words">{{ n }}</p>
             <RouterLink v-if="l.entityType === 'fiscal_document'" :to="{ name: 'document', params: { id: l.entityId } }" class="inline-block py-1 text-sm font-medium text-brand underline-offset-4 hover:underline">Ver nota</RouterLink>
+            <RouterLink v-else-if="l.entityType === 'fiscal_period'" :to="{ name: 'period', params: { id: l.entityId } }" class="inline-block py-1 text-sm font-medium text-brand underline-offset-4 hover:underline">Ver fechamento</RouterLink>
           </div>
           <div class="text-sm text-muted sm:shrink-0 sm:text-right">
             <p>{{ l.actorName ?? 'Usuário removido' }} · {{ formatDateTime(l.createdAt) }}</p>

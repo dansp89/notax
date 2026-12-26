@@ -4,9 +4,7 @@ package transport
 import (
 	"errors"
 	"io"
-	"mime"
 	"net/http"
-	"strconv"
 	"time"
 
 	"notax/api/internal/authentication"
@@ -140,11 +138,7 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 		if err != nil {
 			return err
 		}
-		h := w.Header()
-		h.Set("Content-Type", f.MediaType)
-		h.Set("Content-Length", strconv.Itoa(len(data)))
-		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.OriginalName}))
-		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+		httpx.Attachment(w, f.OriginalName, f.MediaType, int64(len(data)))
 		_, _ = w.Write(data) // falha aqui significa conexão encerrada pelo cliente
 		return nil
 	}))
@@ -157,9 +151,7 @@ func importXML(s *application.Service, w http.ResponseWriter, r *http.Request, a
 		return err
 	}
 	// Envios por rede móvel podem passar do prazo padrão do servidor.
-	deadline := time.Now().Add(2 * time.Minute)
-	rc := http.NewResponseController(w)
-	if err := errors.Join(rc.SetReadDeadline(deadline), rc.SetWriteDeadline(deadline.Add(30*time.Second))); err != nil && !errors.Is(err, http.ErrNotSupported) {
+	if err := httpx.ExtendDeadlines(w, 2*time.Minute); err != nil {
 		return err
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)

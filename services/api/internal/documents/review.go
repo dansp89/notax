@@ -50,13 +50,22 @@ func Apply(ctx context.Context, tx pgx.Tx, ws, user identity.ID, model string, i
 	var s state
 	err := tx.QueryRow(ctx, `
 		SELECT version, competence, data_source, processing_status, issue_date::text, total_amount::text, notes, manual_fields
-		FROM fiscal_documents WHERE workspace_id = $1 AND id = $2 AND model = $3 FOR UPDATE`, ws, id, model).
+		FROM fiscal_documents WHERE workspace_id = $1 AND id = $2 AND model = $3 FOR NO KEY UPDATE`, ws, id, model).
 		Scan(&s.version, &s.competence, &s.source, &s.status, &s.issueDate, &s.total, &s.notes, &s.manual)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.NotFound()
 	}
 	if err != nil {
 		return nil, err
+	}
+	var closed bool
+	// Regravar o período, sem mudá-lo, faz um fechamento que esteja à espera desta
+	// edição falhar por conflito, em vez de usar os dados anteriores a ela.
+	if err := tx.QueryRow(ctx, `UPDATE fiscal_periods SET status = status WHERE workspace_id = $1 AND competence = $2 RETURNING status = 'closed'`, ws, s.competence).Scan(&closed); err != nil {
+		return nil, err
+	}
+	if closed {
+		return nil, apperr.New(apperr.KindConflict, "PERIOD_CLOSED", "O mês desta nota está fechado. Reabra o fechamento para alterá-la.")
 	}
 	if c.Version != s.version {
 		return nil, apperr.New(apperr.KindConflict, "VERSION_CONFLICT", "Esta nota foi alterada por outra pessoa. Recarregue antes de salvar.")

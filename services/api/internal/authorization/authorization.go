@@ -25,6 +25,9 @@ const (
 	DocumentsUpdate  Permission = "documents.update"
 
 	AuditRead Permission = "audit.read"
+
+	AccountingRead  Permission = "accounting.read"
+	AccountingClose Permission = "accounting.close"
 )
 
 const RoleOwner = "owner"

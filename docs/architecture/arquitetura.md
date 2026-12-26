@@ -215,7 +215,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Confirmação de e-mail:** não constava na especificação. Só contas confirmadas podem ser adicionadas a um workspace; sem isso, alguém poderia cadastrar o e-mail de outra pessoa e receber o acesso dela.
 - **Links por e-mail:** o segredo vai no fragmento da URL, que não chega ao servidor. É gerado no momento do envio, nunca fica na fila, e o banco guarda só o hash.
 - **Sessão:** validada no PostgreSQL a cada requisição. Expira após 7 dias sem uso ou 30 dias no total, valores ajustáveis em `system_settings`.
-- **CSRF:** `SameSite=Strict` e verificação de origem. Requisições com `Authorization` não usam cookie. O aplicativo mobile precisará de uma origem liberada para o login, na etapa 4.
+- **CSRF:** `SameSite=Strict` e verificação de origem. Requisições com `Authorization` não usam cookie. O aplicativo mobile precisará de uma origem liberada para o login, na etapa mobile.
 - **Rate limit sem Dragonfly:** cada instância passa a contar em memória. O limite nunca deixa de existir.
 - **Papéis:** `owner` e `admin` gerenciam; `member` e `viewer` consultam. Os dois últimos se diferenciam quando houver documentos. Todo workspace mantém ao menos um proprietário.
 - **Cadastro revela se o e-mail já existe:** aceito em troca de uma mensagem clara, com limite por IP. Login e recuperação de senha não revelam.
@@ -245,7 +245,20 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Busca:** ignora acentos (extensão `unaccent`) e percorre as notas do workspace sem índice de texto. Se o volume crescer, avaliar `pg_trgm`.
 - **`POST /nfce/documents/{id}/retry`:** não implementado, pois não existe consulta externa a repetir.
 
-## 15. Riscos
+## 15. Decisões da etapa contábil
+
+- **Competência:** é criada junto com a primeira nota do mês. O mês vem da chave de acesso.
+- **Fechamento e pacote:** são uma só operação, na mesma transação. Por isso `POST /accounting/packages`, previsto na especificação, não existe.
+- **Conferência:** a API devolve uma `revision` com o resumo. Se alguma nota mudar antes do fechamento, a resposta é 409 e nada é gerado. Pendências exigem confirmação explícita.
+- **Mês fechado:** a edição manual exige reabertura. Capturas continuam aceitas, para nenhuma nota se perder; o pacote entregue não muda, e o mês sinaliza quantas notas chegaram ou mudaram depois.
+- **Imutabilidade:** o banco recusa alterações em pacotes. Cada novo fechamento cria outra versão, e o SHA-256 é conferido a cada download.
+- **Conteúdo:** `resumo.pdf`, CSV de documentos, compras, itens, tributos, pendências e histórico, XML originais e `manifest.json` com o hash de cada arquivo. As observações das notas vão para `documentos.csv`.
+- **CSV:** ponto e vírgula, vírgula decimal e UTF-8 com BOM. Textos que uma planilha leria como fórmula recebem um apóstrofo.
+- **Tributos:** são somas do que as notas declaram, sempre com o aviso de que não são créditos.
+- **Papéis:** todos consultam e baixam; só proprietários e administradores fecham e reabrem.
+- **Limite:** 5.000 notas por fechamento, gerado durante a requisição. No limite, com 8 itens por nota, levou 17 segundos em uma máquina de desenvolvimento. Se isso incomodar, avaliar a fila de tarefas.
+
+## 16. Riscos
 
 | Risco | Impacto | Tratamento |
 |---|---|---|
@@ -255,17 +268,17 @@ A especificação exige estas funções, mas não lista suas rotas:
 | Dados pessoais nas notas | Alto | Storage privado, logs sem conteúdo e retenção definida |
 | E-mail indisponível impede o acesso do contador | Médio | Nova tentativa e download ZIP pelo usuário |
 
-## 16. Ordem de implementação
+## 17. Ordem de implementação
 
 1. **Fundação:** repositório, Docker, migrations 1 e 2, autenticação e workspaces
 2. **Captura AM:** chave, QR Code, XML, idempotência e migration 3
 3. **Documentos:** visualização, revisão, histórico e auditoria
-4. **Mobile:** câmera, scanner e fila offline
-5. **Contábil:** competências, fechamento e pacote
+4. **Contábil:** competências, fechamento e pacote
+5. **Mobile:** câmera, scanner e fila offline
 6. **Compartilhamento:** portal, OTP e revogação
 7. **Publicação:** revisão de segurança, documentação e licença
 
-## 17. Pendências
+## 18. Pendências
 
 - [ ] Testar o QR Code de uma NFC-e real do AM, sem incluí-la no repositório.
 - [ ] Confirmar com a SEFAZ-AM as condições de consulta automatizada.

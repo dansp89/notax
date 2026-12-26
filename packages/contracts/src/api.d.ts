@@ -436,6 +436,159 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/fiscal-periods": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar competências */
+        get: operations["listFiscalPeriods"];
+        put?: never;
+        /**
+         * Obter ou criar uma competência
+         * @description Capturas já criam a competência da nota. Repetir a chamada devolve a existente.
+         */
+        post: operations["openFiscalPeriod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/fiscal-periods/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar uma competência */
+        get: operations["getFiscalPeriod"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/fiscal-periods/{id}/summary": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Conferir totais e pendências
+         * @description Envie a `revision` recebida ao fechar o mês.
+         */
+        get: operations["getFiscalPeriodSummary"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/fiscal-periods/{id}/close": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fechar a competência e gerar o pacote
+         * @description O pacote nasce do fechamento, na mesma transação. Notas mudadas desde a conferência resultam em `PERIOD_CHANGED`;
+         *     pendências exigem `acknowledgePending`. Restrito a proprietários e administradores.
+         */
+        post: operations["closeFiscalPeriod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/fiscal-periods/{id}/reopen": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reabrir a competência
+         * @description Os pacotes gerados não mudam. O próximo fechamento cria outra versão. Restrito a proprietários e administradores.
+         */
+        post: operations["reopenFiscalPeriod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting/packages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar pacotes contábeis */
+        get: operations["listAccountingPackages"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting/packages/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar um pacote */
+        get: operations["getAccountingPackage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting/packages/{id}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Baixar um pacote
+         * @description ZIP com resumo.pdf, CSV, XML originais e manifest.json. O hash é conferido antes da entrega e o download é auditado.
+         */
+        get: operations["downloadAccountingPackage"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/audit-logs": {
         parameters: {
             query?: never;
@@ -749,6 +902,85 @@ export interface components {
             /** @description Código tPag do leiaute. */
             methodCode: string;
             amount: string;
+        };
+        /** @example 2026-12 */
+        Competence: string;
+        /** @example 10.50 */
+        DecimalString: string;
+        FiscalPeriodInput: {
+            competence: components["schemas"]["Competence"];
+        };
+        FiscalPeriodCloseInput: {
+            /** @description Valor recebido na conferência. */
+            revision: string;
+            /** @default false */
+            acknowledgePending: boolean;
+        };
+        FiscalPeriod: {
+            id: components["schemas"]["Ulid"];
+            competence: components["schemas"]["Competence"];
+            /** @enum {string} */
+            status: "open" | "closed";
+            /** Format: date-time */
+            closedAt: string | null;
+            closedByName: string | null;
+            documentCount: number;
+            totalAmount: components["schemas"]["DecimalString"];
+            /** @description Notas novas ou completadas depois do último pacote. */
+            changedAfterClosing: number;
+        };
+        FiscalPeriodSummary: {
+            competence: components["schemas"]["Competence"];
+            documentCount: number;
+            /** @description Notas com XML. */
+            completeCount: number;
+            reviewedCount: number;
+            /** @description Notas sem valor */
+            withoutTotalCount: number;
+            itemCount: number;
+            totalAmount: components["schemas"]["DecimalString"];
+            issuers: {
+                taxId: string | null;
+                name: string | null;
+                documentCount: number;
+                totalAmount: components["schemas"]["DecimalString"];
+            }[];
+            /** @description Somas dos valores declarados nas notas. Não representam créditos. */
+            taxes: {
+                tax: string;
+                amount: components["schemas"]["DecimalString"];
+            }[];
+            pendingDocumentCount: number;
+            /** @description Uma nota pode ter mais de uma pendência. */
+            pending: {
+                /**
+                 * @example MISSING_XML
+                 * @example MISSING_TOTAL
+                 * @example MISSING_ISSUE_DATE
+                 * @example MANUAL_DATA
+                 * @example FISCAL_STATUS_UNKNOWN
+                 * @example ITEMS_TOTAL_MISMATCH
+                 */
+                code: string;
+                documentCount: number;
+            }[];
+        };
+        FiscalPeriodReview: components["schemas"]["FiscalPeriodSummary"] & {
+            /** @description Muda sempre que uma nota do mês muda. */
+            revision: string;
+        };
+        AccountingPackage: {
+            id: components["schemas"]["Ulid"];
+            periodId: components["schemas"]["Ulid"];
+            competence: components["schemas"]["Competence"];
+            version: number;
+            /** Format: int64 */
+            size: number;
+            sha256: string;
+            summary: components["schemas"]["FiscalPeriodSummary"];
+            createdByName: string | null;
+            /** Format: date-time */
+            createdAt: string;
         };
         Error: {
             error: {
@@ -1520,6 +1752,248 @@ export interface operations {
                 };
                 content: {
                     "application/xml": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listFiscalPeriods: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Valor de `nextCursor` da página anterior. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Da competência mais recente para a mais antiga */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["FiscalPeriod"][];
+                        nextCursor: components["schemas"]["NextCursor"];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    openFiscalPeriod: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FiscalPeriodInput"];
+            };
+        };
+        responses: {
+            /** @description Competência */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalPeriod"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getFiscalPeriod: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Competência */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalPeriod"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getFiscalPeriodSummary: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Situação atual das notas */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalPeriodReview"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    closeFiscalPeriod: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["FiscalPeriodCloseInput"];
+            };
+        };
+        responses: {
+            /** @description Competência fechada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalPeriod"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    reopenFiscalPeriod: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Competência aberta */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FiscalPeriod"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAccountingPackages: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Valor de `nextCursor` da página anterior. */
+                cursor?: components["parameters"]["Cursor"];
+                periodId?: components["schemas"]["Ulid"];
+            };
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Do mais recente para o mais antigo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AccountingPackage"][];
+                        nextCursor: components["schemas"]["NextCursor"];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getAccountingPackage: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pacote */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AccountingPackage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadAccountingPackage: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Pacote */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
                 };
             };
             default: components["responses"]["Error"];

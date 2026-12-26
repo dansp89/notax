@@ -111,6 +111,24 @@ func Workspace(r *http.Request) (identity.ID, error) {
 	return id, nil
 }
 
+// Attachment prepara o envio de um arquivo privado como download.
+func Attachment(w http.ResponseWriter, name, mediaType string, size int64) {
+	h := w.Header()
+	h.Set("Content-Type", mediaType)
+	h.Set("Content-Length", strconv.FormatInt(size, 10))
+	h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": name}))
+	h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+}
+
+// ExtendDeadlines amplia os prazos da conexão em operações longas.
+func ExtendDeadlines(w http.ResponseWriter, d time.Duration) error {
+	rc, t := http.NewResponseController(w), time.Now().Add(d)
+	if err := errors.Join(rc.SetReadDeadline(t), rc.SetWriteDeadline(t)); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
+	return nil
+}
+
 // Page é uma paginação por cursor; o cursor é o ULID do último item recebido.
 type Page struct {
 	Limit  int

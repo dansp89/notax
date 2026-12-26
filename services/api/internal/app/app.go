@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/redis/go-redis/v9"
 
+	"notax/api/internal/accounting"
 	audittransport "notax/api/internal/audit/transport"
 	"notax/api/internal/authentication"
 	"notax/api/internal/core/apperr"
@@ -52,6 +53,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	}
 	auth.Routes(handle)
 	workspace.NewService(pool, limiter).Routes(handle, auth.Require)
+	accounting.NewService(pool, limiter, files).Routes(handle, auth.Require)
 	audittransport.Routes(pool, handle, auth.Require)
 	transport.Routes(application.NewService(pool, limiter, files), handle, auth.Require)
 

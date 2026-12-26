@@ -1,5 +1,5 @@
 import type { Role } from './api'
-import { fieldLabels, formatDate, formatMoney, roleLabels } from './labels'
+import { fieldLabels, formatCompetence, formatDate, formatMoney, roleLabels } from './labels'
 
 const methods: Record<string, string> = { access_key: 'chave de acesso', qr_code: 'QR Code', xml: 'XML' }
 const actions: Record<string, string> = {
@@ -10,6 +10,9 @@ const actions: Record<string, string> = {
   'document.completed': 'Completou uma nota',
   'document.updated': 'Alterou a nota',
   'document.file_downloaded': 'Baixou o arquivo original',
+  'period.closed': 'Fechou o mês',
+  'period.reopened': 'Reabriu o mês',
+  'package.downloaded': 'Baixou o pacote contábil',
   'workspace.created': 'Criou o workspace',
   'workspace.renamed': 'Renomeou o workspace',
   'member.added': 'Adicionou um membro',
@@ -22,7 +25,9 @@ export function describeActivity(action: string, details: Record<string, unknown
   let title = actions[action] ?? action
   const source = method ?? (typeof details.method === 'string' ? details.method : null)
   if (source) title += ` por ${methods[source] ?? source}`
+  if (typeof details.competence === 'string') title += ` ${formatCompetence(details.competence)}`
   const notes: string[] = []
+  if (typeof details.packageVersion === 'number') notes.push(`Versão ${details.packageVersion}`)
   if (typeof details.role === 'string') notes.push(`Papel: ${roleLabels[details.role as Role] ?? details.role}`)
   if (Array.isArray(details.replacedManualFields)) notes.push(`Substituiu dados manuais: ${details.replacedManualFields.map((f) => fieldLabels[f] ?? f).join(', ')}`)
   const changes = (details.changes ?? {}) as Record<string, { from: string | null; to: string | null }>

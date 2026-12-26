@@ -17,6 +17,7 @@ tags:
   - { name: Autenticação }
   - { name: Workspaces }
   - { name: Auditoria }
+  - { name: Contabilidade, description: 'Consolida o que as notas declaram. Não apura tributos nem créditos.' }
   - { name: NFC-e, description: 'Nesta fase, somente notas emitidas no Amazonas.' }
 paths:
   /auth/register:
@@ -505,6 +506,157 @@ paths:
           description: Conteúdo original, sem alterações
           content: { application/xml: { schema: { type: string, format: binary } } }
         default: { $ref: '#/components/responses/Error' }
+  /fiscal-periods:
+    get:
+      tags: [Contabilidade]
+      summary: Listar competências
+      operationId: listFiscalPeriods
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Da competência mais recente para a mais antiga
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/FiscalPeriod' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Contabilidade]
+      summary: Obter ou criar uma competência
+      description: |
+        Capturas já criam a competência da nota. Repetir a chamada devolve a existente.
+      operationId: openFiscalPeriod
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriodInput' } } }
+      responses:
+        '200':
+          description: Competência
+          content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriod' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /fiscal-periods/{id}:
+    get:
+      tags: [Contabilidade]
+      summary: Consultar uma competência
+      operationId: getFiscalPeriod
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Competência
+          content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriod' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /fiscal-periods/{id}/summary:
+    get:
+      tags: [Contabilidade]
+      summary: Conferir totais e pendências
+      description: |
+        Envie a `revision` recebida ao fechar o mês.
+      operationId: getFiscalPeriodSummary
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Situação atual das notas
+          content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriodReview' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /fiscal-periods/{id}/close:
+    post:
+      tags: [Contabilidade]
+      summary: Fechar a competência e gerar o pacote
+      description: |
+        O pacote nasce do fechamento, na mesma transação. Notas mudadas desde a conferência resultam em `PERIOD_CHANGED`;
+        pendências exigem `acknowledgePending`. Restrito a proprietários e administradores.
+      operationId: closeFiscalPeriod
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriodCloseInput' } } }
+      responses:
+        '200':
+          description: Competência fechada
+          content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriod' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /fiscal-periods/{id}/reopen:
+    post:
+      tags: [Contabilidade]
+      summary: Reabrir a competência
+      description: |
+        Os pacotes gerados não mudam. O próximo fechamento cria outra versão. Restrito a proprietários e administradores.
+      operationId: reopenFiscalPeriod
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Competência aberta
+          content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriod' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /accounting/packages:
+    get:
+      tags: [Contabilidade]
+      summary: Listar pacotes contábeis
+      operationId: listAccountingPackages
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: periodId
+          in: query
+          schema: { $ref: '#/components/schemas/Ulid' }
+      responses:
+        '200':
+          description: Do mais recente para o mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AccountingPackage' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /accounting/packages/{id}:
+    get:
+      tags: [Contabilidade]
+      summary: Consultar um pacote
+      operationId: getAccountingPackage
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Pacote
+          content: { application/json: { schema: { $ref: '#/components/schemas/AccountingPackage' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /accounting/packages/{id}/download:
+    get:
+      tags: [Contabilidade]
+      summary: Baixar um pacote
+      description: |
+        ZIP com resumo.pdf, CSV, XML originais e manifest.json. O hash é conferido antes da entrega e o download é auditado.
+      operationId: downloadAccountingPackage
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Pacote
+          content: { application/zip: { schema: { type: string, format: binary } } }
+        default: { $ref: '#/components/responses/Error' }
   /audit-logs:
     get:
       tags: [Auditoria]
@@ -816,6 +968,91 @@ components:
         position: { type: integer }
         methodCode: { type: string, description: Código tPag do leiaute. }
         amount: { type: string }
+    Competence: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', examples: ['2026-12'] }
+    DecimalString: { type: string, pattern: '^[0-9]+(\.[0-9]+)?$', examples: ['10.50'] }
+    FiscalPeriodInput:
+      type: object
+      required: [competence]
+      properties:
+        competence: { $ref: '#/components/schemas/Competence' }
+    FiscalPeriodCloseInput:
+      type: object
+      required: [revision]
+      properties:
+        revision: { type: string, description: Valor recebido na conferência. }
+        acknowledgePending: { type: boolean, default: false }
+    FiscalPeriod:
+      type: object
+      required: [id, competence, status, closedAt, closedByName, documentCount, totalAmount, changedAfterClosing]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        competence: { $ref: '#/components/schemas/Competence' }
+        status: { type: string, enum: [open, closed] }
+        closedAt: { type: [string, 'null'], format: date-time }
+        closedByName: { type: [string, 'null'] }
+        documentCount: { type: integer }
+        totalAmount: { $ref: '#/components/schemas/DecimalString' }
+        changedAfterClosing: { type: integer, description: Notas novas ou completadas depois do último pacote. }
+    FiscalPeriodSummary:
+      type: object
+      required: [competence, documentCount, completeCount, reviewedCount, withoutTotalCount, itemCount, totalAmount, issuers, taxes, pendingDocumentCount, pending]
+      properties:
+        competence: { $ref: '#/components/schemas/Competence' }
+        documentCount: { type: integer }
+        completeCount: { type: integer, description: Notas com XML. }
+        reviewedCount: { type: integer }
+        withoutTotalCount: { type: integer, description: Notas sem valor, fora do total. }
+        itemCount: { type: integer }
+        totalAmount: { $ref: '#/components/schemas/DecimalString' }
+        issuers:
+          type: array
+          items:
+            type: object
+            required: [taxId, name, documentCount, totalAmount]
+            properties:
+              taxId: { type: [string, 'null'] }
+              name: { type: [string, 'null'] }
+              documentCount: { type: integer }
+              totalAmount: { $ref: '#/components/schemas/DecimalString' }
+        taxes:
+          type: array
+          description: Somas dos valores declarados nas notas. Não representam créditos.
+          items:
+            type: object
+            required: [tax, amount]
+            properties:
+              tax: { type: string }
+              amount: { $ref: '#/components/schemas/DecimalString' }
+        pendingDocumentCount: { type: integer }
+        pending:
+          type: array
+          description: Uma nota pode ter mais de uma pendência.
+          items:
+            type: object
+            required: [code, documentCount]
+            properties:
+              code: { type: string, examples: [MISSING_XML, MISSING_TOTAL, MISSING_ISSUE_DATE, MANUAL_DATA, FISCAL_STATUS_UNKNOWN, ITEMS_TOTAL_MISMATCH] }
+              documentCount: { type: integer }
+    FiscalPeriodReview:
+      allOf:
+        - $ref: '#/components/schemas/FiscalPeriodSummary'
+        - type: object
+          required: [revision]
+          properties:
+            revision: { type: string, description: Muda sempre que uma nota do mês muda. }
+    AccountingPackage:
+      type: object
+      required: [id, periodId, competence, version, size, sha256, summary, createdByName, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        periodId: { $ref: '#/components/schemas/Ulid' }
+        competence: { $ref: '#/components/schemas/Competence' }
+        version: { type: integer }
+        size: { type: integer, format: int64 }
+        sha256: { type: string }
+        summary: { $ref: '#/components/schemas/FiscalPeriodSummary' }
+        createdByName: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
     Error:
       type: object
       required: [error]

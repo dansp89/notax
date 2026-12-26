@@ -27,6 +27,8 @@ export const router = createRouter({
         { path: 'capturar', name: 'capture', component: () => import('./modules/capture/CapturePage.vue') },
         { path: 'cupons', name: 'documents', component: () => import('./modules/documents/DocumentsPage.vue') },
         { path: 'cupons/:id', name: 'document', component: () => import('./modules/documents/DocumentPage.vue'), props: true },
+        { path: 'fechamentos', name: 'periods', component: () => import('./modules/accounting/PeriodsPage.vue') },
+        { path: 'fechamentos/:id', name: 'period', component: () => import('./modules/accounting/PeriodPage.vue'), props: true },
         { path: 'auditoria', name: 'audit', component: () => import('./modules/audit/AuditPage.vue') },
         { path: 'configuracoes', name: 'settings', component: () => import('./modules/settings/SettingsPage.vue') },
       ],
