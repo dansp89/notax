@@ -18,6 +18,7 @@ import (
 var limits = map[string][2]int{
 	SessionIdleMinutes: {5, 525600}, SessionMaxMinutes: {5, 525600},
 	PasswordResetMinutes: {5, 1440}, EmailVerificationMinutes: {5, 43200},
+	InviteDays:         {1, 90},
 	SecurityEventsDays: {1, 3650}, FinishedJobsDays: {1, 365}, IdempotencyHours: {1, 8760}, ShareAccessLogsDays: {1, 3650},
 	ShareLinkDays: {1, 365}, ShareLinkMaxDays: {1, 365}, ShareMaxAccesses: {1, 100}, ShareMaxFailedCodes: {5, 100},
 	ShareOTPMinutes: {1, 60}, ShareOTPAttempts: {1, 10}, ShareOTPResendSeconds: {10, 3600},

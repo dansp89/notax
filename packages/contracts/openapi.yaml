@@ -103,6 +103,108 @@ paths:
           description: Usuário
           content: { application/json: { schema: { $ref: '#/components/schemas/User' } } }
         default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Autenticação]
+      summary: Alterar o nome
+      operationId: updateMe
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name]
+              properties: { name: { type: string, minLength: 1, maxLength: 120 } }
+      responses:
+        '200':
+          description: Usuário atualizado
+          content: { application/json: { schema: { $ref: '#/components/schemas/User' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/me/password:
+    post:
+      tags: [Autenticação]
+      summary: Trocar a senha
+      description: Exige a senha atual. Mantém a sessão usada na troca e encerra as outras.
+      operationId: changePassword
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [currentPassword, password]
+              properties:
+                currentPassword: { type: string }
+                password: { $ref: '#/components/schemas/NewPassword' }
+      responses:
+        '204': { description: Senha alterada }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/me/email:
+    post:
+      tags: [Autenticação]
+      summary: Pedir a troca do e-mail
+      description: Exige a senha atual. O e-mail só muda quando o link enviado ao novo endereço é confirmado.
+      operationId: requestEmailChange
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: { type: string, format: email }
+                password: { type: string, description: Senha atual. }
+      responses:
+        '202': { description: Link enviado ao novo endereço }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/me/avatar:
+    get:
+      tags: [Autenticação]
+      summary: Baixar a própria foto
+      operationId: getAvatar
+      responses:
+        '200':
+          description: Foto
+          content: { image/jpeg: { schema: { type: string, format: binary } }, image/png: { schema: { type: string, format: binary } } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Autenticação]
+      summary: Trocar a própria foto
+      description: JPEG ou PNG de até 2 MB e 1024 pixels de lado. A imagem é regravada sem os metadados originais.
+      operationId: setAvatar
+      requestBody:
+        required: true
+        content: { image/jpeg: { schema: { type: string, format: binary } }, image/png: { schema: { type: string, format: binary } } }
+      responses:
+        '200':
+          description: Usuário atualizado
+          content: { application/json: { schema: { $ref: '#/components/schemas/User' } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Autenticação]
+      summary: Remover a própria foto
+      operationId: deleteAvatar
+      responses:
+        '204': { description: Foto removida }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/email-change/confirm:
+    post:
+      tags: [Autenticação]
+      summary: Confirmar o novo e-mail
+      operationId: confirmEmailChange
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties: { token: { type: string } }
+      responses:
+        '204': { description: E-mail alterado }
+        default: { $ref: '#/components/responses/Error' }
   /auth/sessions:
     get:
       tags: [Autenticação]
@@ -251,6 +353,39 @@ paths:
           description: Workspace alterado
           content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } }
         default: { $ref: '#/components/responses/Error' }
+  /workspaces/{id}/image:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Workspaces]
+      summary: Baixar a imagem do workspace
+      operationId: getWorkspaceImage
+      responses:
+        '200':
+          description: Imagem
+          content: { image/jpeg: { schema: { type: string, format: binary } }, image/png: { schema: { type: string, format: binary } } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Workspaces]
+      summary: Trocar a imagem do workspace
+      description: JPEG ou PNG de até 2 MB e 1024 pixels de lado. Restrito a proprietários e administradores.
+      operationId: setWorkspaceImage
+      requestBody:
+        required: true
+        content: { image/jpeg: { schema: { type: string, format: binary } }, image/png: { schema: { type: string, format: binary } } }
+      responses:
+        '200':
+          description: Workspace atualizado
+          content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Workspaces]
+      summary: Remover a imagem do workspace
+      operationId: deleteWorkspaceImage
+      responses:
+        '200':
+          description: Workspace atualizado
+          content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } }
+        default: { $ref: '#/components/responses/Error' }
   /workspaces/{id}/members:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -322,6 +457,105 @@ paths:
       operationId: removeMember
       responses:
         '204': { description: Membro removido }
+        default: { $ref: '#/components/responses/Error' }
+  /workspaces/{id}/invites:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Workspaces]
+      summary: Listar convites pendentes
+      operationId: listInvites
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Convites, do mais recente para o mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Invite' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Workspaces]
+      summary: Convidar quem ainda não tem conta
+      description: Envia um link por e-mail. Repetir o convite troca o papel e invalida o link anterior.
+      operationId: createInvite
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                role: { $ref: '#/components/schemas/Role' }
+      responses:
+        '201':
+          description: Convite criado
+          content: { application/json: { schema: { $ref: '#/components/schemas/Invite' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /workspaces/{id}/invites/{inviteId}:
+    delete:
+      tags: [Workspaces]
+      summary: Cancelar um convite
+      operationId: cancelInvite
+      parameters:
+        - $ref: '#/components/parameters/Id'
+        - name: inviteId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Ulid' }
+      responses:
+        '204': { description: Convite cancelado }
+        default: { $ref: '#/components/responses/Error' }
+  /invites/open:
+    post:
+      tags: [Workspaces]
+      summary: Consultar um convite recebido
+      operationId: openInvite
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties: { token: { type: string } }
+      responses:
+        '200':
+          description: Convite válido
+          content: { application/json: { schema: { $ref: '#/components/schemas/OpenedInvite' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /invites/accept:
+    post:
+      tags: [Workspaces]
+      summary: Aceitar um convite
+      description: |
+        Cria a conta quando ela não existe, mesmo com o cadastro público desligado.
+        Quando `hasAccount` é verdadeiro, basta o token, e a pessoa entra com a própria senha.
+      operationId: acceptInvite
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string }
+                name: { type: string, maxLength: 120 }
+                password: { $ref: '#/components/schemas/NewPassword' }
+                clientType: { $ref: '#/components/schemas/ClientType' }
+      responses:
+        '201': { $ref: '#/components/responses/Auth' }
+        '204': { description: Conta existente adicionada ao workspace }
         default: { $ref: '#/components/responses/Error' }
   /nfce/captures:
     post:
@@ -991,6 +1225,8 @@ paths:
       summary: Listar as contas da instalação
       operationId: listPlatformUsers
       parameters:
+        - { name: q, in: query, description: Trecho do nome ou do e-mail., schema: { type: string } }
+        - { name: status, in: query, schema: { type: string, enum: [active, pending, suspended] } }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -1004,6 +1240,95 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/PlatformUser' } }
                   nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Plataforma]
+      summary: Cadastrar um usuário
+      description: |
+        Sem `password`, a pessoa recebe um link para criar a senha. Sem `workspaceId`, ela
+        recebe um workspace próprio.
+      operationId: createPlatformUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                email: { type: string, format: email }
+                password: { type: string, description: Vazia ou com pelo menos 10 caracteres. }
+                workspaceId: { type: string }
+                role: { type: string, description: Obrigatório com `workspaceId`. }
+      responses:
+        '200':
+          description: Conta criada
+          content: { application/json: { schema: { $ref: '#/components/schemas/PlatformUser' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/users/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Plataforma]
+      summary: Consultar uma conta e os workspaces dela
+      operationId: getPlatformUser
+      responses:
+        '200':
+          description: Conta
+          content: { application/json: { schema: { $ref: '#/components/schemas/PlatformUserDetail' } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Plataforma]
+      summary: Corrigir nome e e-mail
+      description: O endereço antigo é avisado. Não se aplica à conta develop.
+      operationId: updatePlatformUser
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email]
+              properties:
+                name: { type: string, minLength: 1, maxLength: 120 }
+                email: { type: string, format: email }
+      responses:
+        '200':
+          description: Conta alterada
+          content: { application/json: { schema: { $ref: '#/components/schemas/PlatformUser' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/users/{id}/password:
+    post:
+      tags: [Plataforma]
+      summary: Definir a senha de uma pessoa
+      description: Encerra todas as sessões dela. Não se aplica à conta develop.
+      operationId: setPlatformUserPassword
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [password]
+              properties: { password: { $ref: '#/components/schemas/NewPassword' } }
+      responses:
+        '200':
+          description: Senha definida
+          content: { application/json: { schema: { $ref: '#/components/schemas/PlatformUser' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/users/{id}/access-link:
+    post:
+      tags: [Plataforma]
+      summary: Enviar um link para a pessoa criar a senha
+      operationId: sendAccessLink
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Link enviado
+          content: { application/json: { schema: { $ref: '#/components/schemas/PlatformUser' } } }
         default: { $ref: '#/components/responses/Error' }
   /platform/users/{id}/suspend:
     post:
@@ -1139,7 +1464,7 @@ components:
       properties: { name: { type: string, minLength: 1, maxLength: 120 } }
     User:
       type: object
-      required: [id, name, email, emailVerified, createdAt, systemRole]
+      required: [id, name, email, emailVerified, createdAt, systemRole, avatarId]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         name: { type: string }
@@ -1147,6 +1472,7 @@ components:
         emailVerified: { type: boolean }
         createdAt: { type: string, format: date-time }
         systemRole: { type: [string, 'null'], enum: [develop, null], description: Papel na instalação. }
+        avatarId: { type: [string, 'null'], description: Muda a cada troca de foto. Nulo quando não há foto. }
     Session:
       type: object
       required: [id, clientType, userAgent, ip, createdAt, lastSeenAt, expiresAt, current]
@@ -1161,12 +1487,15 @@ components:
         current: { type: boolean }
     Workspace:
       type: object
-      required: [id, name, role, createdAt]
+      required: [id, name, role, createdAt, memberCount, documentCount, imageId]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         name: { type: string }
         role: { $ref: '#/components/schemas/Role' }
         createdAt: { type: string, format: date-time }
+        memberCount: { type: integer }
+        documentCount: { type: integer }
+        imageId: { type: [string, 'null'], description: Muda a cada troca. Nulo quando não há imagem. }
     Member:
       type: object
       required: [id, userId, name, email, role, createdAt]
@@ -1177,6 +1506,25 @@ components:
         email: { type: string }
         role: { $ref: '#/components/schemas/Role' }
         createdAt: { type: string, format: date-time }
+    Invite:
+      type: object
+      required: [id, email, role, invitedBy, createdAt, expiresAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        email: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        invitedBy: { type: string }
+        createdAt: { type: string, format: date-time }
+        expiresAt: { type: [string, 'null'], format: date-time, description: Nulo até o e-mail ser enviado. }
+    OpenedInvite:
+      type: object
+      required: [workspaceName, invitedBy, email, role, hasAccount]
+      properties:
+        workspaceName: { type: string }
+        invitedBy: { type: string }
+        email: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        hasAccount: { type: boolean }
     CaptureInput:
       type: object
       required: [type, value]
@@ -1559,6 +1907,23 @@ components:
         workspaceCount: { type: integer }
         createdAt: { type: string, format: date-time }
         suspendedAt: { type: [string, 'null'], format: date-time }
+    PlatformUserDetail:
+      allOf:
+        - $ref: '#/components/schemas/PlatformUser'
+        - type: object
+          required: [memberships]
+          properties:
+            memberships:
+              type: array
+              items:
+                type: object
+                required: [id, workspaceId, workspaceName, role, createdAt]
+                properties:
+                  id: { $ref: '#/components/schemas/Ulid' }
+                  workspaceId: { $ref: '#/components/schemas/Ulid' }
+                  workspaceName: { type: string }
+                  role: { $ref: '#/components/schemas/Role' }
+                  createdAt: { type: string, format: date-time }
     Error:
       type: object
       required: [error]

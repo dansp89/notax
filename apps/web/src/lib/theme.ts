@@ -12,7 +12,7 @@ export function toggleTheme() {
 
 export function applyTheme() {
   document.documentElement.classList.toggle('dark', dark.value)
-  const background = dark.value ? '#0e1412' : '#f3f6f4'
+  const background = dark.value ? '#0d0d0d' : '#f5f5f5'
   document.querySelector('meta[name=theme-color]')?.setAttribute('content', background)
   platform.themeChanged?.(dark.value, background)
 }

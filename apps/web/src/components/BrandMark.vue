@@ -1,6 +1,11 @@
+<script setup lang="ts">
+import BrandName from './BrandName.vue'
+import NoteMark from './NoteMark.vue'
+</script>
+
 <template>
   <span class="flex items-center gap-2.5">
-    <img src="/favicon.svg" alt="" class="size-9" />
-    <span class="text-lg font-bold tracking-tight">NotaX</span>
+    <NoteMark class="size-9" />
+    <BrandName class="text-lg" />
   </span>
 </template>

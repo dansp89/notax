@@ -26,6 +26,9 @@ export type SharedDocument = Schemas['SharedDocument']
 export type SharedDocumentDetail = Schemas['SharedDocumentDetail']
 export type PlatformSetting = Schemas['PlatformSetting']
 export type PlatformUser = Schemas['PlatformUser']
+export type PlatformUserDetail = Schemas['PlatformUserDetail']
+export type Invite = Schemas['Invite']
+export type OpenedInvite = Schemas['OpenedInvite']
 export type ImportResult = Schemas['ImportResult']
 export type CaptureResult = components['responses']['Capture']['content']['application/json']
 export type AuthResult = components['responses']['Auth']['content']['application/json']
@@ -66,15 +69,15 @@ async function request(method: string, path: string, body?: unknown, options: Re
   const scope = options.workspaceId ?? workspaceId
   if (scope) headers['X-Workspace-Id'] = scope
   if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
-  const form = body instanceof FormData
-  if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
+  const raw = body instanceof FormData || body instanceof Blob
+  if (body !== undefined && !raw) headers['Content-Type'] = 'application/json'
   const { native } = platform
   if (native?.token) headers['Authorization'] = `Bearer ${native.token}`
   try {
     return await fetch(`${native?.server ?? ''}/api/v1${path}`, {
       method,
       headers,
-      body: form ? body : body === undefined ? undefined : JSON.stringify(body),
+      body: raw ? body : body === undefined ? undefined : JSON.stringify(body),
       // Em rede móvel, uma conexão pode ficar parada sem nunca falhar.
       signal: native && AbortSignal.timeout(60_000),
     })
@@ -92,6 +95,19 @@ export async function download(path: string, fileName: string) {
   const res = await request('GET', path)
   if (!res.ok) return read<void>(res)
   await platform.saveFile(await blob(res), fileName)
+}
+
+/** Arquivo privado como URL "data:". Funciona também no aplicativo, que se identifica por cabeçalho. */
+export async function dataUrl(path: string): Promise<string> {
+  const res = await request('GET', path)
+  if (!res.ok) return read<string>(res)
+  const file = await blob(res)
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onload = () => resolve(reader.result as string)
+    reader.onerror = () => reject(reader.error)
+    reader.readAsDataURL(file)
+  })
 }
 
 async function blob(res: Response): Promise<Blob> {

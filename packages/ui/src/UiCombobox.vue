@@ -61,7 +61,7 @@ function onEnter(event: KeyboardEvent) {
       aria-autocomplete="list"
       :aria-expanded="open"
       :aria-controls="`${id}-list`"
-      :aria-activedescendant="open && filtered.length ? `${id}-${active}` : undefined"
+      :aria-activedescendant="open && filtered.length ? `${id}-option-${active}` : undefined"
       :disabled="disabled"
       :value="open ? query : selected"
       :placeholder="selected || 'Selecione'"
@@ -87,7 +87,7 @@ function onEnter(event: KeyboardEvent) {
     >
       <li
         v-for="(option, i) in filtered"
-        :id="`${id}-${i}`"
+        :id="`${id}-option-${i}`"
         :key="option.value"
         role="option"
         :aria-selected="option.value === model"

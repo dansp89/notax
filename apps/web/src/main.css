@@ -15,25 +15,29 @@
   --color-brand: var(--brand);
   --color-brand-strong: var(--brand-strong);
   --color-on-brand: var(--on-brand);
+  /* O laranja da marca é claro demais para letras pequenas: textos e ícones usam um tom próprio. */
+  --text-color-brand: var(--brand-text);
+  --color-success: #0b6b50;
   --color-danger: var(--danger);
   --shadow-card: var(--card-shadow);
   --shadow-bar: 0 8px 28px rgb(0 0 0 / 0.16);
-  --shadow-float: 0 6px 16px rgb(11 107 80 / 0.35);
+  --shadow-float: 0 6px 16px rgb(234 88 12 / 0.35);
 }
 
 :root {
   color-scheme: light;
-  --canvas: #f3f6f4;
+  --canvas: #f5f5f5;
   --surface: #ffffff;
-  --ink: #17211d;
-  --muted: #56645e;
-  --line: #dde4e0;
-  --field: #7d8b85;
-  --brand: #0b6b50;
-  --brand-strong: #085440;
-  --on-brand: #ffffff;
-  --danger: #b3261e;
-  --card-shadow: 0 1px 2px rgb(23 33 29 / 0.06), 0 4px 16px rgb(23 33 29 / 0.05);
+  --ink: #141414;
+  --muted: #5c5c5c;
+  --line: #e3e3e3;
+  --field: #858585;
+  --brand: #ea580c;
+  --brand-strong: #f97316;
+  --brand-text: #a63804;
+  --on-brand: #141414;
+  --danger: #b4123a;
+  --card-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.05);
   /* O Capacitor fornece as variáveis nas versões do Android em que env() falha. */
   --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
@@ -41,16 +45,17 @@
 
 .dark {
   color-scheme: dark;
-  --canvas: #0e1412;
-  --surface: #18211d;
-  --ink: #e8eeeb;
-  --muted: #9dada6;
-  --line: #2b3732;
-  --field: #6f807a;
-  --brand: #4cc79f;
-  --brand-strong: #74d8b7;
-  --on-brand: #08241b;
-  --danger: #ff9a90;
+  --canvas: #0d0d0d;
+  --surface: #1a1a1a;
+  --ink: #fafafa;
+  --muted: #a8a8a8;
+  --line: #2e2e2e;
+  --field: #7a7a7a;
+  --brand: #fb7f24;
+  --brand-strong: #ff9a4d;
+  --brand-text: #ff9a4d;
+  --on-brand: #141414;
+  --danger: #ff8fa0;
   --card-shadow: 0 0 0 1px rgb(255 255 255 / 0.05);
 }
 

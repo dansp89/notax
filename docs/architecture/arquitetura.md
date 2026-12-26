@@ -174,7 +174,7 @@ IDs usam o domínio `ulid`: texto de 26 caracteres, collation `C`, com `CHECK`. 
 
 | Domínio | Tabelas |
 |---|---|
-| Acesso | `users`, `user_sessions`*, `user_tokens`*, `workspaces`, `workspace_members`, `roles`, `permissions`, `role_permissions` |
+| Acesso | `users`, `user_sessions`*, `user_tokens`*, `user_avatars`, `workspaces`, `workspace_members`, `workspace_invites`, `workspace_images`, `roles`, `permissions`, `role_permissions` |
 | Configuração | `system_settings`, `workspace_settings`, `module_settings` |
 | Fiscal | `fiscal_documents`, `fiscal_document_items`, `fiscal_taxes`, `fiscal_payments`, `fiscal_parties`, `fiscal_files`, `fiscal_captures` |
 | Contábil | `fiscal_periods`, `accounting_packages`, `accounting_package_documents`* |
@@ -298,7 +298,21 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **QR Code cortado:** quando o leitor comum falha, os marcadores de canto são reconstruídos (`repairQr.ts`). Funciona com até 2 colunas perdidas e depende da correção de erros do próprio código. Vale para fotos e para a câmera do navegador; o leitor nativo do aplicativo não passa por ele.
 - **Formatos de foto:** o navegador abre JPG, PNG, WebP e AVIF. HEIC, padrão do iPhone, usa `libheif-js` (LGPL-3.0) quando o navegador não o conhece; por isso a política de segurança permite WebAssembly (`wasm-unsafe-eval`), mas não `eval`.
 
-## 19. Riscos
+## 19. Decisões de perfil e usuários
+
+- **Foto:** o navegador recorta e reduz; o servidor regrava em JPEG, sem os metadados originais, como a localização. Fica no PostgreSQL, só visível para a própria pessoa.
+- **Identidade visual:** laranja, branco e preto. No símbolo e no nome, "Nota" acompanha o texto (preta no claro, branca no escuro) e o X é laranja. As cores ficam em `apps/web/src/main.css`; textos usam um laranja próprio, por contraste.
+- **Logotipo do workspace:** mesmo tratamento da foto, mas sem corte e com a transparência do PNG mantida. Todos os membros veem; proprietários e administradores trocam.
+- **Senha:** a troca exige a senha atual, mantém a sessão em uso, encerra as outras e cancela links pendentes. A pessoa recebe um aviso por e-mail.
+- **E-mail:** só muda depois que o link enviado ao novo endereço é aberto. O endereço antigo é avisado.
+- **Cadastro pela develop:** com senha definida, a conta já nasce com o e-mail aceito, e a develop responde por ele. Sem senha, a pessoa cria a dela por um link.
+- **Convite:** proprietários e administradores convidam quem ainda não tem conta, mesmo com o cadastro público desligado. O link só existe no e-mail, e deixa de valer se for cancelado, expirar ou se quem convidou perder a permissão.
+- **Conta aberta com o e-mail de outra pessoa:** se nunca foi confirmada, passa a quem abre o convite; a senha é trocada e as sessões anteriores são encerradas.
+- **Áreas separadas:** o menu tem quatro grupos. Notas e Contabilidade são do workspace em uso, com o nome dele no topo. Gestão (Workspaces e Usuários) e Sistema (Instalação) não dependem dele. Cada página tem no máximo um nível de abas, e a aba fica no endereço.
+- **Gestão de um workspace sem trocar o que está em uso:** a página dele lê e altera os próprios dados; só "Usar este workspace", ou abrir as notas dele, muda a escolha.
+- **Conta de outra pessoa:** a develop corrige nome e e-mail, define a senha e os acessos. Tudo fica na auditoria, o endereço antigo é avisado, e a própria conta develop só muda no perfil.
+
+## 20. Riscos
 
 | Risco | Impacto | Tratamento |
 |---|---|---|
@@ -308,7 +322,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 | Dados pessoais nas notas | Alto | Storage privado, logs sem conteúdo e retenção definida |
 | E-mail indisponível impede o acesso do contador | Médio | Nova tentativa e download ZIP pelo usuário |
 
-## 20. Ordem de implementação
+## 21. Ordem de implementação
 
 1. **Fundação:** repositório, Docker, migrations 1 e 2, autenticação e workspaces
 2. **Captura AM:** chave, QR Code, XML, idempotência e migration 3
@@ -318,7 +332,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 6. **Mobile:** câmera, scanner e fila offline
 7. **Publicação:** revisão de segurança, documentação e licença
 
-## 21. Pendências
+## 22. Pendências
 
 - [ ] Compilar e testar o aplicativo no iOS, com um Mac.
 - [ ] Testar o leitor e a lanterna em aparelhos reais.

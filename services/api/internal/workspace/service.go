@@ -15,8 +15,8 @@ import (
 	"notax/api/internal/core/apperr"
 	"notax/api/internal/core/identity"
 	"notax/api/internal/core/validation"
-	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/httpx"
+	"notax/api/internal/infrastructure/mailer"
 	"notax/api/internal/infrastructure/ratelimit"
 )
 
@@ -26,11 +26,20 @@ var (
 )
 
 type Workspace struct {
-	ID        identity.ID `json:"id"`
-	Name      string      `json:"name"`
-	Role      string      `json:"role"`
-	CreatedAt time.Time   `json:"createdAt"`
+	ID            identity.ID `json:"id"`
+	Name          string      `json:"name"`
+	Role          string      `json:"role"`
+	CreatedAt     time.Time   `json:"createdAt"`
+	MemberCount   int         `json:"memberCount"`
+	DocumentCount int         `json:"documentCount"`
+	// ImageID muda a cada troca. Nulo quando não há imagem.
+	ImageID *identity.ID `json:"imageId"`
 }
+
+const workspaceExtras = `
+	(SELECT count(*) FROM workspace_members c WHERE c.workspace_id = w.id),
+	(SELECT count(*) FROM fiscal_documents d WHERE d.workspace_id = w.id),
+	(SELECT x.id FROM workspace_images x WHERE x.workspace_id = w.id)`
 
 type Member struct {
 	ID        identity.ID `json:"id"`
@@ -44,14 +53,17 @@ type Member struct {
 type Service struct {
 	pool    *pgxpool.Pool
 	limiter *ratelimit.Limiter
+	auth    *authentication.Service
+	mail    mailer.Mailer
+	appURL  string
 }
 
-func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter) *Service {
-	return &Service{pool: pool, limiter: limiter}
+func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, auth *authentication.Service, mail mailer.Mailer, appURL string) *Service {
+	return &Service{pool, limiter, auth, mail, appURL}
 }
 
 func create(ctx context.Context, tx pgx.Tx, userID identity.ID, name, ip string) (Workspace, error) {
-	w := Workspace{ID: identity.New(), Name: name, Role: authorization.RoleOwner}
+	w := Workspace{ID: identity.New(), Name: name, Role: authorization.RoleOwner, MemberCount: 1}
 	if err := tx.QueryRow(ctx, `INSERT INTO workspaces (id, name, created_by) VALUES ($1, $2, $3) RETURNING created_at`,
 		w.ID, name, userID).Scan(&w.CreatedAt); err != nil {
 		return w, err
@@ -89,7 +101,7 @@ func (s *Service) Create(ctx context.Context, p authentication.Principal, name s
 
 func (s *Service) List(ctx context.Context, p authentication.Principal, page httpx.Page) (httpx.List[Workspace], error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT w.id, w.name, r.code, w.created_at
+		SELECT w.id, w.name, r.code, w.created_at, `+workspaceExtras+`
 		FROM workspaces w
 		JOIN users u ON u.id = $1
 		LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = u.id
@@ -108,7 +120,7 @@ func (s *Service) Get(ctx context.Context, p authentication.Principal, id identi
 		return Workspace{}, err
 	}
 	w := Workspace{ID: id, Role: role}
-	err = s.pool.QueryRow(ctx, `SELECT name, created_at FROM workspaces WHERE id = $1`, id).Scan(&w.Name, &w.CreatedAt)
+	err = s.pool.QueryRow(ctx, `SELECT w.name, w.created_at, `+workspaceExtras+` FROM workspaces w WHERE w.id = $1`, id).Scan(&w.Name, &w.CreatedAt, &w.MemberCount, &w.DocumentCount, &w.ImageID)
 	return w, err
 }
 
@@ -123,7 +135,7 @@ func (s *Service) Rename(ctx context.Context, p authentication.Principal, id ide
 		if err := v.Err(); err != nil {
 			return err
 		}
-		if err := tx.QueryRow(ctx, `UPDATE workspaces SET name = $2, updated_at = now() WHERE id = $1 RETURNING created_at`, id, name).Scan(&w.CreatedAt); err != nil {
+		if err := tx.QueryRow(ctx, `UPDATE workspaces w SET name = $2, updated_at = now() WHERE w.id = $1 RETURNING w.created_at, `+workspaceExtras, id, name).Scan(&w.CreatedAt, &w.MemberCount, &w.DocumentCount, &w.ImageID); err != nil {
 			return err
 		}
 		return audit.Record(ctx, tx, audit.Entry{WorkspaceID: id, ActorID: p.User.ID,
@@ -198,20 +210,20 @@ func (s *Service) AddMember(ctx context.Context, p authentication.Principal, id 
 		if err != nil {
 			return err
 		}
-		m = Member{ID: identity.New(), Email: email, Role: role}
-		err = tx.QueryRow(ctx, `SELECT id, name FROM users WHERE email = $1 AND email_verified_at IS NOT NULL`, email).Scan(&m.UserID, &m.Name)
+		var userID identity.ID
+		var name string
+		err = tx.QueryRow(ctx, `SELECT id, name FROM users WHERE email = $1 AND email_verified_at IS NOT NULL`, email).Scan(&userID, &name)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return apperr.New(apperr.KindUnprocessable, "USER_NOT_AVAILABLE", "A pessoa precisa ter uma conta com e-mail confirmado.")
 		}
 		if err != nil {
 			return err
 		}
-		err = tx.QueryRow(ctx, `INSERT INTO workspace_members (id, workspace_id, user_id, role_id) VALUES ($1, $2, $3, $4) RETURNING created_at`,
-			m.ID, id, m.UserID, rid).Scan(&m.CreatedAt)
-		if database.IsUniqueViolation(err, "workspace_members_workspace_id_user_id_key") {
-			return apperr.New(apperr.KindConflict, "ALREADY_MEMBER", "Esta pessoa já é membro do workspace.")
+		if m, err = join(ctx, tx, id, userID, rid); err != nil {
+			return err
 		}
-		if err != nil {
+		m.Name, m.Email, m.Role = name, email, role
+		if _, err := tx.Exec(ctx, `DELETE FROM workspace_invites WHERE workspace_id = $1 AND email = $2`, id, email); err != nil {
 			return err
 		}
 		return s.auditMember(ctx, tx, p, id, m, "member.added")

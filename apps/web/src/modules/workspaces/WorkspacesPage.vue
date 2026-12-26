@@ -1,0 +1,45 @@
+<script setup lang="ts">
+import { computed, onMounted, ref } from 'vue'
+import { UiAlert, UiInput } from '@notax/ui'
+import WorkspaceBadge from '../../components/WorkspaceBadge.vue'
+import PageIntro from '../../components/PageIntro.vue'
+import StatusPill from '../../components/StatusPill.vue'
+import { countNotes, countPeople, roleLabels } from '../../lib/labels'
+import { loadWorkspaces, session } from '../../lib/session'
+import { useAction } from '../../lib/useAction'
+
+const { state, run } = useAction()
+onMounted(() => run(loadWorkspaces)) // atualiza as quantidades
+const search = ref('')
+const normalize = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+const shown = computed(() => session.workspaces.filter((w) => normalize(w.name).includes(normalize(search.value.trim()))))
+</script>
+
+<template>
+  <div class="grid grid-cols-1 gap-5">
+    <PageIntro text="Cada workspace tem notas, pessoas e contabilidade próprias. Nada passa de um para o outro." :to="{ name: 'workspace-new' }" action="Novo workspace" />
+    <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
+    <UiInput v-if="session.workspaces.length > 6" v-model="search" label="Buscar workspace" type="search" autocomplete="off" />
+    <UiAlert v-if="!shown.length">{{ search.trim() ? 'Nenhum workspace com este nome.' : 'Você ainda não participa de nenhum workspace.' }}</UiAlert>
+    <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2">
+      <li v-for="w in shown" :key="w.id">
+        <RouterLink
+          :to="{ name: 'workspace', params: { id: w.id } }"
+          class="flex h-full flex-col gap-4 rounded-2xl bg-surface p-5 shadow-card transition active:scale-[.98] hover:ring-2 hover:ring-brand/40 focus-visible:outline-2 focus-visible:outline-brand"
+        >
+          <span class="flex items-center gap-3">
+            <WorkspaceBadge :workspace="w" />
+            <span class="min-w-0 flex-1">
+              <span class="line-clamp-2 font-semibold break-words">{{ w.name }}</span>
+              <span class="block text-sm text-muted">{{ roleLabels[w.role] }}</span>
+            </span>
+            <StatusPill v-if="w.id === session.workspaceId" tone="brand">Em uso</StatusPill>
+          </span>
+          <span class="mt-auto flex gap-4 border-t border-line pt-3 text-sm text-muted">
+            <span>{{ countNotes(w.documentCount) }}</span><span>{{ countPeople(w.memberCount) }}</span>
+          </span>
+        </RouterLink>
+      </li>
+    </ul>
+  </div>
+</template>

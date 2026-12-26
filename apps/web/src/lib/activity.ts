@@ -19,7 +19,12 @@ const actions: Record<string, string> = {
   'share.revoked': 'Revogou o compartilhamento de',
   'workspace.created': 'Criou o workspace',
   'workspace.renamed': 'Renomeou o workspace',
+  'workspace.image_changed': 'Trocou o logotipo do workspace',
+  'workspace.image_removed': 'Removeu o logotipo do workspace',
   'member.added': 'Adicionou um membro',
+  'member.invited': 'Convidou uma pessoa',
+  'member.invite_canceled': 'Cancelou um convite',
+  'member.joined': 'Aceitou o convite',
   'member.role_changed': 'Alterou o papel de um membro',
   'member.removed': 'Removeu um membro',
 }

@@ -101,7 +101,7 @@ function copyKey() {
             <IconButton class="-my-2.5" :class="copied && 'text-brand'" :icon="copied ? 'check' : 'copy'" label="Copiar chave de acesso" @click="copyKey" />
           </span>
           <p role="status" class="text-sm">
-            <span v-if="copied" class="my-1 inline-block rounded-md bg-brand px-2 py-0.5 font-medium text-on-brand">Chave copiada</span>
+            <span v-if="copied" class="my-1 inline-block rounded-md bg-success px-2 py-0.5 font-medium text-white">Chave copiada</span>
             <span v-else-if="copied === false" class="text-danger">Não foi possível copiar. Selecione a chave acima.</span>
           </p>
           <SefazLink v-if="document.pageUrl || document.dataSource === 'xml'" :document="document" />

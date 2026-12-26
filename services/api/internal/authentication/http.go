@@ -8,6 +8,7 @@ import (
 
 	"notax/api/internal/core/apperr"
 	"notax/api/internal/infrastructure/httpx"
+	"notax/api/internal/infrastructure/photo"
 )
 
 const cookieName = "__Host-notax_session"
@@ -52,7 +53,8 @@ type authResponse struct {
 	ExpiresAt time.Time `json:"expiresAt"`
 }
 
-func respond(w http.ResponseWriter, status int, out Issued, web bool) error {
+// Respond entrega a sessão: cookie na web, token no corpo no aplicativo.
+func Respond(w http.ResponseWriter, status int, out Issued, web bool) error {
 	res := authResponse{User: out.User, ExpiresAt: out.ExpiresAt}
 	if web {
 		setCookie(w, out.Token, out.ExpiresAt)
@@ -86,7 +88,7 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
 			if err != nil {
 				return err
 			}
-			return respond(w, http.StatusCreated, out, in.ClientType != ClientMobile)
+			return Respond(w, http.StatusCreated, out, in.ClientType != ClientMobile)
 		})
 	}
 	handle("GET /setup", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
@@ -107,7 +109,7 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
 		if err != nil {
 			return err
 		}
-		return respond(w, http.StatusOK, out, in.ClientType != ClientMobile)
+		return Respond(w, http.StatusOK, out, in.ClientType != ClientMobile)
 	}))
 	handle("POST /auth/refresh", s.Require(func(w http.ResponseWriter, r *http.Request) error {
 		token, cookie := tokenFrom(r)
@@ -115,7 +117,7 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
 		if err != nil {
 			return err
 		}
-		return respond(w, http.StatusOK, out, cookie)
+		return Respond(w, http.StatusOK, out, cookie)
 	}))
 	handle("POST /auth/logout", s.Require(func(w http.ResponseWriter, r *http.Request) error {
 		if err := s.Logout(r.Context(), PrincipalFrom(r.Context())); err != nil {
@@ -126,6 +128,80 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
 	}))
 	handle("GET /auth/me", s.Require(func(w http.ResponseWriter, r *http.Request) error {
 		return httpx.WriteJSON(w, http.StatusOK, PrincipalFrom(r.Context()).User)
+	}))
+	handle("PATCH /auth/me", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			Name string `json:"name"`
+		}
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		user, err := s.UpdateName(r.Context(), PrincipalFrom(r.Context()), in.Name)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, user)
+	}))
+	handle("POST /auth/me/password", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			CurrentPassword string `json:"currentPassword"`
+			Password        string `json:"password"`
+		}
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		if err := s.ChangePassword(r.Context(), PrincipalFrom(r.Context()), in.CurrentPassword, in.Password); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
+	}))
+	handle("POST /auth/me/email", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			emailPayload
+			Password string `json:"password"`
+		}
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		if err := s.RequestEmailChange(r.Context(), PrincipalFrom(r.Context()), in.Email, in.Password); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusAccepted)
+		return nil
+	}))
+	handle("POST /auth/email-change/confirm", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		var in tokenInput
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		if err := s.ConfirmEmailChange(r.Context(), in.Token); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
+	}))
+	handle("GET /auth/me/avatar", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		content, err := s.Avatar(r.Context(), PrincipalFrom(r.Context()))
+		if err != nil {
+			return err
+		}
+		return photo.Write(w, content)
+	}))
+	handle("PUT /auth/me/avatar", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		raw, err := photo.Read(w, r)
+		if err != nil {
+			return err
+		}
+		user, err := s.SetAvatar(r.Context(), PrincipalFrom(r.Context()), raw)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, user)
+	}))
+	handle("DELETE /auth/me/avatar", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.RemoveAvatar(r.Context(), PrincipalFrom(r.Context())); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
 	}))
 	handle("GET /auth/sessions", s.Require(func(w http.ResponseWriter, r *http.Request) error {
 		page, err := httpx.ParsePage(r)
