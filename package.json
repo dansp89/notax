@@ -1,0 +1,12 @@
+{
+  "name": "notax",
+  "private": true,
+  "license": "MIT",
+  "workspaces": ["apps/*", "packages/*"],
+  "scripts": {
+    "dev": "bun run --cwd apps/web dev",
+    "build": "bun run --cwd apps/web build",
+    "check": "bun run --cwd packages/contracts check && bun run --cwd apps/web check && bun run --cwd apps/web test",
+    "contracts": "bun run --cwd packages/contracts generate"
+  }
+}

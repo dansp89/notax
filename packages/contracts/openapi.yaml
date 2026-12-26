@@ -1,0 +1,409 @@
+openapi: 3.1.0
+info:
+  title: NotaX API
+  version: 0.1.0
+  description: |
+    Contrato oficial da API do NotaX.
+
+    Navegadores usam o cookie de sessão `__Host-notax_session`. O aplicativo mobile envia
+    `clientType: mobile` no login e usa o token recebido em `Authorization: Bearer`.
+  license: { name: MIT, identifier: MIT }
+servers:
+  - url: /api/v1
+security:
+  - cookieAuth: []
+  - bearerAuth: []
+tags:
+  - { name: Autenticação }
+  - { name: Workspaces }
+paths:
+  /auth/register:
+    post:
+      tags: [Autenticação]
+      summary: Criar conta e workspace inicial
+      operationId: register
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RegisterInput' } } }
+      responses:
+        '201': { $ref: '#/components/responses/Auth' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/login:
+    post:
+      tags: [Autenticação]
+      summary: Entrar
+      operationId: login
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/LoginInput' } } }
+      responses:
+        '200': { $ref: '#/components/responses/Auth' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/refresh:
+    post:
+      tags: [Autenticação]
+      summary: Trocar o token da sessão atual
+      description: O token anterior deixa de valer. A validade máxima da sessão não é estendida.
+      operationId: refresh
+      responses:
+        '200': { $ref: '#/components/responses/Auth' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/logout:
+    post:
+      tags: [Autenticação]
+      summary: Encerrar a sessão atual
+      operationId: logout
+      responses:
+        '204': { description: Sessão encerrada }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/me:
+    get:
+      tags: [Autenticação]
+      summary: Consultar o usuário autenticado
+      operationId: getMe
+      responses:
+        '200':
+          description: Usuário
+          content: { application/json: { schema: { $ref: '#/components/schemas/User' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/sessions:
+    get:
+      tags: [Autenticação]
+      summary: Listar sessões ativas
+      operationId: listSessions
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Sessões, da mais recente para a mais antiga
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Session' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/sessions/{id}:
+    delete:
+      tags: [Autenticação]
+      summary: Encerrar uma sessão
+      operationId: revokeSession
+      parameters: [{ $ref: '#/components/parameters/Id' }]
+      responses:
+        '204': { description: Sessão encerrada }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/password-reset:
+    post:
+      tags: [Autenticação]
+      summary: Solicitar redefinição de senha
+      description: A resposta é a mesma quando não existe conta com o e-mail informado.
+      operationId: requestPasswordReset
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties: { email: { type: string, format: email } }
+      responses:
+        '202': { description: Pedido recebido }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/password-reset/confirm:
+    post:
+      tags: [Autenticação]
+      summary: Definir nova senha
+      description: Encerra todas as sessões do usuário.
+      operationId: confirmPasswordReset
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, password]
+              properties:
+                token: { type: string }
+                password: { $ref: '#/components/schemas/NewPassword' }
+      responses:
+        '204': { description: Senha alterada }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/email-verification:
+    post:
+      tags: [Autenticação]
+      summary: Reenviar a confirmação de e-mail
+      operationId: requestEmailVerification
+      responses:
+        '202': { description: Pedido recebido }
+        default: { $ref: '#/components/responses/Error' }
+  /auth/email-verification/confirm:
+    post:
+      tags: [Autenticação]
+      summary: Confirmar o e-mail
+      operationId: confirmEmail
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties: { token: { type: string } }
+      responses:
+        '204': { description: E-mail confirmado }
+        default: { $ref: '#/components/responses/Error' }
+  /workspaces:
+    get:
+      tags: [Workspaces]
+      summary: Listar workspaces do usuário
+      operationId: listWorkspaces
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Workspaces
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Workspace' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Workspaces]
+      summary: Criar workspace
+      operationId: createWorkspace
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WorkspaceInput' } } }
+      responses:
+        '201':
+          description: Workspace criado
+          content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /workspaces/{id}:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Workspaces]
+      summary: Consultar workspace
+      operationId: getWorkspace
+      responses:
+        '200':
+          description: Workspace
+          content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Workspaces]
+      summary: Renomear workspace
+      operationId: updateWorkspace
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WorkspaceInput' } } }
+      responses:
+        '200':
+          description: Workspace alterado
+          content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /workspaces/{id}/members:
+    parameters: [{ $ref: '#/components/parameters/Id' }]
+    get:
+      tags: [Workspaces]
+      summary: Listar membros
+      operationId: listMembers
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Membros
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Member' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Workspaces]
+      summary: Adicionar membro
+      description: Quem adiciona e quem é adicionado precisam ter o e-mail confirmado.
+      operationId: addMember
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, role]
+              properties:
+                email: { type: string, format: email }
+                role: { $ref: '#/components/schemas/Role' }
+      responses:
+        '201':
+          description: Membro adicionado
+          content: { application/json: { schema: { $ref: '#/components/schemas/Member' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /workspaces/{id}/members/{memberId}:
+    parameters:
+      - $ref: '#/components/parameters/Id'
+      - name: memberId
+        in: path
+        required: true
+        schema: { $ref: '#/components/schemas/Ulid' }
+    patch:
+      tags: [Workspaces]
+      summary: Alterar o papel de um membro
+      operationId: changeMemberRole
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties: { role: { $ref: '#/components/schemas/Role' } }
+      responses:
+        '200':
+          description: Membro alterado
+          content: { application/json: { schema: { $ref: '#/components/schemas/Member' } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Workspaces]
+      summary: Remover um membro ou sair do workspace
+      operationId: removeMember
+      responses:
+        '204': { description: Membro removido }
+        default: { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    cookieAuth: { type: apiKey, in: cookie, name: __Host-notax_session }
+    bearerAuth: { type: http, scheme: bearer }
+  parameters:
+    Id:
+      name: id
+      in: path
+      required: true
+      schema: { $ref: '#/components/schemas/Ulid' }
+    Limit:
+      name: limit
+      in: query
+      schema: { type: integer, minimum: 1, maximum: 100, default: 50 }
+    Cursor:
+      name: cursor
+      in: query
+      description: Valor de `nextCursor` da página anterior.
+      schema: { $ref: '#/components/schemas/Ulid' }
+  responses:
+    Auth:
+      description: Sessão ativa. Em clientes web, o token é enviado somente no cookie.
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [user, expiresAt]
+            properties:
+              user: { $ref: '#/components/schemas/User' }
+              token: { type: string, description: Presente somente para clientes mobile. }
+              expiresAt: { type: string, format: date-time }
+    Error:
+      description: Erro
+      content: { application/json: { schema: { $ref: '#/components/schemas/Error' } } }
+  schemas:
+    Ulid:
+      type: string
+      pattern: '^[0-7][0-9A-HJKMNP-TV-Z]{25}$'
+      examples: [01JQ8Y7K4M2N6P9R3T5V8W0XYZ]
+    NextCursor:
+      type: [string, 'null']
+      description: Nulo na última página.
+    Role:
+      type: string
+      enum: [owner, admin, member, viewer]
+    ClientType:
+      type: string
+      enum: [web, mobile]
+      default: web
+    NewPassword: { type: string, format: password, minLength: 10, maxLength: 256 }
+    RegisterInput:
+      type: object
+      required: [name, email, password]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 120 }
+        email: { type: string, format: email }
+        password: { $ref: '#/components/schemas/NewPassword' }
+        clientType: { $ref: '#/components/schemas/ClientType' }
+    LoginInput:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email }
+        password: { type: string, format: password }
+        clientType: { $ref: '#/components/schemas/ClientType' }
+    WorkspaceInput:
+      type: object
+      required: [name]
+      properties: { name: { type: string, minLength: 1, maxLength: 120 } }
+    User:
+      type: object
+      required: [id, name, email, emailVerified, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        name: { type: string }
+        email: { type: string }
+        emailVerified: { type: boolean }
+        createdAt: { type: string, format: date-time }
+    Session:
+      type: object
+      required: [id, clientType, userAgent, ip, createdAt, lastSeenAt, expiresAt, current]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        clientType: { $ref: '#/components/schemas/ClientType' }
+        userAgent: { type: string }
+        ip: { type: string }
+        createdAt: { type: string, format: date-time }
+        lastSeenAt: { type: string, format: date-time }
+        expiresAt: { type: string, format: date-time, description: Expiração por inatividade. }
+        current: { type: boolean }
+    Workspace:
+      type: object
+      required: [id, name, role, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        name: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        createdAt: { type: string, format: date-time }
+    Member:
+      type: object
+      required: [id, userId, name, email, role, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        userId: { $ref: '#/components/schemas/Ulid' }
+        name: { type: string }
+        email: { type: string }
+        role: { $ref: '#/components/schemas/Role' }
+        createdAt: { type: string, format: date-time }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message, requestId]
+          properties:
+            code: { type: string, examples: [VALIDATION_FAILED] }
+            message: { type: string }
+            fields: { type: object, additionalProperties: { type: string } }
+            requestId: { $ref: '#/components/schemas/Ulid' }

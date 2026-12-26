@@ -1,0 +1,254 @@
+# Arquitetura do NotaX
+
+Status: **aprovada em 26/12/2026** · Etapa 1 (Fundação) implementada
+
+## 1. Escopo do MVP
+
+- Somente NFC-e (modelo 65) emitida no **Amazonas** (cUF 13).
+- Captura por QR Code, chave de acesso e XML.
+- Fechamento mensal, pacote contábil e portal do contador.
+- NF-e, NFS-e e outras UFs entram depois, por pontos de extensão.
+- Fotografia com OCR fica para depois do MVP. Elas constam no escopo da especificação, mas não no roadmap nem nos critérios de aceitação.
+
+## 2. Consulta na SEFAZ-AM
+
+### O que foi verificado em 26/12/2026
+
+| Endereço | Resultado |
+|---|---|
+| `https://sistemas.sefaz.am.gov.br/nfceweb/formConsulta.do` | Ativo. Pede chave e código de imagem (captcha) |
+| `https://www.sefaz.am.gov.br/nfce/consulta` | Ativo. Redireciona para um formulário equivalente |
+| `https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp` | Ativo. Citado em fórum técnico como endereço do QR Code; não testado com uma nota |
+| `https://nfce.sefaz.am.gov.br/` | Falha TLS sem certificado de cliente |
+
+### Consequências
+
+1. **A chave digitada apenas identifica a nota.** O sistema não contorna captcha. O usuário pode abrir a página oficial e conferir a nota por conta própria.
+2. **O QR Code identifica a nota.** Ainda não sabemos se a página aberta por ele mostra os itens sem captcha, nem se a consulta automatizada é permitida.
+3. **O XML é a única origem completa assegurada no MVP.** Não foi encontrada opção pública de download do XML; ele precisa vir do emitente ou de outra origem do usuário.
+
+O adaptador do AM começa validando e interpretando o QR Code, sem rede. A consulta automática só será ligada após os testes e a confirmação das condições de uso.
+
+### Regras do adaptador
+
+- Allowlist inicial: `sistemas.sefaz.am.gov.br` e `www.sefaz.am.gov.br`, só HTTPS na porta 443.
+- O servidor nunca acessa a URL lida. Ele extrai os parâmetros e monta uma URL própria.
+- Se a consulta for ligada: bloquear IPs privados após o DNS, revalidar cada redirecionamento e limitar tempo e tamanho da resposta.
+- QR Code com endereço `http://` pode ser interpretado, mas nunca acessado sem HTTPS.
+- Registrar fonte, horário e resultado de cada tentativa.
+
+### Inclusão de outra UF
+
+1. Criar o adaptador e registrá-lo pelo código da UF.
+2. Definir allowlist e testes com dados sintéticos.
+3. Habilitar a UF em `module_settings`.
+
+Chaves de UF não habilitada recebem HTTP 422 com `UF_NOT_SUPPORTED`. No aplicativo, a captura fica guardada com esse motivo e não é descartada.
+
+## 3. Chave de acesso
+
+| Campo | cUF | AAMM | CNPJ | Modelo | Série | Número | tpEmis | cNF | DV |
+|---|---|---|---|---|---|---|---|---|---|
+| Tamanho | 2 | 4 | 14 | 2 | 3 | 9 | 1 | 8 | 1 |
+
+- São 44 **caracteres**, não necessariamente dígitos. Com o CNPJ alfanumérico (Nota Técnica Conjunta 2025.001), o formato é `[0-9]{6}[A-Z0-9]{12}[0-9]{26}`.
+- DV: módulo 11, pesos de 2 a 9 da direita para a esquerda, com valor do caractere igual a ASCII menos 48. Resto 0 ou 1 resulta em DV 0.
+- No MVP, exigir cUF `13` e modelo `65`.
+- A chave informa ano e mês, mas não o dia nem o valor. Esses campos ficam vazios até haver uma fonte.
+
+## 4. Visão geral
+
+```text
+Vue 3 (web) ──┐
+              ├─ HTTPS ─ reverse proxy ─ API Go ─┬─ PostgreSQL (fonte da verdade)
+Capacitor ────┘                                  ├─ Dragonfly (cache, rate limit, locks)
+                                                 ├─ Storage privado (volume)
+                                                 ├─ SMTP (OTP e recuperação de senha)
+                                                 └─ SEFAZ-AM (desligado inicialmente)
+```
+
+A API é um monólito modular. O mesmo binário executa os trabalhos em segundo plano.
+
+## 5. Decisões técnicas
+
+| Tema | Decisão | Motivo |
+|---|---|---|
+| HTTP | `net/http` da biblioteca padrão | Evita dependência |
+| PostgreSQL | `pgx`, SQL explícito | Transações e tipos sob controle |
+| Migrations | `goose`, em `services/api/migrations` | Um único local, embutido no binário |
+| ULID | `oklog/ulid/v2` com `crypto/rand` | Biblioteca consolidada |
+| Decimais | `shopspring/decimal` e `NUMERIC` | Exatidão |
+| Trabalhos assíncronos | Tabela `jobs` com `FOR UPDATE SKIP LOCKED` | Não perde trabalho se o Dragonfly cair |
+| Sessão | Token opaco, com hash no banco | Revogação imediata |
+| Sessão web | Cookie `HttpOnly`, `Secure`, `SameSite=Strict` | Token fora do JavaScript |
+| Sessão mobile | Token no armazenamento seguro do sistema | Cookies são pouco confiáveis no WebView |
+| E-mail | SMTP configurável | Sem fornecedor obrigatório |
+| Proxy e arquivos estáticos | Caddy | HTTPS automático com pouca configuração |
+| Portas no host | Faixa 283xx, em loopback por padrão | Evita conflito com outros projetos |
+| Regras fiscais | Somente em Go | Evita duplicação no frontend |
+
+## 6. Diretórios
+
+```text
+apps/web/                 Vue 3
+apps/mobile/              Capacitor, reutiliza a aplicação web
+packages/contracts/       OpenAPI e tipos TypeScript gerados
+packages/ui/              componentes
+services/api/
+  cmd/server/
+  migrations/
+  internal/
+    core/                 ULID, erros, validação, transação
+    authentication/  authorization/  workspace/
+    documents/            modelo fiscal comum
+    modules/nfce/
+      domain/             chave, QR Code
+      application/
+      infrastructure/uf/am/
+      transport/
+    modules/nfe/  modules/nfse/     somente contratos
+    capture/  accounting/  sharing/  audit/  settings/
+    infrastructure/
+deployments/docker/
+docs/
+```
+
+**Diferença em relação à especificação:** `packages/fiscal-core`, `nfce`, `nfe`, `nfse` e `document-reader` não serão criados, pois duplicariam regras que pertencem ao Go. `database/migrations` também não, para manter um só local.
+
+## 7. Contratos entre módulos
+
+```go
+type FiscalDocumentModule interface {
+	Model() string
+	ParseXML(ctx context.Context, r io.Reader) (ParsedDocument, error)
+}
+
+type UFAdapter interface {
+	UF() string // "13" para AM
+	ParseQRCode(raw string) (QRCodeData, error)
+}
+
+// Implementado somente quando a UF tiver consulta autorizada.
+type UFLookup interface {
+	Lookup(ctx context.Context, q QRCodeData) (LookupResult, error)
+}
+
+type CaptureService interface {
+	Capture(ctx context.Context, cmd CaptureCommand) (CaptureResult, error)
+}
+
+type DocumentRepository interface {
+	FindByAccessKey(ctx context.Context, workspaceID ID, key AccessKey) (Document, error)
+	CreateIfAbsent(ctx context.Context, doc Document) (Document, bool, error)
+}
+
+type FileStorage interface {
+	Put(ctx context.Context, key string, r io.Reader) (StoredFile, error)
+	Open(ctx context.Context, key string) (io.ReadCloser, error)
+}
+
+type AccountingPackageService interface {
+	Generate(ctx context.Context, workspaceID, periodID ID) (Package, error)
+}
+
+type SharingService interface {
+	Create(ctx context.Context, cmd CreateShareCommand) (Share, error)
+	Revoke(ctx context.Context, workspaceID, shareID ID) error
+}
+```
+
+## 8. Estados do documento
+
+- **Processamento:** `identified` → `retrieved` → `reviewed`; `failed` permite nova tentativa.
+- **Situação fiscal:** `unknown`, `authorized` ou `cancelled`. Começa em `unknown` e só muda com fonte registrada.
+- Um XML importado para uma chave já identificada completa o mesmo documento.
+- Um XML sem protocolo de autorização é aceito, mas não comprova a situação. A assinatura digital, se não verificada, também deve ser indicada como tal.
+
+## 9. Modelo de dados
+
+IDs usam o domínio `ulid`: texto de 26 caracteres, collation `C`, com `CHECK`. Tabelas de negócio têm `workspace_id`, e as FKs compostas impedem vínculos entre workspaces.
+
+| Domínio | Tabelas |
+|---|---|
+| Acesso | `users`, `user_sessions`*, `user_tokens`*, `workspaces`, `workspace_members`, `roles`, `permissions`, `role_permissions` |
+| Configuração | `system_settings`, `workspace_settings`, `module_settings` |
+| Fiscal | `fiscal_documents`, `fiscal_document_items`, `fiscal_taxes`, `fiscal_payments`, `fiscal_parties`, `fiscal_files`, `fiscal_captures` |
+| Contábil | `fiscal_periods`, `accounting_packages`, `accounting_package_documents`* |
+| Compartilhamento | `share_links`, `share_otps`, `share_sessions`, `share_access_logs` |
+| Operação | `audit_logs`, `idempotency_records`, `security_events`, `jobs`* |
+
+\* Não consta na especificação e é necessária para requisitos já descritos nela.
+
+Regras principais:
+
+- Índice único em `(workspace_id, access_key)` quando a chave existir.
+- `fiscal_taxes` tem uma linha por tributo (ICMS, PIS, COFINS, IBS, CBS, IS e outros), com base, alíquota e valor. Acomoda a reforma tributária sem calcular nada.
+- Emissão em `TIMESTAMPTZ`, mais a data local escrita no XML. A competência usa a data local, pois o Amazonas tem dois fusos.
+- Sem XML, a competência vem do AAMM da chave.
+- Um período fechado não muda. Correções exigem reabertura e geram nova versão do pacote.
+
+## 10. Migrations
+
+1. Domínio `ulid`, usuários, sessões, workspaces e RBAC
+2. Configurações, auditoria, segurança, idempotência e `jobs`
+3. Documentos, partes, itens, tributos, pagamentos, arquivos e capturas
+4. Competências e pacotes contábeis
+5. Compartilhamento
+
+## 11. Endpoints a acrescentar
+
+A especificação exige estas funções, mas não lista suas rotas:
+
+- `POST /auth/password-reset` e `POST /auth/password-reset/confirm`
+- `POST /auth/email-verification` e `POST /auth/email-verification/confirm`
+- `GET /auth/sessions` e `DELETE /auth/sessions/{id}`
+- `GET`, `POST` e `PATCH` em `/workspaces`
+- `GET`, `POST`, `PATCH` e `DELETE` em `/workspaces/{id}/members`
+- `POST /fiscal-periods/{id}/reopen`
+
+## 12. Decisões da Etapa 1
+
+- **Confirmação de e-mail:** não constava na especificação. Só contas confirmadas podem ser adicionadas a um workspace; sem isso, alguém poderia cadastrar o e-mail de outra pessoa e receber o acesso dela.
+- **Links por e-mail:** o segredo vai no fragmento da URL, que não chega ao servidor. É gerado no momento do envio, nunca fica na fila, e o banco guarda só o hash.
+- **Sessão:** validada no PostgreSQL a cada requisição. Expira após 7 dias sem uso ou 30 dias no total, valores ajustáveis em `system_settings`.
+- **CSRF:** `SameSite=Strict` e verificação de origem. Requisições com `Authorization` não usam cookie. O aplicativo mobile precisará de uma origem liberada para o login, na etapa 4.
+- **Rate limit sem Dragonfly:** cada instância passa a contar em memória. O limite nunca deixa de existir.
+- **Papéis:** `owner` e `admin` gerenciam; `member` e `viewer` consultam. Os dois últimos se diferenciam quando houver documentos. Todo workspace mantém ao menos um proprietário.
+- **Cadastro revela se o e-mail já existe:** aceito em troca de uma mensagem clara, com limite por IP. Login e recuperação de senha não revelam.
+- **Idempotência:** a tabela existe, mas o cabeçalho `Idempotency-Key` só será tratado com as capturas, na etapa 2.
+- **Limites de tentativas:** estão no código. Torná-los configuráveis fica para a implementação dos endpoints de configurações.
+
+## 13. Riscos
+
+| Risco | Impacto | Tratamento |
+|---|---|---|
+| Nota capturada sem itens | Alto: reduz o valor do QR Code | Mostrar como pendência, aceitar XML e testar o QR Code do AM |
+| Consulta automática não permitida ou instável | Alto | Manter captura independente da consulta |
+| Mudança no endereço ou no leiaute do QR Code | Médio | Isolar no adaptador e na allowlist |
+| Dados pessoais nas notas | Alto | Storage privado, logs sem conteúdo e retenção definida |
+| E-mail indisponível impede o acesso do contador | Médio | Nova tentativa e download ZIP pelo usuário |
+
+## 14. Ordem de implementação
+
+1. **Fundação:** repositório, Docker, migrations 1 e 2, autenticação e workspaces
+2. **Captura AM:** chave, QR Code, XML, idempotência e migration 3
+3. **Documentos:** visualização, revisão, histórico e auditoria
+4. **Mobile:** câmera, scanner e fila offline
+5. **Contábil:** competências, fechamento e pacote
+6. **Compartilhamento:** portal, OTP e revogação
+7. **Publicação:** revisão de segurança, documentação e licença
+
+## 15. Pendências
+
+- [ ] Testar o QR Code de uma NFC-e real do AM, sem incluí-la no repositório.
+- [ ] Confirmar com a SEFAZ-AM as condições de consulta automatizada.
+- [ ] Conferir no Portal Nacional da NF-e o texto vigente da NT 2025.001 (QR Code v3) e da NT Conjunta 2025.001 (CNPJ alfanumérico). As regras acima vieram de fontes secundárias.
+
+## Fontes
+
+- [Formulário de consulta da SEFAZ-AM](https://sistemas.sefaz.am.gov.br/nfceweb/formConsulta.do)
+- [Fórum ACBr: endereços da NFC-e do Amazonas](https://www.projetoacbr.com.br/forum/topic/40618-nfc-e-40-amazonas/)
+- [Decreto AM 34.459/2014](https://www.legisweb.com.br/legislacao/?id=265724)
+- [Tecnospeed: NT Conjunta 2025.001](https://blog.tecnospeed.com.br/novo-cnpj-nota-tecnica/)
+- [Receita Federal: CNPJ alfanumérico](https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/perguntas-e-respostas/cnpj/cnpj-alfanumerico.pdf)
+- [NT 2025.001 v1.02: QR Code v3](https://inventti.com.br/wp-content/uploads/2025/09/NT2025.001_v1.02-NFCe_qrCode_v3.pdf) (localizada, ainda não analisada)

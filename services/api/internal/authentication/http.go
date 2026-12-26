@@ -1,0 +1,181 @@
+package authentication
+
+import (
+	"context"
+	"net/http"
+	"strings"
+	"time"
+
+	"notax/api/internal/core/apperr"
+	"notax/api/internal/infrastructure/httpx"
+)
+
+const cookieName = "__Host-notax_session"
+
+type principalKey struct{}
+
+func PrincipalFrom(ctx context.Context) Principal {
+	p, _ := ctx.Value(principalKey{}).(Principal)
+	return p
+}
+
+// tokenFrom prefere o cabeçalho Authorization, usado pelo aplicativo mobile.
+func tokenFrom(r *http.Request) (token string, cookie bool) {
+	if h := r.Header.Get("Authorization"); h != "" {
+		t, _ := strings.CutPrefix(h, "Bearer ")
+		return t, false
+	}
+	if c, err := r.Cookie(cookieName); err == nil {
+		return c.Value, true
+	}
+	return "", false
+}
+
+// Require exige uma sessão válida.
+func (s *Service) Require(h httpx.HandlerFunc) http.HandlerFunc {
+	return httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		token, _ := tokenFrom(r)
+		if token == "" {
+			return apperr.Unauthenticated()
+		}
+		p, err := s.Authenticate(r.Context(), token)
+		if err != nil {
+			return err
+		}
+		return h(w, r.WithContext(context.WithValue(r.Context(), principalKey{}, p)))
+	})
+}
+
+type authResponse struct {
+	User      User      `json:"user"`
+	Token     string    `json:"token,omitempty"` // somente mobile
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+func respond(w http.ResponseWriter, status int, out Issued, web bool) error {
+	res := authResponse{User: out.User, ExpiresAt: out.ExpiresAt}
+	if web {
+		setCookie(w, out.Token, out.ExpiresAt)
+	} else {
+		res.Token = out.Token
+	}
+	return httpx.WriteJSON(w, status, res)
+}
+
+func setCookie(w http.ResponseWriter, value string, expires time.Time) {
+	c := &http.Cookie{Name: cookieName, Value: value, Path: "/", Expires: expires,
+		HttpOnly: true, Secure: true, SameSite: http.SameSiteStrictMode}
+	if value == "" {
+		c.MaxAge = -1
+	}
+	http.SetCookie(w, c)
+}
+
+type tokenInput struct {
+	Token string `json:"token"`
+}
+
+func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
+	handle("POST /auth/register", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		var in RegisterInput
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		out, err := s.Register(r.Context(), in)
+		if err != nil {
+			return err
+		}
+		return respond(w, http.StatusCreated, out, in.ClientType != ClientMobile)
+	}))
+	handle("POST /auth/login", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		var in LoginInput
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		out, err := s.Login(r.Context(), in)
+		if err != nil {
+			return err
+		}
+		return respond(w, http.StatusOK, out, in.ClientType != ClientMobile)
+	}))
+	handle("POST /auth/refresh", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		token, cookie := tokenFrom(r)
+		out, err := s.Refresh(r.Context(), PrincipalFrom(r.Context()), token)
+		if err != nil {
+			return err
+		}
+		return respond(w, http.StatusOK, out, cookie)
+	}))
+	handle("POST /auth/logout", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.Logout(r.Context(), PrincipalFrom(r.Context())); err != nil {
+			return err
+		}
+		setCookie(w, "", time.Unix(1, 0))
+		return httpx.NoContent(w)
+	}))
+	handle("GET /auth/me", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		return httpx.WriteJSON(w, http.StatusOK, PrincipalFrom(r.Context()).User)
+	}))
+	handle("GET /auth/sessions", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		page, err := httpx.ParsePage(r)
+		if err != nil {
+			return err
+		}
+		list, err := s.Sessions(r.Context(), PrincipalFrom(r.Context()), page)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, list)
+	}))
+	handle("DELETE /auth/sessions/{id}", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		if err := s.RevokeSession(r.Context(), PrincipalFrom(r.Context()), id); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
+	}))
+	handle("POST /auth/password-reset", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		var in emailPayload
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		if err := s.RequestPasswordReset(r.Context(), in.Email); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusAccepted)
+		return nil
+	}))
+	handle("POST /auth/password-reset/confirm", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			tokenInput
+			Password string `json:"password"`
+		}
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		if err := s.ConfirmPasswordReset(r.Context(), in.Token, in.Password); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
+	}))
+	handle("POST /auth/email-verification", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		if err := s.RequestEmailVerification(r.Context(), PrincipalFrom(r.Context())); err != nil {
+			return err
+		}
+		w.WriteHeader(http.StatusAccepted)
+		return nil
+	}))
+	handle("POST /auth/email-verification/confirm", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		var in tokenInput
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		if err := s.ConfirmEmail(r.Context(), in.Token); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
+	}))
+}

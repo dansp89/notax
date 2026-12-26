@@ -1,0 +1,28 @@
+{
+  "name": "@notax/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "docs": "bun scripts/copy-docs.ts",
+    "dev": "bun run docs && vite",
+    "build": "bun run docs && vite build",
+    "check": "vue-tsc --noEmit",
+    "test": "bun test src"
+  },
+  "dependencies": {
+    "@notax/contracts": "workspace:*",
+    "@notax/ui": "workspace:*",
+    "vue": "3.5.48",
+    "vue-router": "5.7.7"
+  },
+  "devDependencies": {
+    "@scalar/api-reference": "1.89.0",
+    "@tailwindcss/vite": "4.3.5",
+    "@types/bun": "1.5.0",
+    "@vitejs/plugin-vue": "6.1.2",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3",
+    "vite": "8.4.6",
+    "vue-tsc": "3.4.5"
+  }
+}

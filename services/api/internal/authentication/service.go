@@ -1,0 +1,510 @@
+// Package authentication cuida de contas, sessões e recuperação de acesso.
+package authentication
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"notax/api/internal/audit"
+	"notax/api/internal/core/apperr"
+	"notax/api/internal/core/identity"
+	"notax/api/internal/core/validation"
+	"notax/api/internal/infrastructure/database"
+	"notax/api/internal/infrastructure/httpx"
+	"notax/api/internal/infrastructure/jobs"
+	"notax/api/internal/infrastructure/mailer"
+	"notax/api/internal/infrastructure/ratelimit"
+	"notax/api/internal/settings"
+)
+
+const (
+	jobPasswordReset     = "auth.password_reset_email"
+	jobEmailVerification = "auth.email_verification_email"
+
+	purposeReset  = "password_reset"
+	purposeVerify = "email_verification"
+
+	ClientWeb    = "web"
+	ClientMobile = "mobile"
+)
+
+var (
+	ruleRegisterIP   = ratelimit.Rule{Name: "register-ip", Limit: 10, Window: time.Hour}
+	ruleLoginIP      = ratelimit.Rule{Name: "login-ip", Limit: 50, Window: 15 * time.Minute}
+	ruleLoginAccount = ratelimit.Rule{Name: "login-account", Limit: 50, Window: 15 * time.Minute}
+	ruleLoginPair    = ratelimit.Rule{Name: "login-pair", Limit: 10, Window: 15 * time.Minute}
+	ruleEmailIP      = ratelimit.Rule{Name: "email-ip", Limit: 20, Window: time.Hour}
+	ruleEmailTarget  = ratelimit.Rule{Name: "email-target", Limit: 3, Window: 15 * time.Minute}
+	ruleTokenIP      = ratelimit.Rule{Name: "token-ip", Limit: 30, Window: 15 * time.Minute}
+)
+
+type User struct {
+	ID            identity.ID `json:"id"`
+	Name          string      `json:"name"`
+	Email         string      `json:"email"`
+	EmailVerified bool        `json:"emailVerified"`
+	CreatedAt     time.Time   `json:"createdAt"`
+}
+
+type Session struct {
+	ID         identity.ID `json:"id"`
+	ClientType string      `json:"clientType"`
+	UserAgent  string      `json:"userAgent"`
+	IP         string      `json:"ip"`
+	CreatedAt  time.Time   `json:"createdAt"`
+	LastSeenAt time.Time   `json:"lastSeenAt"`
+	ExpiresAt  time.Time   `json:"expiresAt"`
+	Current    bool        `json:"current"`
+}
+
+// Principal é a identidade autenticada de uma requisição.
+type Principal struct {
+	User      User
+	SessionID identity.ID
+}
+
+// Issued contém o token em claro, entregue uma única vez ao cliente.
+type Issued struct {
+	User      User
+	Token     string
+	ExpiresAt time.Time // validade máxima
+}
+
+// WorkspaceCreator cria o workspace inicial na transação do cadastro.
+type WorkspaceCreator func(ctx context.Context, tx pgx.Tx, userID identity.ID, name, ip string) error
+
+type Service struct {
+	pool            *pgxpool.Pool
+	limiter         *ratelimit.Limiter
+	mail            mailer.Mailer
+	appURL          string
+	createWorkspace WorkspaceCreator
+	dummyHash       string
+}
+
+func NewService(ctx context.Context, pool *pgxpool.Pool, limiter *ratelimit.Limiter, mail mailer.Mailer, appURL string, create WorkspaceCreator) (*Service, error) {
+	dummy, err := hashPassword(ctx, "senha usada apenas para igualar o tempo de resposta")
+	if err != nil {
+		return nil, err
+	}
+	return &Service{pool: pool, limiter: limiter, mail: mail, appURL: appURL, createWorkspace: create, dummyHash: dummy}, nil
+}
+
+type RegisterInput struct {
+	Name       string `json:"name"`
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	ClientType string `json:"clientType"`
+}
+
+func (s *Service) Register(ctx context.Context, in RegisterInput) (Issued, error) {
+	info := httpx.Info(ctx)
+	v := validation.Errors{}
+	in.Name = v.Name("name", in.Name)
+	in.Email = v.Email("email", in.Email)
+	v.Password("password", in.Password)
+	in.ClientType = clientType(v, in.ClientType)
+	if err := v.Err(); err != nil {
+		return Issued{}, err
+	}
+	if err := s.limiter.Allow(ctx, ruleRegisterIP, info.IP); err != nil {
+		return Issued{}, err
+	}
+	enabled, err := settings.Bool(ctx, s.pool, settings.RegistrationEnabled)
+	if err != nil {
+		return Issued{}, err
+	}
+	if !enabled {
+		return Issued{}, apperr.New(apperr.KindForbidden, "REGISTRATION_DISABLED", "O cadastro está desativado nesta instalação.")
+	}
+	hash, err := hashPassword(ctx, in.Password)
+	if err != nil {
+		return Issued{}, err
+	}
+
+	var out Issued
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		u := User{ID: identity.New(), Name: in.Name, Email: in.Email}
+		err := tx.QueryRow(ctx, `INSERT INTO users (id, name, email, password_hash) VALUES ($1, $2, $3, $4) RETURNING created_at`,
+			u.ID, u.Name, u.Email, hash).Scan(&u.CreatedAt)
+		if database.IsUniqueViolation(err, "users_email_key") {
+			return apperr.New(apperr.KindConflict, "EMAIL_ALREADY_REGISTERED", "Já existe uma conta com este e-mail.")
+		}
+		if err != nil {
+			return err
+		}
+		if err := s.createWorkspace(ctx, tx, u.ID, initialWorkspaceName(u.Name), info.IP); err != nil {
+			return err
+		}
+		if err := jobs.Enqueue(ctx, tx, jobEmailVerification, userPayload{u.ID}); err != nil {
+			return err
+		}
+		if err := audit.SecurityEvent(ctx, tx, u.ID, "user_registered", info.IP); err != nil {
+			return err
+		}
+		out, err = s.issue(ctx, tx, u, in.ClientType)
+		return err
+	})
+	return out, err
+}
+
+// initialWorkspaceName inclui o nome da pessoa para distinguir workspaces compartilhados.
+func initialWorkspaceName(name string) string {
+	first := []rune(strings.Fields(name)[0])
+	return "Notas de " + string(first[:min(len(first), 60)])
+}
+
+type LoginInput struct {
+	Email      string `json:"email"`
+	Password   string `json:"password"`
+	ClientType string `json:"clientType"`
+}
+
+func (s *Service) Login(ctx context.Context, in LoginInput) (Issued, error) {
+	info := httpx.Info(ctx)
+	v := validation.Errors{}
+	in.Email = v.Email("email", in.Email)
+	if in.Password == "" || len(in.Password) > 256 {
+		v["password"] = "Informe a senha."
+	}
+	in.ClientType = clientType(v, in.ClientType)
+	if err := v.Err(); err != nil {
+		return Issued{}, err
+	}
+	for _, c := range []struct {
+		rule    ratelimit.Rule
+		subject string
+	}{{ruleLoginIP, info.IP}, {ruleLoginPair, info.IP + "|" + in.Email}, {ruleLoginAccount, in.Email}} {
+		if err := s.limiter.Allow(ctx, c.rule, c.subject); err != nil {
+			return Issued{}, err
+		}
+	}
+
+	var u User
+	var hash string
+	err := s.pool.QueryRow(ctx, `SELECT id, name, email, email_verified_at IS NOT NULL, created_at, password_hash FROM users WHERE email = $1`, in.Email).
+		Scan(&u.ID, &u.Name, &u.Email, &u.EmailVerified, &u.CreatedAt, &hash)
+	if errors.Is(err, pgx.ErrNoRows) {
+		hash = s.dummyHash
+	} else if err != nil {
+		return Issued{}, err
+	}
+	ok, err := verifyPassword(ctx, in.Password, hash)
+	if err != nil {
+		return Issued{}, err
+	}
+	if !ok || u.ID == "" {
+		if err := audit.SecurityEvent(ctx, s.pool, u.ID, "login_failed", info.IP); err != nil {
+			return Issued{}, err
+		}
+		return Issued{}, apperr.New(apperr.KindUnauthenticated, "INVALID_CREDENTIALS", "E-mail ou senha incorretos.")
+	}
+
+	var out Issued
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		// O bloqueio impede criar sessão com uma senha trocada durante o login.
+		var current string
+		if err := tx.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1 FOR UPDATE`, u.ID).Scan(&current); err != nil {
+			return err
+		}
+		if current != hash {
+			return apperr.New(apperr.KindUnauthenticated, "INVALID_CREDENTIALS", "E-mail ou senha incorretos.")
+		}
+		if err := audit.SecurityEvent(ctx, tx, u.ID, "login_succeeded", info.IP); err != nil {
+			return err
+		}
+		out, err = s.issue(ctx, tx, u, in.ClientType)
+		return err
+	})
+	return out, err
+}
+
+func (s *Service) issue(ctx context.Context, tx pgx.Tx, u User, client string) (Issued, error) {
+	idle, err := settings.Duration(ctx, tx, settings.SessionIdleMinutes, time.Minute)
+	if err != nil {
+		return Issued{}, err
+	}
+	maxAge, err := settings.Duration(ctx, tx, settings.SessionMaxMinutes, time.Minute)
+	if err != nil {
+		return Issued{}, err
+	}
+	token, hash, err := newToken()
+	if err != nil {
+		return Issued{}, err
+	}
+	info := httpx.Info(ctx)
+	out := Issued{User: u, Token: token}
+	err = tx.QueryRow(ctx, `
+		INSERT INTO user_sessions (id, user_id, token_hash, client_type, user_agent, ip, idle_expires_at, absolute_expires_at)
+		VALUES ($1, $2, $3, $4, $5, $6, now() + LEAST($7::interval, $8::interval), now() + $8::interval)
+		RETURNING absolute_expires_at`,
+		identity.New(), u.ID, hash, client, info.UserAgent, info.IP, idle, maxAge).Scan(&out.ExpiresAt)
+	return out, err
+}
+
+// Authenticate valida o token sempre no PostgreSQL, para que a revogação seja imediata.
+func (s *Service) Authenticate(ctx context.Context, token string) (Principal, error) {
+	var p Principal
+	var stale bool
+	err := s.pool.QueryRow(ctx, `
+		SELECT s.id, s.last_seen_at < now() - interval '1 minute',
+		       u.id, u.name, u.email, u.email_verified_at IS NOT NULL, u.created_at
+		FROM user_sessions s JOIN users u ON u.id = s.user_id
+		WHERE s.token_hash = $1 AND s.revoked_at IS NULL
+		  AND s.idle_expires_at > now() AND s.absolute_expires_at > now()`, hashToken(token)).
+		Scan(&p.SessionID, &stale, &p.User.ID, &p.User.Name, &p.User.Email, &p.User.EmailVerified, &p.User.CreatedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return p, apperr.Unauthenticated()
+	}
+	if err != nil {
+		return p, err
+	}
+	if stale {
+		idle, err := settings.Duration(ctx, s.pool, settings.SessionIdleMinutes, time.Minute)
+		if err != nil {
+			return p, err
+		}
+		if _, err := s.pool.Exec(ctx, `
+			UPDATE user_sessions SET last_seen_at = now(), idle_expires_at = LEAST(now() + $2::interval, absolute_expires_at)
+			WHERE id = $1 AND revoked_at IS NULL`, p.SessionID, idle); err != nil {
+			return p, err
+		}
+	}
+	return p, nil
+}
+
+// Refresh troca o token da sessão. A validade máxima não é estendida.
+func (s *Service) Refresh(ctx context.Context, p Principal, oldToken string) (Issued, error) {
+	idle, err := settings.Duration(ctx, s.pool, settings.SessionIdleMinutes, time.Minute)
+	if err != nil {
+		return Issued{}, err
+	}
+	token, hash, err := newToken()
+	if err != nil {
+		return Issued{}, err
+	}
+	out := Issued{User: p.User, Token: token}
+	err = s.pool.QueryRow(ctx, `
+		UPDATE user_sessions SET token_hash = $1, last_seen_at = now(),
+		       idle_expires_at = LEAST(now() + $2::interval, absolute_expires_at)
+		WHERE id = $3 AND token_hash = $4 AND revoked_at IS NULL
+		  AND idle_expires_at > now() AND absolute_expires_at > now()
+		RETURNING absolute_expires_at`, hash, idle, p.SessionID, hashToken(oldToken)).Scan(&out.ExpiresAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Issued{}, apperr.Unauthenticated()
+	}
+	return out, err
+}
+
+func (s *Service) Logout(ctx context.Context, p Principal) error {
+	return s.RevokeSession(ctx, p, p.SessionID)
+}
+
+func (s *Service) Sessions(ctx context.Context, p Principal, page httpx.Page) (httpx.List[Session], error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT id, client_type, user_agent, ip, created_at, last_seen_at, idle_expires_at, id = $2 AS current
+		FROM user_sessions
+		WHERE user_id = $1 AND revoked_at IS NULL AND idle_expires_at > now() AND absolute_expires_at > now()
+		  AND ($3::text = '' OR id < $3::text)
+		ORDER BY id DESC LIMIT $4`, p.User.ID, p.SessionID, page.Cursor, page.Limit+1)
+	if err != nil {
+		return httpx.List[Session]{}, err
+	}
+	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Session])
+	return httpx.NewList(items, page, func(s Session) identity.ID { return s.ID }), err
+}
+
+func (s *Service) RevokeSession(ctx context.Context, p Principal, id identity.ID) error {
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		tag, err := tx.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE id = $1 AND user_id = $2 AND revoked_at IS NULL`, id, p.User.ID)
+		if err != nil {
+			return err
+		}
+		if tag.RowsAffected() == 0 {
+			return apperr.NotFound()
+		}
+		return audit.SecurityEvent(ctx, tx, p.User.ID, "session_revoked", httpx.Info(ctx).IP)
+	})
+}
+
+type emailPayload struct {
+	Email string `json:"email"`
+}
+
+type userPayload struct {
+	UserID identity.ID `json:"userId"`
+}
+
+// RequestPasswordReset responde igual para e-mails existentes ou não; a
+// existência da conta só é verificada depois, pelo worker.
+func (s *Service) RequestPasswordReset(ctx context.Context, email string) error {
+	v := validation.Errors{}
+	email = v.Email("email", email)
+	if err := v.Err(); err != nil {
+		return err
+	}
+	if err := s.limiter.Allow(ctx, ruleEmailIP, httpx.Info(ctx).IP); err != nil {
+		return err
+	}
+	if err := s.limiter.Allow(ctx, ruleEmailTarget, "reset|"+email); err != nil {
+		return err
+	}
+	return jobs.Enqueue(ctx, s.pool, jobPasswordReset, emailPayload{email})
+}
+
+func (s *Service) ConfirmPasswordReset(ctx context.Context, token, password string) error {
+	info := httpx.Info(ctx)
+	if err := s.limiter.Allow(ctx, ruleTokenIP, info.IP); err != nil {
+		return err
+	}
+	v := validation.Errors{}
+	v.Password("password", password)
+	if err := v.Err(); err != nil {
+		return err
+	}
+	hash, err := hashPassword(ctx, password)
+	if err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		userID, err := consumeToken(ctx, tx, token, purposeReset)
+		if err != nil {
+			return err
+		}
+		// Quem recebeu o link comprovou o controle do e-mail.
+		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1`, userID, hash); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
+			return err
+		}
+		return audit.SecurityEvent(ctx, tx, userID, "password_reset", info.IP)
+	})
+}
+
+func (s *Service) RequestEmailVerification(ctx context.Context, p Principal) error {
+	if p.User.EmailVerified {
+		return nil
+	}
+	if err := s.limiter.Allow(ctx, ruleEmailTarget, "verify|"+p.User.Email); err != nil {
+		return err
+	}
+	return jobs.Enqueue(ctx, s.pool, jobEmailVerification, userPayload{p.User.ID})
+}
+
+func (s *Service) ConfirmEmail(ctx context.Context, token string) error {
+	info := httpx.Info(ctx)
+	if err := s.limiter.Allow(ctx, ruleTokenIP, info.IP); err != nil {
+		return err
+	}
+	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		userID, err := consumeToken(ctx, tx, token, purposeVerify)
+		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE users SET email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1`, userID); err != nil {
+			return err
+		}
+		return audit.SecurityEvent(ctx, tx, userID, "email_verified", info.IP)
+	})
+}
+
+func consumeToken(ctx context.Context, tx pgx.Tx, token, purpose string) (identity.ID, error) {
+	var userID identity.ID
+	err := tx.QueryRow(ctx, `
+		UPDATE user_tokens SET used_at = now()
+		WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()
+		RETURNING user_id`, hashToken(token), purpose).Scan(&userID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return "", apperr.New(apperr.KindUnprocessable, "INVALID_TOKEN", "Este link é inválido ou expirou. Solicite um novo.")
+	}
+	return userID, err
+}
+
+// createToken invalida os anteriores: somente o último link enviado funciona.
+func (s *Service) createToken(ctx context.Context, userID identity.ID, purpose, ttlKey string) (string, error) {
+	ttl, err := settings.Duration(ctx, s.pool, ttlKey, time.Minute)
+	if err != nil {
+		return "", err
+	}
+	token, hash, err := newToken()
+	if err != nil {
+		return "", err
+	}
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE user_tokens SET used_at = now() WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL`, userID, purpose); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `INSERT INTO user_tokens (id, user_id, purpose, token_hash, expires_at) VALUES ($1, $2, $3, $4, now() + $5::interval)`,
+			identity.New(), userID, purpose, hash, ttl)
+		return err
+	})
+	return token, err
+}
+
+// JobHandlers gera o token somente no envio, para que ele nunca fique gravado na fila.
+func (s *Service) JobHandlers() map[string]jobs.Handler {
+	return map[string]jobs.Handler{
+		jobPasswordReset: func(ctx context.Context, raw json.RawMessage) error {
+			var p emailPayload
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return err
+			}
+			var id identity.ID
+			err := s.pool.QueryRow(ctx, `SELECT id FROM users WHERE email = $1`, p.Email).Scan(&id)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			token, err := s.createToken(ctx, id, purposeReset, settings.PasswordResetMinutes)
+			if err != nil {
+				return err
+			}
+			return s.mail.Send(ctx, p.Email, "Redefina sua senha do NotaX", fmt.Sprintf(
+				"Recebemos um pedido para redefinir sua senha.\n\nAbra o link para criar uma nova senha:\n%s/redefinir-senha#token=%s\n\nSe não foi você, ignore esta mensagem.\n", s.appURL, token))
+		},
+		jobEmailVerification: func(ctx context.Context, raw json.RawMessage) error {
+			var p userPayload
+			if err := json.Unmarshal(raw, &p); err != nil {
+				return err
+			}
+			var email string
+			err := s.pool.QueryRow(ctx, `SELECT email FROM users WHERE id = $1 AND email_verified_at IS NULL`, p.UserID).Scan(&email)
+			if errors.Is(err, pgx.ErrNoRows) {
+				return nil
+			}
+			if err != nil {
+				return err
+			}
+			token, err := s.createToken(ctx, p.UserID, purposeVerify, settings.EmailVerificationMinutes)
+			if err != nil {
+				return err
+			}
+			return s.mail.Send(ctx, email, "Confirme seu e-mail no NotaX", fmt.Sprintf(
+				"Abra o link para confirmar seu e-mail:\n%s/confirmar-email#token=%s\n\nSe você não criou uma conta no NotaX, ignore esta mensagem.\n", s.appURL, token))
+		},
+	}
+}
+
+func clientType(v validation.Errors, c string) string {
+	switch c {
+	case "":
+		return ClientWeb
+	case ClientWeb, ClientMobile:
+	default:
+		v["clientType"] = "Use web ou mobile."
+	}
+	return c
+}

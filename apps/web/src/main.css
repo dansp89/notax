@@ -1,0 +1,47 @@
+@import 'tailwindcss';
+@source '../../../packages/ui/src';
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-surface: var(--surface);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-brand: var(--brand);
+  --color-brand-strong: var(--brand-strong);
+  --color-on-brand: var(--on-brand);
+  --color-danger: var(--danger);
+}
+
+:root {
+  color-scheme: light;
+  --canvas: #f4f6f4;
+  --surface: #ffffff;
+  --ink: #17211d;
+  --muted: #5a6963;
+  --line: #cfd8d3;
+  --brand: #0b6b50;
+  --brand-strong: #085440;
+  --on-brand: #ffffff;
+  --danger: #b3261e;
+}
+
+.dark {
+  color-scheme: dark;
+  --canvas: #101614;
+  --surface: #19211e;
+  --ink: #e8eeeb;
+  --muted: #9dada6;
+  --line: #34413b;
+  --brand: #4cc79f;
+  --brand-strong: #74d8b7;
+  --on-brand: #08241b;
+  --danger: #ff9a90;
+}
+
+body {
+  background: var(--canvas);
+  color: var(--ink);
+}

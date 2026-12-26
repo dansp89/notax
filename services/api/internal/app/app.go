@@ -1,0 +1,122 @@
+// Package app monta os módulos e as rotas.
+package app
+
+import (
+	"context"
+	"log/slog"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/redis/go-redis/v9"
+
+	"notax/api/internal/authentication"
+	"notax/api/internal/core/apperr"
+	"notax/api/internal/infrastructure/config"
+	"notax/api/internal/infrastructure/database"
+	"notax/api/internal/infrastructure/httpx"
+	"notax/api/internal/infrastructure/jobs"
+	"notax/api/internal/infrastructure/mailer"
+	"notax/api/internal/infrastructure/ratelimit"
+	"notax/api/internal/settings"
+	"notax/api/internal/workspace"
+)
+
+const Prefix = "/api/v1"
+
+type App struct {
+	Handler http.Handler
+	Worker  *jobs.Worker
+	Routes  []string // "MÉTODO /caminho", para conferência com o contrato OpenAPI
+	pool    *pgxpool.Pool
+}
+
+func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, mail mailer.Mailer) (*App, error) {
+	limiter := ratelimit.New(cache)
+	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, workspace.CreateInitial)
+	if err != nil {
+		return nil, err
+	}
+	a := &App{pool: pool, Worker: jobs.NewWorker(pool, auth.JobHandlers())}
+
+	mux := http.NewServeMux()
+	handle := func(pattern string, h http.HandlerFunc) {
+		method, path, _ := strings.Cut(pattern, " ")
+		a.Routes = append(a.Routes, pattern)
+		mux.HandleFunc(method+" "+Prefix+path, h)
+	}
+	auth.Routes(handle)
+	workspace.NewService(pool, limiter).Routes(handle, auth.Require)
+
+	mux.HandleFunc("/", httpx.Handle(func(http.ResponseWriter, *http.Request) error { return apperr.NotFound() }))
+	mux.HandleFunc("GET /healthz", httpx.Handle(func(w http.ResponseWriter, _ *http.Request) error { return httpx.NoContent(w) }))
+	mux.HandleFunc("GET /readyz", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+		defer cancel()
+		// O Dragonfly não entra aqui: sem ele, a API continua com limites locais.
+		if err := pool.Ping(ctx); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
+	}))
+
+	a.Handler = httpx.Middleware(cfg.TrustProxy, blockCrossOrigin(mux))
+	return a, nil
+}
+
+// blockCrossOrigin complementa o SameSite=Strict. Requisições com Authorization
+// não dependem de cookies e, por isso, não estão sujeitas a CSRF.
+func blockCrossOrigin(next http.Handler) http.Handler {
+	protection := http.NewCrossOriginProtection()
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Header.Get("Authorization") == "" && protection.Check(r) != nil {
+			httpx.WriteError(w, r, apperr.New(apperr.KindForbidden, "CROSS_ORIGIN_BLOCKED", "Origem não autorizada."))
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+// RunRetention remove registros temporários vencidos a cada hora.
+func (a *App) RunRetention(ctx context.Context) {
+	tick := time.NewTicker(time.Hour)
+	defer tick.Stop()
+	for {
+		if err := Purge(ctx, a.pool); err != nil && ctx.Err() == nil {
+			slog.ErrorContext(ctx, "falha na retenção de dados", "error", err)
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func Purge(ctx context.Context, q database.Querier) error {
+	const day = 24 * time.Hour
+	events, err := settings.Duration(ctx, q, settings.SecurityEventsDays, day)
+	if err != nil {
+		return err
+	}
+	done, err := settings.Duration(ctx, q, settings.FinishedJobsDays, day)
+	if err != nil {
+		return err
+	}
+	for _, c := range []struct {
+		sql  string
+		args []any
+	}{
+		{`DELETE FROM user_sessions WHERE LEAST(idle_expires_at, COALESCE(revoked_at, idle_expires_at)) < now() - interval '1 day'`, nil},
+		{`DELETE FROM user_tokens WHERE expires_at < now() - interval '1 day'`, nil},
+		{`DELETE FROM idempotency_records WHERE expires_at < now()`, nil},
+		{`DELETE FROM jobs WHERE status <> 'pending' AND finished_at < now() - $1::interval`, []any{done}},
+		{`DELETE FROM security_events WHERE created_at < now() - $1::interval`, []any{events}},
+	} {
+		if _, err := q.Exec(ctx, c.sql, c.args...); err != nil {
+			return err
+		}
+	}
+	return nil
+}

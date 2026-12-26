@@ -1,0 +1,31 @@
+<script setup lang="ts">
+import { reactive } from 'vue'
+import { useRouter } from 'vue-router'
+import { UiAlert, UiButton, UiInput } from '@notax/ui'
+import { authenticate } from '../../lib/session'
+import { useAction } from '../../lib/useAction'
+
+const router = useRouter()
+const form = reactive({ email: '', password: '' })
+const { state, run } = useAction()
+
+const submit = () =>
+  run(async () => {
+    await authenticate('/auth/login', { ...form })
+    await router.push({ name: 'home' })
+  })
+</script>
+
+<template>
+  <form class="grid gap-4" novalidate @submit.prevent="submit">
+    <h1 class="text-2xl font-bold">Entrar</h1>
+    <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
+    <UiInput v-model="form.email" label="E-mail" type="email" autocomplete="username" :error="state.fields.email" />
+    <UiInput v-model="form.password" label="Senha" type="password" autocomplete="current-password" :error="state.fields.password" />
+    <UiButton type="submit" :busy="state.busy">Entrar</UiButton>
+    <p class="flex justify-between text-sm">
+      <RouterLink :to="{ name: 'register' }" class="py-2 font-medium text-brand underline-offset-4 hover:underline">Criar conta</RouterLink>
+      <RouterLink :to="{ name: 'forgot' }" class="py-2 font-medium text-brand underline-offset-4 hover:underline">Esqueci a senha</RouterLink>
+    </p>
+  </form>
+</template>

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+.env
+.env.*
+!.env.example
+apps/web/public/docs/openapi.yaml
+apps/web/public/docs/scalar.js
+*.log
+.DS_Store
+.idea/
+.vscode/
