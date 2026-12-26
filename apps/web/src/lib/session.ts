@@ -1,5 +1,5 @@
 import { computed, reactive } from 'vue'
-import { api, ApiError, listAll, type AuthResult, type User, type Workspace } from './api'
+import { api, ApiError, listAll, setApiWorkspace, type AuthResult, type User, type Workspace } from './api'
 
 const WORKSPACE_KEY = 'notax:workspace'
 
@@ -31,6 +31,7 @@ export async function loadWorkspaces() {
 
 export function selectWorkspace(id: string) {
   session.workspaceId = id
+  setApiWorkspace(id)
   localStorage.setItem(WORKSPACE_KEY, id)
 }
 
@@ -45,4 +46,5 @@ export function clearSession() {
   session.user = null
   session.workspaces = []
   session.workspaceId = ''
+  setApiWorkspace('')
 }

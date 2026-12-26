@@ -26,6 +26,10 @@ const resend = () =>
     </UiAlert>
     <UiCard v-if="workspace" :title="workspace.name">
       <p class="text-sm text-muted">Seu papel: {{ roleLabels[workspace.role] }}</p>
+      <div class="mt-4 flex flex-wrap gap-3">
+        <UiButton v-if="workspace.role !== 'viewer'" @click="$router.push({ name: 'capture' })">Capturar nota</UiButton>
+        <UiButton variant="secondary" @click="$router.push({ name: 'documents' })">Ver cupons</UiButton>
+      </div>
     </UiCard>
     <UiAlert v-else>Você não participa de nenhum workspace. Crie um em Configurações.</UiAlert>
   </div>

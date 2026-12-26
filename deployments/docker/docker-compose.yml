@@ -40,12 +40,15 @@ services:
       DRAGONFLY_PASSWORD: ${DRAGONFLY_PASSWORD:?defina DRAGONFLY_PASSWORD}
       APP_URL: ${APP_URL:-https://localhost:28343}
       TRUST_PROXY: "true"
+      FILES_DIR: /data/files
       SMTP_HOST: ${SMTP_HOST:?defina SMTP_HOST}
       SMTP_PORT: ${SMTP_PORT:-587}
       SMTP_TLS: ${SMTP_TLS:-starttls}
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_FROM: ${SMTP_FROM:?defina SMTP_FROM}
+    volumes:
+      - fiscal_files:/data/files
     networks: [edge, data]
     depends_on:
       postgres: { condition: service_healthy }
@@ -86,4 +89,5 @@ networks:
 volumes:
   postgres_data:
   dragonfly_data:
+  fiscal_files:
   caddy_data:

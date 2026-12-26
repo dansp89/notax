@@ -19,6 +19,9 @@ const (
 	WorkspaceUpdate Permission = "workspace.update"
 	MembersRead     Permission = "members.read"
 	MembersManage   Permission = "members.manage"
+
+	DocumentsRead    Permission = "documents.read"
+	DocumentsCapture Permission = "documents.capture"
 )
 
 const RoleOwner = "owner"

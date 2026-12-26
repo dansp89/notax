@@ -5,6 +5,8 @@ import { selectWorkspace, session } from '../lib/session'
 
 const links = [
   { to: { name: 'home' }, label: 'Início', icon: 'M3 11 12 4l9 7v9h-6v-6H9v6H3z' },
+  { to: { name: 'capture' }, label: 'Capturar', icon: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8' },
+  { to: { name: 'documents' }, label: 'Cupons', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6' },
   { to: { name: 'settings' }, label: 'Configurações', icon: 'M4 7h10m4 0h2M4 17h2m4 0h10M14 4v6M10 14v6' },
 ]
 const options = computed(() => session.workspaces.map((w) => ({ value: w.id, label: w.name })))
@@ -36,7 +38,10 @@ const selected = computed({ get: () => session.workspaceId, set: selectWorkspace
       </nav>
     </aside>
     <main class="mx-auto w-full max-w-3xl px-4 pt-6 pb-24 md:px-8 md:py-10">
-      <RouterView />
+      <!-- Trocar de workspace recria a página: dados de um nunca aparecem no outro. -->
+      <RouterView v-slot="{ Component }">
+        <component :is="Component" :key="session.workspaceId" />
+      </RouterView>
     </main>
   </div>
 </template>

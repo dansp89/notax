@@ -24,6 +24,9 @@ export const router = createRouter({
       component: () => import('./layouts/AppLayout.vue'),
       children: [
         { path: '', name: 'home', component: () => import('./modules/home/HomePage.vue') },
+        { path: 'capturar', name: 'capture', component: () => import('./modules/capture/CapturePage.vue') },
+        { path: 'cupons', name: 'documents', component: () => import('./modules/documents/DocumentsPage.vue') },
+        { path: 'cupons/:id', name: 'document', component: () => import('./modules/documents/DocumentPage.vue'), props: true },
         { path: 'configuracoes', name: 'settings', component: () => import('./modules/settings/SettingsPage.vue') },
       ],
     },

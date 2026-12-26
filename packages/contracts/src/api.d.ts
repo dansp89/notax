@@ -282,6 +282,101 @@ export interface paths {
         patch: operations["changeMemberRole"];
         trace?: never;
     };
+    "/nfce/captures": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Capturar por chave de acesso ou QR Code
+         * @description Identifica a nota sem consultar a SEFAZ. Informações ausentes na fonte ficam nulas.
+         */
+        post: operations["captureNfce"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfce/captures/batch": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Capturar em lote
+         * @description Cada item é independente e idempotente pelo seu `id`, gerado no dispositivo.
+         */
+        post: operations["captureNfceBatch"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfce/import/xml": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Importar arquivos XML
+         * @description Até 50 arquivos de 2 MB, 25 MB no total. Cada arquivo é gravado de forma independente;
+         *     se o envio for interrompido, repita-o: os já importados serão devolvidos como duplicados.
+         */
+        post: operations["importNfceXml"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfce/documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar notas */
+        get: operations["listNfce"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfce/documents/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar uma nota */
+        get: operations["getNfce"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -356,6 +451,168 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        CaptureInput: {
+            /** @enum {string} */
+            type: "access_key" | "qr_code";
+            /** @description Chave de 44 caracteres ou conteúdo do QR Code. */
+            value: string;
+        };
+        /**
+         * @description Nota nova, nota existente que recebeu mais dados ou nota já conhecida.
+         * @enum {string}
+         */
+        CaptureOutcome: "created" | "completed" | "duplicate";
+        ItemError: {
+            code: string;
+            message: string;
+        };
+        ImportResult: {
+            fileName: string;
+            outcome?: components["schemas"]["CaptureOutcome"];
+            document?: components["schemas"]["DocumentSummary"];
+            error?: components["schemas"]["ItemError"];
+        };
+        DocumentSummary: {
+            id: components["schemas"]["Ulid"];
+            /** @example 65 */
+            model: string;
+            accessKey: string | null;
+            /**
+             * @description Código IBGE da UF.
+             * @example 13
+             */
+            uf: string;
+            series: number | null;
+            number: number | null;
+            issuerTaxId: string | null;
+            issuerName: string | null;
+            /**
+             * Format: date
+             * @description Data local escrita na nota.
+             */
+            issueDate: string | null;
+            /** @example 2026-12 */
+            competence: string;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            totalAmount: string | null;
+            /** @enum {string} */
+            dataSource: "access_key" | "qr_code" | "xml";
+            /** @enum {string} */
+            processingStatus: "identified" | "retrieved" | "reviewed" | "failed";
+            /**
+             * @description Situação declarada pela fonte. A assinatura digital do XML não é verificada.
+             * @enum {string}
+             */
+            fiscalStatus: "unknown" | "authorized" | "cancelled";
+            fiscalStatusSource: string | null;
+            warnings: "ITEMS_TOTAL_MISMATCH"[];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        DocumentDetail: components["schemas"]["DocumentSummary"] & {
+            /** Format: date-time */
+            issuedAt: string | null;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            productsAmount: string | null;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            discountAmount: string | null;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            approxTaxesAmount: string | null;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            changeAmount: string | null;
+            authorizationProtocol: string | null;
+            /** Format: date-time */
+            authorizedAt: string | null;
+            parties: components["schemas"]["DocumentParty"][];
+            items: components["schemas"]["DocumentItem"][];
+            payments: components["schemas"]["DocumentPayment"][];
+            /** @description Página oficial para conferência manual. */
+            lookupUrl: string | null;
+        };
+        DocumentParty: {
+            /** @enum {string} */
+            role: "issuer" | "recipient";
+            name: string | null;
+            tradeName: string | null;
+            /** @enum {string|null} */
+            taxIdType: "cnpj" | "cpf" | "foreign" | null;
+            taxId: string | null;
+            stateRegistration: string | null;
+            city: string | null;
+            uf: string | null;
+        };
+        DocumentItem: {
+            id: components["schemas"]["Ulid"];
+            position: number;
+            code: string;
+            gtin: string | null;
+            description: string;
+            ncm: string | null;
+            cest: string | null;
+            cfop: string | null;
+            unit: string;
+            quantity: string;
+            unitPrice: string;
+            grossAmount: string;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            discountAmount: string | null;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            approxTaxesAmount: string | null;
+            includedInTotal: boolean;
+            taxes: components["schemas"]["DocumentTax"][];
+        };
+        /** @description Tributo como declarado na nota. Não representa crédito. */
+        DocumentTax: {
+            /** @example ICMS */
+            tax: string;
+            situationCode: string | null;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            baseAmount: string | null;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            rate: string | null;
+            /**
+             * @description Decimal exato
+             * @example 10.50
+             */
+            amount: string | null;
+            /** @description Grupo original do XML. */
+            details: {
+                [key: string]: unknown;
+            };
+        };
+        DocumentPayment: {
+            position: number;
+            /** @description Código tPag do leiaute. */
+            methodCode: string;
+            amount: string;
+        };
         Error: {
             error: {
                 /** @example VALIDATION_FAILED */
@@ -384,6 +641,18 @@ export interface components {
                 };
             };
         };
+        /** @description 201 quando a nota é nova; 200 quando já existia */
+        Capture: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": {
+                    outcome: components["schemas"]["CaptureOutcome"];
+                    document: components["schemas"]["DocumentSummary"];
+                };
+            };
+        };
         /** @description Erro */
         Error: {
             headers: {
@@ -396,6 +665,7 @@ export interface components {
     };
     parameters: {
         Id: components["schemas"]["Ulid"];
+        WorkspaceId: components["schemas"]["Ulid"];
         Limit: number;
         /** @description Valor de `nextCursor` da página anterior. */
         Cursor: components["schemas"]["Ulid"];
@@ -849,6 +1119,153 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Member"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    captureNfce: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+                /** @description Repetir a chave com o mesmo conteúdo devolve o resultado original; com outro conteúdo, retorna 409. */
+                "Idempotency-Key"?: string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CaptureInput"];
+            };
+        };
+        responses: {
+            200: components["responses"]["Capture"];
+            201: components["responses"]["Capture"];
+            default: components["responses"]["Error"];
+        };
+    };
+    captureNfceBatch: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    items: (components["schemas"]["CaptureInput"] & {
+                        id: components["schemas"]["Ulid"];
+                    })[];
+                };
+            };
+        };
+        responses: {
+            /** @description Um resultado por item, na mesma ordem */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: {
+                            id: components["schemas"]["Ulid"];
+                            outcome?: components["schemas"]["CaptureOutcome"];
+                            document?: components["schemas"]["DocumentSummary"];
+                            error?: components["schemas"]["ItemError"];
+                        }[];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    importNfceXml: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    files: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description Um resultado por arquivo, na mesma ordem */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        results: components["schemas"]["ImportResult"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listNfce: {
+        parameters: {
+            query?: {
+                competence?: string;
+                limit?: components["parameters"]["Limit"];
+                /** @description Valor de `nextCursor` da página anterior. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notas, da captura mais recente para a mais antiga */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DocumentSummary"][];
+                        nextCursor: components["schemas"]["NextCursor"];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getNfce: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nota com itens, tributos e pagamentos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
                 };
             };
             default: components["responses"]["Error"];

@@ -1,0 +1,387 @@
+// Package application coordena a captura e a consulta de NFC-e.
+package application
+
+import (
+	"bytes"
+	"context"
+	"crypto/sha256"
+	"errors"
+	"log/slog"
+	"regexp"
+	"slices"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+
+	"notax/api/internal/audit"
+	"notax/api/internal/authorization"
+	"notax/api/internal/core/apperr"
+	"notax/api/internal/core/identity"
+	"notax/api/internal/documents"
+	"notax/api/internal/idempotency"
+	"notax/api/internal/infrastructure/httpx"
+	"notax/api/internal/infrastructure/ratelimit"
+	"notax/api/internal/infrastructure/storage"
+	"notax/api/internal/modules/nfce/domain"
+	"notax/api/internal/modules/nfce/infrastructure/uf"
+	"notax/api/internal/settings"
+)
+
+const (
+	MaxBatch    = 50
+	MaxFileSize = 2 << 20
+)
+
+var (
+	ruleCapture = ratelimit.Rule{Name: "nfce-capture", Limit: 120, Window: time.Minute}
+	ruleImport  = ratelimit.Rule{Name: "nfce-import", Limit: 30, Window: time.Minute}
+)
+
+type Service struct {
+	pool    *pgxpool.Pool
+	limiter *ratelimit.Limiter
+	files   storage.FileStorage
+}
+
+func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, files storage.FileStorage) *Service {
+	return &Service{pool: pool, limiter: limiter, files: files}
+}
+
+// Actor identifica quem opera e em qual workspace.
+type Actor struct {
+	UserID, WorkspaceID identity.ID
+}
+
+type CaptureInput struct {
+	Type  string `json:"type"` // access_key ou qr_code
+	Value string `json:"value"`
+}
+
+type Result struct {
+	Outcome  string            `json:"outcome"`
+	Document documents.Summary `json:"document"`
+}
+
+// authorize verifica a permissão e devolve as UFs habilitadas para o workspace.
+func (s *Service) authorize(ctx context.Context, a Actor, perm authorization.Permission) ([]string, error) {
+	if _, err := authorization.Require(ctx, s.pool, a.UserID, a.WorkspaceID, perm); err != nil {
+		return nil, err
+	}
+	var cfg struct {
+		UFs []string `json:"ufs"`
+	}
+	enabled, err := settings.Module(ctx, s.pool, "nfce", a.WorkspaceID, &cfg)
+	if err != nil {
+		return nil, err
+	}
+	if !enabled {
+		return nil, apperr.New(apperr.KindForbidden, "MODULE_DISABLED", "O módulo de NFC-e está desativado.")
+	}
+	return cfg.UFs, nil
+}
+
+func adapterFor(key domain.AccessKey, enabled []string) (uf.Adapter, error) {
+	adapter, ok := uf.For(key.UF())
+	if !ok || !slices.Contains(enabled, key.UF()) {
+		return nil, apperr.New(apperr.KindUnprocessable, "UF_NOT_SUPPORTED", "Por enquanto, o NotaX atende somente notas do Amazonas.")
+	}
+	return adapter, nil
+}
+
+func (s *Service) Capture(ctx context.Context, a Actor, idempotencyKey string, in CaptureInput) (Result, error) {
+	ufs, err := s.authorize(ctx, a, authorization.DocumentsCapture)
+	if err != nil {
+		return Result{}, err
+	}
+	if err := s.limiter.Allow(ctx, ruleCapture, a.UserID.String()); err != nil {
+		return Result{}, err
+	}
+	return s.capture(ctx, a, ufs, idempotencyKey, in)
+}
+
+type BatchItem struct {
+	ID identity.ID `json:"id"` // gerado no dispositivo; torna cada item idempotente
+	CaptureInput
+}
+
+type ItemError struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+}
+
+type BatchResult struct {
+	ID identity.ID `json:"id"`
+	*Result
+	Error *ItemError `json:"error,omitempty"`
+}
+
+// CaptureBatch processa cada item de forma independente: a falha de um não afeta os demais.
+func (s *Service) CaptureBatch(ctx context.Context, a Actor, items []BatchItem) ([]BatchResult, error) {
+	ufs, err := s.authorize(ctx, a, authorization.DocumentsCapture)
+	if err != nil {
+		return nil, err
+	}
+	if len(items) == 0 || len(items) > MaxBatch {
+		return nil, apperr.Validation(map[string]string{"items": "Envie de 1 a 50 capturas."})
+	}
+	for _, i := range items {
+		if _, err := identity.Parse(i.ID.String()); err != nil {
+			return nil, apperr.Validation(map[string]string{"items": "Cada captura precisa de um id ULID."})
+		}
+	}
+	if err := s.limiter.Allow(ctx, ruleImport, a.UserID.String()); err != nil {
+		return nil, err
+	}
+	out := make([]BatchResult, 0, len(items))
+	for _, i := range items {
+		res, err := s.capture(ctx, a, ufs, i.ID.String(), i.CaptureInput)
+		br := BatchResult{ID: i.ID}
+		if err == nil {
+			br.Result = &res
+		} else if br.Error, err = itemError(err); err != nil {
+			return nil, err
+		}
+		out = append(out, br)
+	}
+	return out, nil
+}
+
+// itemError converte erros esperados; falhas internas interrompem o lote.
+func itemError(err error) (*ItemError, error) {
+	var e *apperr.Error
+	if !errors.As(err, &e) {
+		return nil, err
+	}
+	return &ItemError{Code: e.Code, Message: e.Message}, nil
+}
+
+func (s *Service) capture(ctx context.Context, a Actor, ufs []string, idempotencyKey string, in CaptureInput) (Result, error) {
+	id, source, err := identify(in, ufs)
+	if err != nil {
+		return Result{}, err
+	}
+	scope := idempotency.Scope{WorkspaceID: a.WorkspaceID, UserID: a.UserID, Operation: "nfce.capture", Key: idempotencyKey}
+	return idempotency.Run(ctx, s.pool, scope, in, func(tx pgx.Tx) (Result, error) {
+		doc, created, err := documents.CreateIfAbsent(ctx, tx, a.WorkspaceID, a.UserID, id)
+		if err != nil {
+			return Result{}, err
+		}
+		outcome := documents.OutcomeDuplicate
+		switch {
+		case created:
+			outcome = documents.OutcomeCreated
+		case doc.DataSource == documents.SourceAccessKey && id.IssueDate != nil:
+			if err := documents.AddQRCodeData(ctx, tx, a.WorkspaceID, doc.ID, id); err != nil {
+				return Result{}, err
+			}
+			outcome = documents.OutcomeCompleted
+		}
+		return s.finish(ctx, tx, a, doc.ID, id.Source, outcome, source)
+	})
+}
+
+// identify obtém os dados da chave ou do QR Code, sem consultar a SEFAZ.
+func identify(in CaptureInput, ufs []string) (documents.Identification, map[string]any, error) {
+	var key domain.AccessKey
+	id := documents.Identification{Source: in.Type}
+	source := map[string]any{}
+	switch in.Type {
+	case documents.SourceAccessKey:
+		k, err := domain.ParseAccessKey(in.Value)
+		if err != nil {
+			return id, nil, err
+		}
+		if _, err := adapterFor(k, ufs); err != nil {
+			return id, nil, err
+		}
+		key = k
+	case documents.SourceQRCode:
+		q, err := domain.ParseQRCode(in.Value)
+		if err != nil {
+			return id, nil, err
+		}
+		adapter, err := adapterFor(q.Key, ufs)
+		if err != nil {
+			return id, nil, err
+		}
+		if err := adapter.CheckQRCode(q); err != nil {
+			return id, nil, err
+		}
+		key = q.Key
+		source["host"], source["qrCodeVersion"] = q.Host, q.Version
+		if q.IssueDate != "" {
+			id.IssueDate, id.Total = &q.IssueDate, &q.Total
+		}
+	default:
+		return id, nil, apperr.Validation(map[string]string{"type": "Use access_key ou qr_code."})
+	}
+	id.Model, id.AccessKey, id.UF = domain.Model, string(key), key.UF()
+	id.Series, id.Number = key.Series(), key.Number()
+	id.IssuerTaxID, id.Competence = key.IssuerTaxID(), key.Competence()
+	return id, source, nil
+}
+
+func (s *Service) finish(ctx context.Context, tx pgx.Tx, a Actor, docID identity.ID, method, outcome string, source map[string]any) (Result, error) {
+	if err := documents.RecordCapture(ctx, tx, a.WorkspaceID, a.UserID, docID, method, outcome, source); err != nil {
+		return Result{}, err
+	}
+	if outcome != documents.OutcomeDuplicate {
+		if err := audit.Record(ctx, tx, audit.Entry{WorkspaceID: a.WorkspaceID, ActorID: a.UserID, Action: "document." + outcome,
+			EntityType: "fiscal_document", EntityID: docID, IP: httpx.Info(ctx).IP, Metadata: map[string]any{"method": method}}); err != nil {
+			return Result{}, err
+		}
+	}
+	doc, err := documents.GetSummary(ctx, tx, a.WorkspaceID, docID)
+	return Result{Outcome: outcome, Document: doc}, err
+}
+
+type Upload struct {
+	Name string
+	Data []byte
+	Err  error // problema já detectado na leitura do envio
+}
+
+type ImportResult struct {
+	FileName string `json:"fileName"`
+	*Result
+	Error *ItemError `json:"error,omitempty"`
+}
+
+// AuthorizeImport permite recusar o envio antes de ler os arquivos.
+func (s *Service) AuthorizeImport(ctx context.Context, a Actor) ([]string, error) {
+	ufs, err := s.authorize(ctx, a, authorization.DocumentsCapture)
+	if err != nil {
+		return nil, err
+	}
+	return ufs, s.limiter.Allow(ctx, ruleImport, a.UserID.String())
+}
+
+// ImportXML é naturalmente idempotente: a chave de acesso identifica o documento
+// e o hash identifica o arquivo.
+func (s *Service) ImportXML(ctx context.Context, a Actor, ufs []string, u Upload) (ImportResult, error) {
+	out := ImportResult{FileName: cleanName(u.Name)}
+	res, err := s.importXML(ctx, a, ufs, out.FileName, u)
+	if err == nil {
+		out.Result = &res
+		return out, nil
+	}
+	out.Error, err = itemError(err)
+	return out, err
+}
+
+func (s *Service) importXML(ctx context.Context, a Actor, ufs []string, name string, u Upload) (res Result, err error) {
+	if u.Err != nil {
+		return res, u.Err
+	}
+	id, content, err := domain.ParseXML(u.Data)
+	if err != nil {
+		return res, err
+	}
+	if _, err := adapterFor(domain.AccessKey(id.AccessKey), ufs); err != nil {
+		return res, err
+	}
+	sum := sha256.Sum256(u.Data)
+	file := documents.File{ID: identity.New(), OriginalName: name, MediaType: "application/xml", Size: int64(len(u.Data)), SHA256: sum[:]}
+	file.StorageKey = a.WorkspaceID.String() + "/" + file.ID.String() + ".xml"
+
+	stored, ready := false, false
+	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		doc, created, err := documents.CreateIfAbsent(ctx, tx, a.WorkspaceID, a.UserID, id)
+		if err != nil {
+			return err
+		}
+		outcome := documents.OutcomeDuplicate
+		sameSignature := doc.SignatureDigest != nil && *doc.SignatureDigest == content.SignatureValue
+		switch {
+		case created || doc.DataSource != documents.SourceXML:
+			if err := documents.Fill(ctx, tx, a.WorkspaceID, doc.ID, id, content); err != nil {
+				return err
+			}
+			outcome = documents.OutcomeCompleted
+			if created {
+				outcome = documents.OutcomeCreated
+			}
+		case doc.FiscalStatus == documents.FiscalUnknown && content.Authorization != nil && sameSignature:
+			// Mesma nota, agora acompanhada do protocolo de autorização.
+			outcome = documents.OutcomeCompleted
+		}
+		if outcome != documents.OutcomeDuplicate {
+			if content.Authorization != nil {
+				if err := documents.Authorize(ctx, tx, a.WorkspaceID, doc.ID, *content.Authorization); err != nil {
+					return err
+				}
+			}
+			if _, err := documents.AddFile(ctx, tx, a.WorkspaceID, a.UserID, doc.ID, file); err != nil {
+				return err
+			}
+			if err := s.files.Put(ctx, file.StorageKey, bytes.NewReader(u.Data)); err != nil {
+				return err
+			}
+			stored = true
+		}
+		res, err = s.finish(ctx, tx, a, doc.ID, documents.SourceXML, outcome, map[string]any{})
+		ready = err == nil
+		return err
+	})
+	// Se a falha ocorreu no COMMIT, o resultado é incerto: melhor um arquivo sem
+	// registro do que um registro sem arquivo.
+	if stored && !ready {
+		if delErr := s.files.Delete(context.WithoutCancel(ctx), file.StorageKey); delErr != nil {
+			slog.WarnContext(ctx, "arquivo órfão no storage", "key", file.StorageKey, "error", delErr)
+		}
+	}
+	return res, err
+}
+
+func cleanName(name string) string {
+	name = strings.ToValidUTF8(name[strings.LastIndexAny(name, `/\`)+1:], "")
+	name = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return -1
+		}
+		return r
+	}, name)
+	if rs := []rune(name); len(rs) > 200 {
+		name = string(rs[:200])
+	}
+	if name == "" {
+		return "documento.xml"
+	}
+	return name
+}
+
+var competencePattern = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])$`)
+
+func (s *Service) List(ctx context.Context, a Actor, competence string, page httpx.Page) (httpx.List[documents.Summary], error) {
+	if _, err := s.authorize(ctx, a, authorization.DocumentsRead); err != nil {
+		return httpx.List[documents.Summary]{}, err
+	}
+	if competence != "" && !competencePattern.MatchString(competence) {
+		return httpx.List[documents.Summary]{}, apperr.Validation(map[string]string{"competence": "Use o formato AAAA-MM."})
+	}
+	return documents.List(ctx, s.pool, a.WorkspaceID, domain.Model, competence, page)
+}
+
+type Detail struct {
+	documents.Detail
+	LookupURL *string `json:"lookupUrl"` // página oficial para conferência manual
+}
+
+func (s *Service) Get(ctx context.Context, a Actor, id identity.ID) (Detail, error) {
+	if _, err := s.authorize(ctx, a, authorization.DocumentsRead); err != nil {
+		return Detail{}, err
+	}
+	var out Detail
+	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (err error) {
+		out.Detail, err = documents.Get(ctx, tx, a.WorkspaceID, domain.Model, id)
+		return err
+	})
+	if adapter, ok := uf.For(out.UF); ok {
+		page := adapter.LookupPage()
+		out.LookupURL = &page
+	}
+	return out, err
+}

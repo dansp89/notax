@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"time"
 
+	"notax/api/internal/core/identity"
 	"notax/api/internal/infrastructure/database"
 )
 
@@ -18,6 +19,7 @@ const (
 	EmailVerificationMinutes = "auth.email_verification_minutes"
 	SecurityEventsDays       = "retention.security_events_days"
 	FinishedJobsDays         = "retention.finished_jobs_days"
+	IdempotencyHours         = "retention.idempotency_hours"
 )
 
 func Bool(ctx context.Context, q database.Querier, key string) (bool, error) {
@@ -34,6 +36,18 @@ func Duration(ctx context.Context, q database.Querier, key string, unit time.Dur
 		return 0, fmt.Errorf("configuração %s deve ser positiva", key)
 	}
 	return time.Duration(n) * unit, nil
+}
+
+// Module devolve a configuração do módulo; a do workspace prevalece sobre a global.
+func Module(ctx context.Context, q database.Querier, module string, workspaceID identity.ID, config any) (enabled bool, err error) {
+	var raw []byte
+	if err := q.QueryRow(ctx, `
+		SELECT enabled, config FROM module_settings
+		WHERE module = $1 AND (workspace_id IS NULL OR workspace_id = $2)
+		ORDER BY workspace_id NULLS LAST LIMIT 1`, module, workspaceID).Scan(&enabled, &raw); err != nil {
+		return false, fmt.Errorf("ler configuração do módulo %s: %w", module, err)
+	}
+	return enabled, json.Unmarshal(raw, config)
 }
 
 func get[T any](ctx context.Context, q database.Querier, key string) (T, error) {

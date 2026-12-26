@@ -19,6 +19,9 @@ import (
 	"notax/api/internal/infrastructure/jobs"
 	"notax/api/internal/infrastructure/mailer"
 	"notax/api/internal/infrastructure/ratelimit"
+	"notax/api/internal/infrastructure/storage"
+	"notax/api/internal/modules/nfce/application"
+	"notax/api/internal/modules/nfce/transport"
 	"notax/api/internal/settings"
 	"notax/api/internal/workspace"
 )
@@ -32,7 +35,7 @@ type App struct {
 	pool    *pgxpool.Pool
 }
 
-func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, mail mailer.Mailer) (*App, error) {
+func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, mail mailer.Mailer, files storage.FileStorage) (*App, error) {
 	limiter := ratelimit.New(cache)
 	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, workspace.CreateInitial)
 	if err != nil {
@@ -48,6 +51,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	}
 	auth.Routes(handle)
 	workspace.NewService(pool, limiter).Routes(handle, auth.Require)
+	transport.Routes(application.NewService(pool, limiter, files), handle, auth.Require)
 
 	mux.HandleFunc("/", httpx.Handle(func(http.ResponseWriter, *http.Request) error { return apperr.NotFound() }))
 	mux.HandleFunc("GET /healthz", httpx.Handle(func(w http.ResponseWriter, _ *http.Request) error { return httpx.NoContent(w) }))

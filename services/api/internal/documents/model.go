@@ -1,0 +1,153 @@
+// Package documents mantém o modelo fiscal comum a todos os módulos.
+package documents
+
+import (
+	"encoding/json"
+	"time"
+
+	"notax/api/internal/core/decimal"
+	"notax/api/internal/core/identity"
+)
+
+const (
+	SourceAccessKey = "access_key"
+	SourceQRCode    = "qr_code"
+	SourceXML       = "xml"
+
+	StatusIdentified = "identified"
+	StatusRetrieved  = "retrieved"
+
+	FiscalUnknown    = "unknown"
+	FiscalAuthorized = "authorized"
+
+	OutcomeCreated   = "created"
+	OutcomeCompleted = "completed"
+	OutcomeDuplicate = "duplicate"
+
+	RoleIssuer    = "issuer"
+	RoleRecipient = "recipient"
+
+	WarningItemsTotal = "ITEMS_TOTAL_MISMATCH"
+)
+
+// Identification é o mínimo conhecido de um documento. Campos nulos são
+// informações que a fonte não forneceu.
+type Identification struct {
+	Model, AccessKey, UF string
+	Series, Number       int
+	IssuerTaxID          string
+	Competence           string
+	IssueDate            *string
+	Total                *decimal.Decimal
+	Source               string
+}
+
+// Content são os dados completos lidos do arquivo fiscal.
+type Content struct {
+	IssuedAt       time.Time
+	Products       decimal.Decimal
+	Discount       *decimal.Decimal
+	ApproxTaxes    *decimal.Decimal
+	Change         *decimal.Decimal
+	Authorization  *Authorization
+	SignatureValue string // DigestValue declarado; não verificado
+	Parties        []Party
+	Items          []Item
+	Payments       []Payment
+	Warnings       []string
+}
+
+type Authorization struct {
+	Protocol string
+	At       time.Time
+}
+
+type Party struct {
+	Role              string  `json:"role"`
+	Name              *string `json:"name"`
+	TradeName         *string `json:"tradeName"`
+	TaxIDType         *string `json:"taxIdType"`
+	TaxID             *string `json:"taxId"`
+	StateRegistration *string `json:"stateRegistration"`
+	City              *string `json:"city"`
+	UF                *string `json:"uf"`
+}
+
+type Item struct {
+	ID              identity.ID      `json:"id"`
+	Position        int              `json:"position"`
+	Code            string           `json:"code"`
+	GTIN            *string          `json:"gtin"`
+	Description     string           `json:"description"`
+	NCM             *string          `json:"ncm"`
+	CEST            *string          `json:"cest"`
+	CFOP            *string          `json:"cfop"`
+	Unit            string           `json:"unit"`
+	Quantity        decimal.Decimal  `json:"quantity"`
+	UnitPrice       decimal.Decimal  `json:"unitPrice"`
+	GrossAmount     decimal.Decimal  `json:"grossAmount"`
+	DiscountAmount  *decimal.Decimal `json:"discountAmount"`
+	ApproxTaxes     *decimal.Decimal `json:"approxTaxesAmount"`
+	IncludedInTotal bool             `json:"includedInTotal"`
+	Taxes           []Tax            `json:"taxes" db:"-"`
+}
+
+type Tax struct {
+	Tax           string           `json:"tax"`
+	SituationCode *string          `json:"situationCode"`
+	BaseAmount    *decimal.Decimal `json:"baseAmount"`
+	Rate          *decimal.Decimal `json:"rate"`
+	Amount        *decimal.Decimal `json:"amount"`
+	Details       json.RawMessage  `json:"details"`
+}
+
+type Payment struct {
+	Position   int             `json:"position"`
+	MethodCode string          `json:"methodCode"`
+	Amount     decimal.Decimal `json:"amount"`
+}
+
+// Summary é a visão de listagem.
+type Summary struct {
+	ID                 identity.ID      `json:"id"`
+	Model              string           `json:"model"`
+	AccessKey          *string          `json:"accessKey"`
+	UF                 string           `json:"uf"`
+	Series             *int             `json:"series"`
+	Number             *int             `json:"number"`
+	IssuerTaxID        *string          `json:"issuerTaxId"`
+	IssuerName         *string          `json:"issuerName"`
+	IssueDate          *string          `json:"issueDate"`
+	Competence         string           `json:"competence"`
+	TotalAmount        *decimal.Decimal `json:"totalAmount"`
+	DataSource         string           `json:"dataSource"`
+	ProcessingStatus   string           `json:"processingStatus"`
+	FiscalStatus       string           `json:"fiscalStatus"`
+	FiscalStatusSource *string          `json:"fiscalStatusSource"`
+	Warnings           []string         `json:"warnings"`
+	CreatedAt          time.Time        `json:"createdAt"`
+}
+
+type Detail struct {
+	Summary
+	IssuedAt              *time.Time       `json:"issuedAt"`
+	ProductsAmount        *decimal.Decimal `json:"productsAmount"`
+	DiscountAmount        *decimal.Decimal `json:"discountAmount"`
+	ApproxTaxesAmount     *decimal.Decimal `json:"approxTaxesAmount"`
+	ChangeAmount          *decimal.Decimal `json:"changeAmount"`
+	AuthorizationProtocol *string          `json:"authorizationProtocol"`
+	AuthorizedAt          *time.Time       `json:"authorizedAt"`
+	Parties               []Party          `json:"parties"`
+	Items                 []Item           `json:"items"`
+	Payments              []Payment        `json:"payments"`
+}
+
+// File descreve um arquivo original já gravado no storage privado.
+type File struct {
+	ID           identity.ID
+	StorageKey   string
+	OriginalName string
+	MediaType    string
+	Size         int64
+	SHA256       []byte
+}

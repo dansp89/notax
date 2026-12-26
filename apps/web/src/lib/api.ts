@@ -6,6 +6,10 @@ export type Workspace = Schemas['Workspace']
 export type Member = Schemas['Member']
 export type Session = Schemas['Session']
 export type Role = Schemas['Role']
+export type DocumentSummary = Schemas['DocumentSummary']
+export type DocumentDetail = Schemas['DocumentDetail']
+export type ImportResult = Schemas['ImportResult']
+export type CaptureResult = components['responses']['Capture']['content']['application/json']
 export type AuthResult = components['responses']['Auth']['content']['application/json']
 export interface Page<T> {
   items: T[]
@@ -28,13 +32,22 @@ export function setUnauthenticatedHandler(handler: () => void) {
   onUnauthenticated = handler
 }
 
+let workspaceId = ''
+export function setApiWorkspace(id: string) {
+  workspaceId = id
+}
+
 export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
+  const headers: Record<string, string> = {}
+  if (workspaceId) headers['X-Workspace-Id'] = workspaceId
+  const form = body instanceof FormData
+  if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
   let res: Response
   try {
     res = await fetch(`/api/v1${path}`, {
       method,
-      headers: body === undefined ? {} : { 'Content-Type': 'application/json' },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      headers,
+      body: form ? body : body === undefined ? undefined : JSON.stringify(body),
     })
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', 'Sem conexão com o servidor. Tente novamente.')

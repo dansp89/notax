@@ -102,6 +102,15 @@ func PathID(r *http.Request, name string) (identity.ID, error) {
 	return id, nil
 }
 
+// Workspace lê o escopo da operação. A autorização é verificada pelo serviço.
+func Workspace(r *http.Request) (identity.ID, error) {
+	id, err := identity.Parse(r.Header.Get("X-Workspace-Id"))
+	if err != nil {
+		return "", apperr.New(apperr.KindInvalid, "WORKSPACE_REQUIRED", "Informe o workspace no cabeçalho X-Workspace-Id.")
+	}
+	return id, nil
+}
+
 // Page é uma paginação por cursor; o cursor é o ULID do último item recebido.
 type Page struct {
 	Limit  int
@@ -171,6 +180,9 @@ func (r *recorder) WriteHeader(s int) {
 	}
 	r.ResponseWriter.WriteHeader(s)
 }
+
+// Unwrap permite que http.ResponseController ajuste os prazos da conexão.
+func (r *recorder) Unwrap() http.ResponseWriter { return r.ResponseWriter }
 
 func (r *recorder) Write(b []byte) (int, error) {
 	if r.status == 0 {

@@ -1,0 +1,144 @@
+// Package transport expõe o módulo NFC-e por HTTP.
+package transport
+
+import (
+	"errors"
+	"io"
+	"net/http"
+	"time"
+
+	"notax/api/internal/authentication"
+	"notax/api/internal/core/apperr"
+	"notax/api/internal/documents"
+	"notax/api/internal/infrastructure/httpx"
+	"notax/api/internal/modules/nfce/application"
+)
+
+const maxUpload = 25 << 20
+
+type handler func(w http.ResponseWriter, r *http.Request, a application.Actor) error
+
+func Routes(s *application.Service, handle func(string, http.HandlerFunc), require func(httpx.HandlerFunc) http.HandlerFunc) {
+	scoped := func(h handler) http.HandlerFunc {
+		return require(func(w http.ResponseWriter, r *http.Request) error {
+			ws, err := httpx.Workspace(r)
+			if err != nil {
+				return err
+			}
+			return h(w, r, application.Actor{UserID: authentication.PrincipalFrom(r.Context()).User.ID, WorkspaceID: ws})
+		})
+	}
+
+	handle("POST /nfce/captures", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		var in application.CaptureInput
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		out, err := s.Capture(r.Context(), a, r.Header.Get("Idempotency-Key"), in)
+		if err != nil {
+			return err
+		}
+		status := http.StatusOK
+		if out.Outcome == documents.OutcomeCreated {
+			status = http.StatusCreated
+		}
+		return httpx.WriteJSON(w, status, out)
+	}))
+	handle("POST /nfce/captures/batch", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		var in struct {
+			Items []application.BatchItem `json:"items"`
+		}
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		out, err := s.CaptureBatch(r.Context(), a, in.Items)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, map[string]any{"results": out})
+	}))
+	handle("POST /nfce/import/xml", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		return importXML(s, w, r, a)
+	}))
+	handle("GET /nfce/documents", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		page, err := httpx.ParsePage(r)
+		if err != nil {
+			return err
+		}
+		out, err := s.List(r.Context(), a, r.URL.Query().Get("competence"), page)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("GET /nfce/documents/{id}", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		out, err := s.Get(r.Context(), a, id)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+}
+
+// importXML lê e processa um arquivo por vez, para limitar o uso de memória.
+func importXML(s *application.Service, w http.ResponseWriter, r *http.Request, a application.Actor) error {
+	ufs, err := s.AuthorizeImport(r.Context(), a)
+	if err != nil {
+		return err
+	}
+	// Envios por rede móvel podem passar do prazo padrão do servidor.
+	deadline := time.Now().Add(2 * time.Minute)
+	rc := http.NewResponseController(w)
+	if err := errors.Join(rc.SetReadDeadline(deadline), rc.SetWriteDeadline(deadline.Add(30*time.Second))); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		return err
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxUpload)
+	form, err := r.MultipartReader()
+	if err != nil {
+		return apperr.New(apperr.KindInvalid, "INVALID_CONTENT_TYPE", "Use Content-Type multipart/form-data.")
+	}
+	results := []application.ImportResult{}
+	for {
+		part, err := form.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return uploadError(err)
+		}
+		if part.FormName() != "files" || part.FileName() == "" {
+			return apperr.Validation(map[string]string{"files": "Envie os arquivos no campo files."})
+		}
+		if len(results) == application.MaxBatch {
+			return apperr.Validation(map[string]string{"files": "Envie no máximo 50 arquivos por vez."})
+		}
+		upload := application.Upload{Name: part.FileName()}
+		if upload.Data, err = io.ReadAll(io.LimitReader(part, application.MaxFileSize+1)); err != nil {
+			return uploadError(err)
+		}
+		if len(upload.Data) > application.MaxFileSize {
+			upload = application.Upload{Name: upload.Name, Err: apperr.New(apperr.KindUnprocessable, "FILE_TOO_LARGE", "O arquivo passa de 2 MB.")}
+		}
+		res, err := s.ImportXML(r.Context(), a, ufs, upload)
+		if err != nil {
+			return err
+		}
+		results = append(results, res)
+	}
+	if len(results) == 0 {
+		return apperr.Validation(map[string]string{"files": "Envie pelo menos um arquivo."})
+	}
+	return httpx.WriteJSON(w, http.StatusOK, map[string]any{"results": results})
+}
+
+func uploadError(err error) error {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		return apperr.New(apperr.KindInvalid, "UPLOAD_TOO_LARGE", "O envio passa de 25 MB. Divida os arquivos.")
+	}
+	return apperr.New(apperr.KindInvalid, "INVALID_UPLOAD", "O envio foi interrompido ou está malformado.")
+}

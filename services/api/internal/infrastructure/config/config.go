@@ -22,6 +22,7 @@ type Config struct {
 	DragonflyPassword string
 	AppURL            string
 	TrustProxy        bool
+	FilesDir          string
 	SMTP              SMTP
 }
 
@@ -33,6 +34,7 @@ func Load() (Config, error) {
 		DragonflyPassword: os.Getenv("DRAGONFLY_PASSWORD"),
 		AppURL:            strings.TrimRight(os.Getenv("APP_URL"), "/"),
 		TrustProxy:        os.Getenv("TRUST_PROXY") == "true",
+		FilesDir:          os.Getenv("FILES_DIR"),
 		SMTP: SMTP{
 			Host: os.Getenv("SMTP_HOST"), Port: env("SMTP_PORT", "587"),
 			User: os.Getenv("SMTP_USER"), Password: os.Getenv("SMTP_PASSWORD"),
@@ -42,7 +44,7 @@ func Load() (Config, error) {
 	var errs []error
 	for name, v := range map[string]string{
 		"DATABASE_URL": c.DatabaseURL, "DRAGONFLY_ADDR": c.DragonflyAddr,
-		"SMTP_HOST": c.SMTP.Host, "SMTP_FROM": c.SMTP.From,
+		"SMTP_HOST": c.SMTP.Host, "SMTP_FROM": c.SMTP.From, "FILES_DIR": c.FilesDir,
 	} {
 		if v == "" {
 			errs = append(errs, fmt.Errorf("%s é obrigatória", name))

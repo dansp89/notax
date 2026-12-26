@@ -1,6 +1,6 @@
 # Arquitetura do NotaX
 
-Status: **aprovada em 26/12/2026** · Etapa 1 (Fundação) implementada
+Status: **aprovada em 26/12/2026** · Etapas 1 (Fundação) e 2 (Captura AM) implementadas
 
 ## 1. Escopo do MVP
 
@@ -77,7 +77,8 @@ A API é um monólito modular. O mesmo binário executa os trabalhos em segundo 
 | PostgreSQL | `pgx`, SQL explícito | Transações e tipos sob controle |
 | Migrations | `goose`, em `services/api/migrations` | Um único local, embutido no binário |
 | ULID | `oklog/ulid/v2` com `crypto/rand` | Biblioteca consolidada |
-| Decimais | `shopspring/decimal` e `NUMERIC` | Exatidão |
+| Decimais | Tipo próprio `core/decimal`, textual, e `NUMERIC` | Preserva o valor declarado; o sistema só soma e compara, sem precisar de biblioteca |
+| Leitura de QR Code | Leitor nativo do navegador; `jsQR` quando não existe | Funciona sem enviar a imagem ao servidor |
 | Trabalhos assíncronos | Tabela `jobs` com `FOR UPDATE SKIP LOCKED` | Não perde trabalho se o Dragonfly cair |
 | Sessão | Token opaco, com hash no banco | Revogação imediata |
 | Sessão web | Cookie `HttpOnly`, `Secure`, `SameSite=Strict` | Token fora do JavaScript |
@@ -118,14 +119,16 @@ docs/
 ## 7. Contratos entre módulos
 
 ```go
+// Criado quando houver um segundo módulo fiscal.
 type FiscalDocumentModule interface {
 	Model() string
 	ParseXML(ctx context.Context, r io.Reader) (ParsedDocument, error)
 }
 
-type UFAdapter interface {
-	UF() string // "13" para AM
-	ParseQRCode(raw string) (QRCodeData, error)
+// Registrado pelo código da UF ("13" para AM).
+type Adapter interface {
+	CheckQRCode(q domain.QRCode) error
+	LookupPage() string
 }
 
 // Implementado somente quando a UF tiver consulta autorizada.
@@ -143,8 +146,9 @@ type DocumentRepository interface {
 }
 
 type FileStorage interface {
-	Put(ctx context.Context, key string, r io.Reader) (StoredFile, error)
+	Put(ctx context.Context, key string, r io.Reader) error
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
+	Delete(ctx context.Context, key string) error
 }
 
 type AccountingPackageService interface {
@@ -218,7 +222,20 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Idempotência:** a tabela existe, mas o cabeçalho `Idempotency-Key` só será tratado com as capturas, na etapa 2.
 - **Limites de tentativas:** estão no código. Torná-los configuráveis fica para a implementação dos endpoints de configurações.
 
-## 13. Riscos
+## 13. Decisões da Etapa 2
+
+- **Escopo da requisição:** as rotas de NFC-e exigem o cabeçalho `X-Workspace-Id`. A participação e a permissão são verificadas no PostgreSQL a cada chamada.
+- **QR Code:** aceita as versões 2 e 3, on-line e em contingência. O hash do CSC e a assinatura não são verificados. Só as notas em contingência trazem dia e valor. Nada é consultado na SEFAZ.
+- **Precedência das fontes:** chave < QR Code < XML. Uma captura só acrescenta dados; nunca apaga os de uma fonte melhor.
+- **XML recusado:** com DTD, de homologação, de outro modelo ou com dados que contradizem a chave ou o protocolo.
+- **Divergência de totais:** gera aviso, sem impedir a importação.
+- **Situação fiscal:** `authorized` significa "segundo o protocolo contido no XML". A assinatura digital **não** é verificada, o que é informado na interface.
+- **Tributos:** gravados como declarados, com o grupo original em `details`. Grupos desconhecidos são preservados, o que acomoda novos leiautes.
+- **Idempotência:** o registro fica na mesma transação da captura; uma tentativa recusada não consome a chave. No lote, o `id` de cada item faz esse papel. No XML, a chave de acesso e o hash do arquivo.
+- **Arquivos:** gravados antes do COMMIT. Uma falha nesse ponto pode deixar um arquivo sem registro, nunca um registro sem arquivo.
+- **Lote de XML:** vários arquivos por envio. ZIP não é aceito.
+
+## 14. Riscos
 
 | Risco | Impacto | Tratamento |
 |---|---|---|
@@ -228,7 +245,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 | Dados pessoais nas notas | Alto | Storage privado, logs sem conteúdo e retenção definida |
 | E-mail indisponível impede o acesso do contador | Médio | Nova tentativa e download ZIP pelo usuário |
 
-## 14. Ordem de implementação
+## 15. Ordem de implementação
 
 1. **Fundação:** repositório, Docker, migrations 1 e 2, autenticação e workspaces
 2. **Captura AM:** chave, QR Code, XML, idempotência e migration 3
@@ -238,11 +255,14 @@ A especificação exige estas funções, mas não lista suas rotas:
 6. **Compartilhamento:** portal, OTP e revogação
 7. **Publicação:** revisão de segurança, documentação e licença
 
-## 15. Pendências
+## 16. Pendências
 
 - [ ] Testar o QR Code de uma NFC-e real do AM, sem incluí-la no repositório.
 - [ ] Confirmar com a SEFAZ-AM as condições de consulta automatizada.
-- [ ] Conferir no Portal Nacional da NF-e o texto vigente da NT 2025.001 (QR Code v3) e da NT Conjunta 2025.001 (CNPJ alfanumérico). As regras acima vieram de fontes secundárias.
+- [x] Conferir os formatos do QR Code v2 e v3 na NT 2025.001 v1.02.
+- [ ] Conferir se há versão mais recente da NT 2025.001 e ler o texto oficial da NT Conjunta 2025.001 (CNPJ alfanumérico), cuja regra veio de fontes secundárias.
+- [ ] Testar a importação com um XML real do AM e conferir o leiaute vigente de IBS, CBS e IS.
+- [ ] Verificar a assinatura digital do XML.
 
 ## Fontes
 
@@ -251,4 +271,4 @@ A especificação exige estas funções, mas não lista suas rotas:
 - [Decreto AM 34.459/2014](https://www.legisweb.com.br/legislacao/?id=265724)
 - [Tecnospeed: NT Conjunta 2025.001](https://blog.tecnospeed.com.br/novo-cnpj-nota-tecnica/)
 - [Receita Federal: CNPJ alfanumérico](https://www.gov.br/receitafederal/pt-br/centrais-de-conteudo/publicacoes/perguntas-e-respostas/cnpj/cnpj-alfanumerico.pdf)
-- [NT 2025.001 v1.02: QR Code v3](https://inventti.com.br/wp-content/uploads/2025/09/NT2025.001_v1.02-NFCe_qrCode_v3.pdf) (localizada, ainda não analisada)
+- [NT 2025.001 v1.02: QR Code v3](https://inventti.com.br/wp-content/uploads/2025/09/NT2025.001_v1.02-NFCe_qrCode_v3.pdf) (formatos do QR Code)

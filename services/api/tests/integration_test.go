@@ -25,6 +25,7 @@ import (
 	"notax/api/internal/core/identity"
 	"notax/api/internal/infrastructure/config"
 	"notax/api/internal/infrastructure/database"
+	"notax/api/internal/infrastructure/storage"
 )
 
 const password = "senha-de-teste-123"
@@ -51,6 +52,7 @@ type env struct {
 	pool  *pgxpool.Pool
 	cache *redis.Client
 	mail  *fakeMail
+	files string
 }
 
 // setup cria um banco exclusivo por teste, o que permite execução paralela.
@@ -92,11 +94,17 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	mail := &fakeMail{sent: map[string][]string{}}
-	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", TrustProxy: true}, pool, cache, mail)
+	dir := t.TempDir()
+	files, err := storage.OpenLocal(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t, a, pool, cache, mail}
+	t.Cleanup(func() { files.Close() })
+	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", TrustProxy: true}, pool, cache, mail, files)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &env{t, a, pool, cache, mail, dir}
 }
 
 type response struct {
@@ -498,11 +506,11 @@ func TestPrimaryKeysAreULID(t *testing.T) {
 	if err := app.Purge(context.Background(), e.pool); err != nil {
 		t.Fatal(err)
 	}
-	// Exceção: a tabela de controle da ferramenta de migrations.
+	// Exceções: a tabela de controle das migrations e CNPJ/CPF (tax_id), que não são IDs de entidade.
 	if n := e.count(`
 		SELECT count(*) FROM information_schema.columns c
 		WHERE table_schema = 'public' AND table_name <> 'goose_db_version'
-		  AND (column_name = 'id' OR (column_name LIKE '%\_id'))
+		  AND (column_name = 'id' OR (column_name LIKE '%\_id' AND column_name NOT LIKE '%tax\_id'))
 		  AND domain_name IS DISTINCT FROM 'ulid'`); n != 0 {
 		t.Errorf("%d identificadores fora do domínio ulid", n)
 	}

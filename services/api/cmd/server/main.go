@@ -20,6 +20,7 @@ import (
 	"notax/api/internal/infrastructure/config"
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/mailer"
+	"notax/api/internal/infrastructure/storage"
 )
 
 func main() {
@@ -57,7 +58,13 @@ func serve() error {
 	cache := redis.NewClient(&redis.Options{Addr: cfg.DragonflyAddr, Password: cfg.DragonflyPassword})
 	defer cache.Close()
 
-	a, err := app.New(ctx, cfg, pool, cache, mailer.NewSMTP(cfg.SMTP))
+	files, err := storage.OpenLocal(cfg.FilesDir)
+	if err != nil {
+		return err
+	}
+	defer files.Close()
+
+	a, err := app.New(ctx, cfg, pool, cache, mailer.NewSMTP(cfg.SMTP), files)
 	if err != nil {
 		return err
 	}

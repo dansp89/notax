@@ -1,0 +1,223 @@
+package documents
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+
+	"github.com/jackc/pgx/v5"
+
+	"notax/api/internal/core/apperr"
+	"notax/api/internal/core/identity"
+	"notax/api/internal/infrastructure/database"
+	"notax/api/internal/infrastructure/httpx"
+)
+
+// Existing é o estado necessário para decidir como tratar uma nova captura.
+type Existing struct {
+	ID              identity.ID
+	DataSource      string
+	FiscalStatus    string
+	SignatureDigest *string
+}
+
+// CreateIfAbsent cria o documento ou bloqueia e devolve o existente. A unicidade
+// é garantida pelo índice em (workspace_id, access_key), inclusive sob concorrência.
+func CreateIfAbsent(ctx context.Context, tx pgx.Tx, ws, user identity.ID, d Identification) (Existing, bool, error) {
+	e := Existing{DataSource: d.Source, FiscalStatus: FiscalUnknown}
+	err := tx.QueryRow(ctx, `
+		INSERT INTO fiscal_documents (id, workspace_id, model, access_key, uf, series, number, issuer_tax_id,
+			competence, issue_date, total_amount, data_source, processing_status, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10::text::date, $11, $12, 'identified', $13)
+		ON CONFLICT (workspace_id, access_key) WHERE access_key IS NOT NULL DO NOTHING
+		RETURNING id`,
+		identity.New(), ws, d.Model, d.AccessKey, d.UF, d.Series, d.Number, d.IssuerTaxID,
+		d.Competence, d.IssueDate, d.Total, d.Source, user).Scan(&e.ID)
+	if err == nil {
+		return e, true, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return e, false, err
+	}
+	err = tx.QueryRow(ctx, `
+		SELECT id, data_source, fiscal_status, signature_digest FROM fiscal_documents
+		WHERE workspace_id = $1 AND access_key = $2 FOR UPDATE`, ws, d.AccessKey).
+		Scan(&e.ID, &e.DataSource, &e.FiscalStatus, &e.SignatureDigest)
+	return e, false, err
+}
+
+// AddQRCodeData completa um documento conhecido só pela chave com data e valor do QR Code.
+func AddQRCodeData(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE fiscal_documents SET issue_date = $3::text::date, total_amount = $4, data_source = 'qr_code', updated_at = now()
+		WHERE workspace_id = $1 AND id = $2 AND data_source = 'access_key'`, ws, id, d.IssueDate, d.Total)
+	return err
+}
+
+// Authorize registra a autorização comprovada pelo protocolo contido no XML.
+func Authorize(ctx context.Context, tx pgx.Tx, ws, id identity.ID, a Authorization) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE fiscal_documents SET fiscal_status = 'authorized', fiscal_status_source = 'xml_protocol',
+		       authorization_protocol = $3, authorized_at = $4, updated_at = now()
+		WHERE workspace_id = $1 AND id = $2 AND fiscal_status = 'unknown'`, ws, id, a.Protocol, a.At)
+	return err
+}
+
+// Fill grava o conteúdo completo em um documento que ainda não o possui.
+func Fill(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification, c Content) error {
+	if c.Warnings == nil {
+		c.Warnings = []string{}
+	}
+	warnings, err := json.Marshal(c.Warnings)
+	if err != nil {
+		return err
+	}
+	b := &pgx.Batch{}
+	b.Queue(`
+		UPDATE fiscal_documents SET issue_date = $3::text::date, issued_at = $4, competence = $5, total_amount = $6,
+		       products_amount = $7, discount_amount = $8, approx_taxes_amount = $9, change_amount = $10,
+		       signature_digest = NULLIF($11::text, ''), warnings = $12, issuer_tax_id = $13,
+		       data_source = 'xml', processing_status = 'retrieved', updated_at = now()
+		WHERE workspace_id = $1 AND id = $2`,
+		ws, id, d.IssueDate, c.IssuedAt, d.Competence, d.Total, c.Products, c.Discount, c.ApproxTaxes, c.Change,
+		c.SignatureValue, warnings, d.IssuerTaxID)
+	for _, p := range c.Parties {
+		b.Queue(`INSERT INTO fiscal_parties (id, workspace_id, document_id, role, name, trade_name, tax_id_type, tax_id, state_registration, city, uf)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+			identity.New(), ws, id, p.Role, p.Name, p.TradeName, p.TaxIDType, p.TaxID, p.StateRegistration, p.City, p.UF)
+	}
+	for _, i := range c.Items {
+		itemID := identity.New()
+		b.Queue(`INSERT INTO fiscal_document_items (id, workspace_id, document_id, position, code, gtin, description, ncm, cest, cfop, unit,
+				quantity, unit_price, gross_amount, discount_amount, approx_taxes_amount, included_in_total)
+			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)`,
+			itemID, ws, id, i.Position, i.Code, i.GTIN, i.Description, i.NCM, i.CEST, i.CFOP, i.Unit,
+			i.Quantity, i.UnitPrice, i.GrossAmount, i.DiscountAmount, i.ApproxTaxes, i.IncludedInTotal)
+		for _, t := range i.Taxes {
+			b.Queue(`INSERT INTO fiscal_taxes (id, workspace_id, document_id, item_id, tax, situation_code, base_amount, rate, amount, details)
+				VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)`,
+				identity.New(), ws, id, itemID, t.Tax, t.SituationCode, t.BaseAmount, t.Rate, t.Amount, []byte(t.Details))
+		}
+	}
+	for _, p := range c.Payments {
+		b.Queue(`INSERT INTO fiscal_payments (id, workspace_id, document_id, position, method_code, amount) VALUES ($1, $2, $3, $4, $5, $6)`,
+			identity.New(), ws, id, p.Position, p.MethodCode, p.Amount)
+	}
+	return tx.SendBatch(ctx, b).Close()
+}
+
+// AddFile informa se o arquivo foi registrado; falso indica conteúdo já conhecido.
+func AddFile(ctx context.Context, tx pgx.Tx, ws, user, documentID identity.ID, f File) (bool, error) {
+	tag, err := tx.Exec(ctx, `
+		INSERT INTO fiscal_files (id, workspace_id, document_id, kind, storage_key, original_name, media_type, size_bytes, sha256, created_by)
+		VALUES ($1, $2, $3, 'xml', $4, $5, $6, $7, $8, $9)
+		ON CONFLICT (document_id, sha256) DO NOTHING`,
+		f.ID, ws, documentID, f.StorageKey, f.OriginalName, f.MediaType, f.Size, f.SHA256, user)
+	return tag.RowsAffected() == 1, err
+}
+
+func RecordCapture(ctx context.Context, tx pgx.Tx, ws, user, documentID identity.ID, method, outcome string, source map[string]any) error {
+	data, err := json.Marshal(source)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO fiscal_captures (id, workspace_id, document_id, method, outcome, source, created_by)
+		VALUES ($1, $2, $3, $4, $5, $6, $7)`, identity.New(), ws, documentID, method, outcome, data, user)
+	return err
+}
+
+const summaryColumns = `
+	d.id, d.model, d.access_key, d.uf, d.series, d.number, d.issuer_tax_id, COALESCE(p.trade_name, p.name),
+	d.issue_date::text, d.competence, d.total_amount::text, d.data_source, d.processing_status,
+	d.fiscal_status, d.fiscal_status_source, d.warnings, d.created_at`
+
+const fromDocuments = `
+	FROM fiscal_documents d LEFT JOIN fiscal_parties p ON p.document_id = d.id AND p.role = 'issuer' `
+
+func (s *Summary) dest() []any {
+	return []any{&s.ID, &s.Model, &s.AccessKey, &s.UF, &s.Series, &s.Number, &s.IssuerTaxID, &s.IssuerName,
+		&s.IssueDate, &s.Competence, &s.TotalAmount, &s.DataSource, &s.ProcessingStatus,
+		&s.FiscalStatus, &s.FiscalStatusSource, &s.Warnings, &s.CreatedAt}
+}
+
+func GetSummary(ctx context.Context, q database.Querier, ws, id identity.ID) (Summary, error) {
+	var s Summary
+	err := q.QueryRow(ctx, `SELECT `+summaryColumns+fromDocuments+`WHERE d.workspace_id = $1 AND d.id = $2`, ws, id).Scan(s.dest()...)
+	return s, err
+}
+
+func List(ctx context.Context, q database.Querier, ws identity.ID, model, competence string, page httpx.Page) (httpx.List[Summary], error) {
+	rows, err := q.Query(ctx, `SELECT `+summaryColumns+fromDocuments+`
+		WHERE d.workspace_id = $1 AND d.model = $2 AND ($3::text = '' OR d.competence = $3)
+		  AND ($4::text = '' OR d.id < $4::text)
+		ORDER BY d.id DESC LIMIT $5`, ws, model, competence, page.Cursor, page.Limit+1)
+	if err != nil {
+		return httpx.List[Summary]{}, err
+	}
+	items, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Summary, error) {
+		var s Summary
+		return s, r.Scan(s.dest()...)
+	})
+	return httpx.NewList(items, page, func(s Summary) identity.ID { return s.ID }), err
+}
+
+// Get lê tudo em um único instantâneo, para nunca misturar versões do documento.
+func Get(ctx context.Context, tx pgx.Tx, ws identity.ID, model string, id identity.ID) (Detail, error) {
+	var d Detail
+	err := tx.QueryRow(ctx, `SELECT `+summaryColumns+`, d.issued_at, d.products_amount::text, d.discount_amount::text,
+			d.approx_taxes_amount::text, d.change_amount::text, d.authorization_protocol, d.authorized_at`+
+		fromDocuments+`WHERE d.workspace_id = $1 AND d.id = $2 AND d.model = $3`, ws, id, model).
+		Scan(append(d.Summary.dest(), &d.IssuedAt, &d.ProductsAmount, &d.DiscountAmount, &d.ApproxTaxesAmount,
+			&d.ChangeAmount, &d.AuthorizationProtocol, &d.AuthorizedAt)...)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return d, apperr.NotFound()
+	}
+	if err != nil {
+		return d, err
+	}
+	if d.Parties, err = collect[Party](ctx, tx, `
+		SELECT role, name, trade_name, tax_id_type, tax_id, state_registration, city, uf
+		FROM fiscal_parties WHERE workspace_id = $1 AND document_id = $2 ORDER BY role`, ws, id); err != nil {
+		return d, err
+	}
+	if d.Items, err = collect[Item](ctx, tx, `
+		SELECT id, position, code, gtin, description, ncm, cest, cfop, unit, quantity::text, unit_price::text,
+		       gross_amount::text, discount_amount::text, approx_taxes_amount::text, included_in_total
+		FROM fiscal_document_items WHERE workspace_id = $1 AND document_id = $2 ORDER BY position`, ws, id); err != nil {
+		return d, err
+	}
+	if d.Payments, err = collect[Payment](ctx, tx, `
+		SELECT position, method_code, amount::text
+		FROM fiscal_payments WHERE workspace_id = $1 AND document_id = $2 ORDER BY position`, ws, id); err != nil {
+		return d, err
+	}
+	index := make(map[identity.ID]int, len(d.Items))
+	for i := range d.Items {
+		d.Items[i].Taxes = []Tax{}
+		index[d.Items[i].ID] = i
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT item_id, tax, situation_code, base_amount::text, rate::text, amount::text, details
+		FROM fiscal_taxes WHERE workspace_id = $1 AND document_id = $2 ORDER BY id`, ws, id)
+	if err != nil {
+		return d, err
+	}
+	var itemID identity.ID
+	var t Tax
+	_, err = pgx.ForEachRow(rows, []any{&itemID, &t.Tax, &t.SituationCode, &t.BaseAmount, &t.Rate, &t.Amount, &t.Details}, func() error {
+		i := index[itemID]
+		d.Items[i].Taxes = append(d.Items[i].Taxes, t)
+		t = Tax{}
+		return nil
+	})
+	return d, err
+}
+
+func collect[T any](ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]T, error) {
+	rows, err := tx.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+}
