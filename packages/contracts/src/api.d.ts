@@ -374,6 +374,85 @@ export interface paths {
         delete?: never;
         options?: never;
         head?: never;
+        /**
+         * Revisar uma nota
+         * @description Data, valor e emitente só podem ser preenchidos quando a fonte não os informou, e ficam em `manualFields`.
+         *     Campos ausentes não mudam; texto vazio apaga. Alterar dados desfaz a revisão, salvo se `reviewed` for enviado.
+         */
+        patch: operations["updateNfce"];
+        trace?: never;
+    };
+    "/nfce/documents/{id}/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar o histórico da nota */
+        get: operations["getNfceHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfce/documents/{id}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar arquivos originais */
+        get: operations["listNfceFiles"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfce/documents/{id}/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Baixar um arquivo original
+         * @description O hash é conferido antes da entrega e o download fica no histórico.
+         */
+        get: operations["downloadNfceFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit-logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar a auditoria do workspace
+         * @description Restrito a proprietários e administradores.
+         */
+        get: operations["listAuditLogs"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
         patch?: never;
         trace?: never;
     };
@@ -509,6 +588,8 @@ export interface components {
             fiscalStatus: "unknown" | "authorized" | "cancelled";
             fiscalStatusSource: string | null;
             warnings: "ITEMS_TOTAL_MISMATCH"[];
+            /** @description Campos preenchidos por uma pessoa, não pela nota. */
+            manualFields: ("issueDate" | "totalAmount" | "issuerName")[];
             /** Format: date-time */
             createdAt: string;
         };
@@ -538,11 +619,67 @@ export interface components {
             authorizationProtocol: string | null;
             /** Format: date-time */
             authorizedAt: string | null;
+            /** @description Envie na alteração para detectar edições simultâneas. */
+            version: number;
+            notes: string | null;
+            /** Format: date-time */
+            reviewedAt: string | null;
+            reviewedByName: string | null;
             parties: components["schemas"]["DocumentParty"][];
             items: components["schemas"]["DocumentItem"][];
             payments: components["schemas"]["DocumentPayment"][];
             /** @description Página oficial para conferência manual. */
             lookupUrl: string | null;
+        };
+        DocumentChanges: {
+            version: number;
+            /** @example 2026-12-24 */
+            issueDate?: string;
+            /** @example 10.50 */
+            totalAmount?: string;
+            issuerName?: string;
+            notes?: string;
+            reviewed?: boolean;
+        };
+        HistoryEntry: {
+            id: components["schemas"]["Ulid"];
+            /**
+             * @example capture.created
+             * @example document.updated
+             * @example document.file_downloaded
+             */
+            action: string;
+            method: string | null;
+            details: {
+                [key: string]: unknown;
+            };
+            actorName: string | null;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        DocumentFile: {
+            id: components["schemas"]["Ulid"];
+            /** @enum {string} */
+            kind: "xml";
+            name: string;
+            mediaType: string;
+            size: number;
+            sha256: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        AuditLog: {
+            id: components["schemas"]["Ulid"];
+            action: string;
+            entityType: string;
+            entityId: components["schemas"]["Ulid"];
+            actorName: string | null;
+            metadata: {
+                [key: string]: unknown;
+            };
+            ip: string;
+            /** Format: date-time */
+            createdAt: string;
         };
         DocumentParty: {
             /** @enum {string} */
@@ -1219,6 +1356,9 @@ export interface operations {
         parameters: {
             query?: {
                 competence?: string;
+                status?: "identified" | "retrieved" | "reviewed";
+                /** @description Emitente, CNPJ/CPF, chave, número ou item. Ignora acentos e maiúsculas. */
+                q?: string;
                 limit?: components["parameters"]["Limit"];
                 /** @description Valor de `nextCursor` da página anterior. */
                 cursor?: components["parameters"]["Cursor"];
@@ -1266,6 +1406,150 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateNfce: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentChanges"];
+            };
+        };
+        responses: {
+            /** @description Nota atualizada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getNfceHistory: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Valor de `nextCursor` da página anterior. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Capturas, alterações e downloads, do mais recente para o mais antigo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["HistoryEntry"][];
+                        nextCursor: components["schemas"]["NextCursor"];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listNfceFiles: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Arquivos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["DocumentFile"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    downloadNfceFile: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+                fileId: components["schemas"]["Ulid"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Conteúdo original, sem alterações */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/xml": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listAuditLogs: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Valor de `nextCursor` da página anterior. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Registros, do mais recente para o mais antigo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["AuditLog"][];
+                        nextCursor: components["schemas"]["NextCursor"];
+                    };
                 };
             };
             default: components["responses"]["Error"];

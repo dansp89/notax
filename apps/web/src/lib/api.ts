@@ -8,6 +8,9 @@ export type Session = Schemas['Session']
 export type Role = Schemas['Role']
 export type DocumentSummary = Schemas['DocumentSummary']
 export type DocumentDetail = Schemas['DocumentDetail']
+export type DocumentFile = Schemas['DocumentFile']
+export type HistoryEntry = Schemas['HistoryEntry']
+export type AuditLog = Schemas['AuditLog']
 export type ImportResult = Schemas['ImportResult']
 export type CaptureResult = components['responses']['Capture']['content']['application/json']
 export type AuthResult = components['responses']['Auth']['content']['application/json']
@@ -37,14 +40,13 @@ export function setApiWorkspace(id: string) {
   workspaceId = id
 }
 
-export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
+async function request(method: string, path: string, body?: unknown): Promise<Response> {
   const headers: Record<string, string> = {}
   if (workspaceId) headers['X-Workspace-Id'] = workspaceId
   const form = body instanceof FormData
   if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
-  let res: Response
   try {
-    res = await fetch(`/api/v1${path}`, {
+    return await fetch(`/api/v1${path}`, {
       method,
       headers,
       body: form ? body : body === undefined ? undefined : JSON.stringify(body),
@@ -52,6 +54,25 @@ export async function api<T = void>(method: string, path: string, body?: unknown
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', 'Sem conexão com o servidor. Tente novamente.')
   }
+}
+
+export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
+  return read<T>(await request(method, path, body))
+}
+
+/** Baixa um arquivo privado: a autorização vai na requisição, nunca em uma URL. */
+export async function download(path: string, fileName: string) {
+  const res = await request('GET', path)
+  if (!res.ok) return read<void>(res)
+  const url = URL.createObjectURL(await res.blob())
+  const link = document.createElement('a')
+  link.href = url
+  link.download = fileName
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+}
+
+async function read<T>(res: Response): Promise<T> {
   const text = await res.text()
   let data: unknown
   try {

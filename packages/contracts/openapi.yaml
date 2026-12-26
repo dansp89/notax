@@ -16,6 +16,7 @@ security:
 tags:
   - { name: Autenticação }
   - { name: Workspaces }
+  - { name: Auditoria }
   - { name: NFC-e, description: 'Nesta fase, somente notas emitidas no Amazonas.' }
 paths:
   /auth/register:
@@ -393,6 +394,13 @@ paths:
         - name: competence
           in: query
           schema: { type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$', examples: ['2026-12'] }
+        - name: status
+          in: query
+          schema: { type: string, enum: [identified, retrieved, reviewed] }
+        - name: q
+          in: query
+          description: Emitente, CNPJ/CPF, chave, número ou item. Ignora acentos e maiúsculas.
+          schema: { type: string, maxLength: 200 }
         - $ref: '#/components/parameters/Limit'
         - $ref: '#/components/parameters/Cursor'
       responses:
@@ -419,6 +427,105 @@ paths:
         '200':
           description: Nota com itens, tributos e pagamentos
           content: { application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [NFC-e]
+      summary: Revisar uma nota
+      description: |
+        Data, valor e emitente só podem ser preenchidos quando a fonte não os informou, e ficam em `manualFields`.
+        Campos ausentes não mudam; texto vazio apaga. Alterar dados desfaz a revisão, salvo se `reviewed` for enviado.
+      operationId: updateNfce
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DocumentChanges' } } }
+      responses:
+        '200':
+          description: Nota atualizada
+          content: { application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /nfce/documents/{id}/history:
+    get:
+      tags: [NFC-e]
+      summary: Consultar o histórico da nota
+      operationId: getNfceHistory
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Capturas, alterações e downloads, do mais recente para o mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/HistoryEntry' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /nfce/documents/{id}/files:
+    get:
+      tags: [NFC-e]
+      summary: Listar arquivos originais
+      operationId: listNfceFiles
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Arquivos
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/DocumentFile' } }
+        default: { $ref: '#/components/responses/Error' }
+  /nfce/documents/{id}/files/{fileId}:
+    get:
+      tags: [NFC-e]
+      summary: Baixar um arquivo original
+      description: O hash é conferido antes da entrega e o download fica no histórico.
+      operationId: downloadNfceFile
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+        - name: fileId
+          in: path
+          required: true
+          schema: { $ref: '#/components/schemas/Ulid' }
+      responses:
+        '200':
+          description: Conteúdo original, sem alterações
+          content: { application/xml: { schema: { type: string, format: binary } } }
+        default: { $ref: '#/components/responses/Error' }
+  /audit-logs:
+    get:
+      tags: [Auditoria]
+      summary: Consultar a auditoria do workspace
+      description: Restrito a proprietários e administradores.
+      operationId: listAuditLogs
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Registros, do mais recente para o mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/AuditLog' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
         default: { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
@@ -569,7 +676,7 @@ components:
         error: { $ref: '#/components/schemas/ItemError' }
     DocumentSummary:
       type: object
-      required: [id, model, accessKey, uf, series, number, issuerTaxId, issuerName, issueDate, competence, totalAmount, dataSource, processingStatus, fiscalStatus, fiscalStatusSource, warnings, createdAt]
+      required: [id, model, accessKey, uf, series, number, issuerTaxId, issuerName, issueDate, competence, totalAmount, dataSource, processingStatus, fiscalStatus, fiscalStatusSource, warnings, manualFields, createdAt]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         model: { type: string, examples: ['65'] }
@@ -590,12 +697,16 @@ components:
           description: Situação declarada pela fonte. A assinatura digital do XML não é verificada.
         fiscalStatusSource: { type: [string, 'null'] }
         warnings: { type: array, items: { type: string, enum: [ITEMS_TOTAL_MISMATCH] } }
+        manualFields:
+          type: array
+          items: { type: string, enum: [issueDate, totalAmount, issuerName] }
+          description: Campos preenchidos por uma pessoa, não pela nota.
         createdAt: { type: string, format: date-time }
     DocumentDetail:
       allOf:
         - $ref: '#/components/schemas/DocumentSummary'
         - type: object
-          required: [issuedAt, productsAmount, discountAmount, approxTaxesAmount, changeAmount, authorizationProtocol, authorizedAt, parties, items, payments, lookupUrl]
+          required: [issuedAt, productsAmount, discountAmount, approxTaxesAmount, changeAmount, authorizationProtocol, authorizedAt, version, notes, reviewedAt, reviewedByName, parties, items, payments, lookupUrl]
           properties:
             issuedAt: { type: [string, 'null'], format: date-time }
             productsAmount: { type: [string, 'null'], description: Decimal exato, examples: ['10.50'] }
@@ -604,10 +715,57 @@ components:
             changeAmount: { type: [string, 'null'], description: Decimal exato, examples: ['10.50'] }
             authorizationProtocol: { type: [string, 'null'] }
             authorizedAt: { type: [string, 'null'], format: date-time }
+            version: { type: integer, description: Envie na alteração para detectar edições simultâneas. }
+            notes: { type: [string, 'null'] }
+            reviewedAt: { type: [string, 'null'], format: date-time }
+            reviewedByName: { type: [string, 'null'] }
             parties: { type: array, items: { $ref: '#/components/schemas/DocumentParty' } }
             items: { type: array, items: { $ref: '#/components/schemas/DocumentItem' } }
             payments: { type: array, items: { $ref: '#/components/schemas/DocumentPayment' } }
             lookupUrl: { type: [string, 'null'], description: Página oficial para conferência manual. }
+    DocumentChanges:
+      type: object
+      required: [version]
+      properties:
+        version: { type: integer }
+        issueDate: { type: string, examples: ['2026-12-24'] }
+        totalAmount: { type: string, examples: ['10.50'] }
+        issuerName: { type: string, maxLength: 120 }
+        notes: { type: string, maxLength: 1000 }
+        reviewed: { type: boolean }
+    HistoryEntry:
+      type: object
+      required: [id, action, method, details, actorName, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        action: { type: string, examples: [capture.created, document.updated, document.file_downloaded] }
+        method: { type: [string, 'null'] }
+        details: { type: object, additionalProperties: true }
+        actorName: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+    DocumentFile:
+      type: object
+      required: [id, kind, name, mediaType, size, sha256, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        kind: { type: string, enum: [xml] }
+        name: { type: string }
+        mediaType: { type: string }
+        size: { type: integer }
+        sha256: { type: string }
+        createdAt: { type: string, format: date-time }
+    AuditLog:
+      type: object
+      required: [id, action, entityType, entityId, actorName, metadata, ip, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        action: { type: string }
+        entityType: { type: string }
+        entityId: { $ref: '#/components/schemas/Ulid' }
+        actorName: { type: [string, 'null'] }
+        metadata: { type: object, additionalProperties: true }
+        ip: { type: string }
+        createdAt: { type: string, format: date-time }
     DocumentParty:
       type: object
       required: [role, name, tradeName, taxIdType, taxId, stateRegistration, city, uf]

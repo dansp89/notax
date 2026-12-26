@@ -22,6 +22,9 @@ const (
 
 	DocumentsRead    Permission = "documents.read"
 	DocumentsCapture Permission = "documents.capture"
+	DocumentsUpdate  Permission = "documents.update"
+
+	AuditRead Permission = "audit.read"
 )
 
 const RoleOwner = "owner"

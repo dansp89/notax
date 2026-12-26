@@ -24,6 +24,10 @@ const logout = () =>
     <h1 class="text-2xl font-bold">Configurações</h1>
     <WorkspaceCard :key="`w-${session.workspaceId}`" />
     <MembersCard v-if="workspace" :key="`m-${session.workspaceId}`" :workspace="workspace" />
+    <UiCard v-if="workspace && ['owner', 'admin'].includes(workspace.role)" title="Auditoria">
+      <p class="mb-4 text-sm text-muted">Veja quem capturou, alterou e baixou notas neste workspace.</p>
+      <UiButton variant="secondary" @click="router.push({ name: 'audit' })">Ver registros</UiButton>
+    </UiCard>
     <ThemeCard />
     <SessionsCard />
     <UiCard title="Conta">

@@ -2,13 +2,22 @@
 import { computed, onMounted, ref } from 'vue'
 import { UiAlert, UiCard } from '@notax/ui'
 import { api, type DocumentDetail } from '../../lib/api'
-import { formatAccessKey, formatCompetence, formatDate, formatDateTime, formatDecimal, formatMoney, formatTaxId, issuerLabel, paymentLabel, taxLabel } from '../../lib/labels'
+import { formatAccessKey, formatCompetence, formatDate, formatDateTime, formatDecimal, formatMoney, formatTaxId, fieldLabels, issuerLabel, paymentLabel, taxLabel } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
+import FilesCard from './FilesCard.vue'
+import HistoryCard from './HistoryCard.vue'
+import ReviewCard from './ReviewCard.vue'
 import StatusText from './StatusText.vue'
 
 const props = defineProps<{ id: string }>()
 const doc = ref<DocumentDetail>()
+const activity = ref(0) // muda quando há algo novo no histórico
 const { state, run } = useAction()
+
+function updated(next: DocumentDetail) {
+  doc.value = next
+  activity.value++
+}
 onMounted(() =>
   run(async () => {
     doc.value = await api<DocumentDetail>('GET', `/nfce/documents/${encodeURIComponent(props.id)}`)
@@ -21,7 +30,7 @@ const facts = computed(() => {
   const issuer = d.parties.find((p) => p.role === 'issuer')
   const rows: [string, string | null | undefined][] = [
     ['CNPJ/CPF do emitente', d.issuerTaxId && formatTaxId(d.issuerTaxId)],
-    ['Razão social', issuer?.name],
+    ['Razão social', d.dataSource === 'xml' ? issuer?.name : null],
     ['Cidade', issuer?.city && [issuer.city, issuer.uf].filter(Boolean).join(' - ')],
     ['Número e série', `${d.number} / ${d.series}`],
     ['Emissão', d.issueDate && formatDate(d.issueDate)],
@@ -47,6 +56,8 @@ const facts = computed(() => {
           <span class="text-xl font-semibold tabular-nums">{{ doc.totalAmount ? formatMoney(doc.totalAmount) : 'Valor não informado' }}</span>
           <StatusText :document="doc" />
         </p>
+        <p v-if="doc.manualFields.length" class="text-sm text-muted">Informado manualmente: {{ doc.manualFields.map((f) => fieldLabels[f]).join(', ') }}.</p>
+        <p v-if="doc.reviewedAt" class="text-sm text-muted">Revisada por {{ doc.reviewedByName }} em {{ formatDateTime(doc.reviewedAt) }}.</p>
       </header>
 
       <UiAlert v-if="doc.dataSource !== 'xml'">
@@ -108,6 +119,10 @@ const facts = computed(() => {
           </template>
         </dl>
       </UiCard>
+
+      <ReviewCard :document="doc" @updated="updated" />
+      <FilesCard v-if="doc.dataSource === 'xml'" :document-id="doc.id" @downloaded="activity++" />
+      <HistoryCard :key="activity" :document-id="doc.id" />
     </template>
   </div>
 </template>

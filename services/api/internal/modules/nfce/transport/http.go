@@ -4,7 +4,9 @@ package transport
 import (
 	"errors"
 	"io"
+	"mime"
 	"net/http"
+	"strconv"
 	"time"
 
 	"notax/api/internal/authentication"
@@ -65,7 +67,9 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 		if err != nil {
 			return err
 		}
-		out, err := s.List(r.Context(), a, r.URL.Query().Get("competence"), page)
+		out, err := s.List(r.Context(), a, documents.Filter{
+			Competence: r.URL.Query().Get("competence"), Status: r.URL.Query().Get("status"), Search: r.URL.Query().Get("q"),
+		}, page)
 		if err != nil {
 			return err
 		}
@@ -81,6 +85,68 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 			return err
 		}
 		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("PATCH /nfce/documents/{id}", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		var in documents.Changes
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		out, err := s.Update(r.Context(), a, id, in)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("GET /nfce/documents/{id}/history", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		page, err := httpx.ParsePage(r)
+		if err != nil {
+			return err
+		}
+		out, err := s.History(r.Context(), a, id, page)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("GET /nfce/documents/{id}/files", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		out, err := s.Files(r.Context(), a, id)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, map[string]any{"items": out})
+	}))
+	handle("GET /nfce/documents/{id}/files/{fileId}", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		fileID, err := httpx.PathID(r, "fileId")
+		if err != nil {
+			return err
+		}
+		f, data, err := s.Download(r.Context(), a, id, fileID)
+		if err != nil {
+			return err
+		}
+		h := w.Header()
+		h.Set("Content-Type", f.MediaType)
+		h.Set("Content-Length", strconv.Itoa(len(data)))
+		h.Set("Content-Disposition", mime.FormatMediaType("attachment", map[string]string{"filename": f.OriginalName}))
+		h.Set("Content-Security-Policy", "sandbox; default-src 'none'")
+		_, _ = w.Write(data) // falha aqui significa conexão encerrada pelo cliente
+		return nil
 	}))
 }
 

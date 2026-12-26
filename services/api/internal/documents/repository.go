@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5"
 
@@ -19,6 +20,7 @@ type Existing struct {
 	DataSource      string
 	FiscalStatus    string
 	SignatureDigest *string
+	ManualFields    []string
 }
 
 // CreateIfAbsent cria o documento ou bloqueia e devolve o existente. A unicidade
@@ -40,16 +42,18 @@ func CreateIfAbsent(ctx context.Context, tx pgx.Tx, ws, user identity.ID, d Iden
 		return e, false, err
 	}
 	err = tx.QueryRow(ctx, `
-		SELECT id, data_source, fiscal_status, signature_digest FROM fiscal_documents
+		SELECT id, data_source, fiscal_status, signature_digest, manual_fields FROM fiscal_documents
 		WHERE workspace_id = $1 AND access_key = $2 FOR UPDATE`, ws, d.AccessKey).
-		Scan(&e.ID, &e.DataSource, &e.FiscalStatus, &e.SignatureDigest)
+		Scan(&e.ID, &e.DataSource, &e.FiscalStatus, &e.SignatureDigest, &e.ManualFields)
 	return e, false, err
 }
 
 // AddQRCodeData completa um documento conhecido só pela chave com data e valor do QR Code.
 func AddQRCodeData(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification) error {
 	_, err := tx.Exec(ctx, `
-		UPDATE fiscal_documents SET issue_date = $3::text::date, total_amount = $4, data_source = 'qr_code', updated_at = now()
+		UPDATE fiscal_documents SET issue_date = $3::text::date, total_amount = $4, data_source = 'qr_code',
+		       manual_fields = manual_fields - 'issueDate' - 'totalAmount', processing_status = 'identified',
+		       reviewed_at = NULL, reviewed_by = NULL, version = version + 1, updated_at = now()
 		WHERE workspace_id = $1 AND id = $2 AND data_source = 'access_key'`, ws, id, d.IssueDate, d.Total)
 	return err
 }
@@ -58,12 +62,13 @@ func AddQRCodeData(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identif
 func Authorize(ctx context.Context, tx pgx.Tx, ws, id identity.ID, a Authorization) error {
 	_, err := tx.Exec(ctx, `
 		UPDATE fiscal_documents SET fiscal_status = 'authorized', fiscal_status_source = 'xml_protocol',
-		       authorization_protocol = $3, authorized_at = $4, updated_at = now()
+		       authorization_protocol = $3, authorized_at = $4, version = version + 1, updated_at = now()
 		WHERE workspace_id = $1 AND id = $2 AND fiscal_status = 'unknown'`, ws, id, a.Protocol, a.At)
 	return err
 }
 
-// Fill grava o conteúdo completo em um documento que ainda não o possui.
+// Fill grava o conteúdo completo em um documento que ainda não o possui. Os dados
+// do XML substituem os informados manualmente, e a revisão anterior perde a validade.
 func Fill(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification, c Content) error {
 	if c.Warnings == nil {
 		c.Warnings = []string{}
@@ -77,10 +82,12 @@ func Fill(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification, 
 		UPDATE fiscal_documents SET issue_date = $3::text::date, issued_at = $4, competence = $5, total_amount = $6,
 		       products_amount = $7, discount_amount = $8, approx_taxes_amount = $9, change_amount = $10,
 		       signature_digest = NULLIF($11::text, ''), warnings = $12, issuer_tax_id = $13,
-		       data_source = 'xml', processing_status = 'retrieved', updated_at = now()
+		       data_source = 'xml', processing_status = 'retrieved', manual_fields = '[]',
+		       reviewed_at = NULL, reviewed_by = NULL, version = version + 1, updated_at = now()
 		WHERE workspace_id = $1 AND id = $2`,
 		ws, id, d.IssueDate, c.IssuedAt, d.Competence, d.Total, c.Products, c.Discount, c.ApproxTaxes, c.Change,
 		c.SignatureValue, warnings, d.IssuerTaxID)
+	b.Queue(`DELETE FROM fiscal_parties WHERE workspace_id = $1 AND document_id = $2`, ws, id)
 	for _, p := range c.Parties {
 		b.Queue(`INSERT INTO fiscal_parties (id, workspace_id, document_id, role, name, trade_name, tax_id_type, tax_id, state_registration, city, uf)
 			VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
@@ -130,7 +137,7 @@ func RecordCapture(ctx context.Context, tx pgx.Tx, ws, user, documentID identity
 const summaryColumns = `
 	d.id, d.model, d.access_key, d.uf, d.series, d.number, d.issuer_tax_id, COALESCE(p.trade_name, p.name),
 	d.issue_date::text, d.competence, d.total_amount::text, d.data_source, d.processing_status,
-	d.fiscal_status, d.fiscal_status_source, d.warnings, d.created_at`
+	d.fiscal_status, d.fiscal_status_source, d.warnings, d.manual_fields, d.created_at`
 
 const fromDocuments = `
 	FROM fiscal_documents d LEFT JOIN fiscal_parties p ON p.document_id = d.id AND p.role = 'issuer' `
@@ -138,7 +145,7 @@ const fromDocuments = `
 func (s *Summary) dest() []any {
 	return []any{&s.ID, &s.Model, &s.AccessKey, &s.UF, &s.Series, &s.Number, &s.IssuerTaxID, &s.IssuerName,
 		&s.IssueDate, &s.Competence, &s.TotalAmount, &s.DataSource, &s.ProcessingStatus,
-		&s.FiscalStatus, &s.FiscalStatusSource, &s.Warnings, &s.CreatedAt}
+		&s.FiscalStatus, &s.FiscalStatusSource, &s.Warnings, &s.ManualFields, &s.CreatedAt}
 }
 
 func GetSummary(ctx context.Context, q database.Querier, ws, id identity.ID) (Summary, error) {
@@ -147,11 +154,24 @@ func GetSummary(ctx context.Context, q database.Querier, ws, id identity.ID) (Su
 	return s, err
 }
 
-func List(ctx context.Context, q database.Querier, ws identity.ID, model, competence string, page httpx.Page) (httpx.List[Summary], error) {
+// Filter restringe a listagem; campos vazios não filtram.
+type Filter struct {
+	Competence string
+	Status     string
+	Search     string // emitente, CNPJ/CPF, chave, número ou item
+}
+
+func List(ctx context.Context, q database.Querier, ws identity.ID, model string, f Filter, page httpx.Page) (httpx.List[Summary], error) {
 	rows, err := q.Query(ctx, `SELECT `+summaryColumns+fromDocuments+`
 		WHERE d.workspace_id = $1 AND d.model = $2 AND ($3::text = '' OR d.competence = $3)
 		  AND ($4::text = '' OR d.id < $4::text)
-		ORDER BY d.id DESC LIMIT $5`, ws, model, competence, page.Cursor, page.Limit+1)
+		  AND ($6::text = '' OR d.processing_status = $6)
+		  AND ($7::text = '' OR d.number::text = $7
+		       OR ($8::text <> '' AND (strpos(d.access_key, upper($8::text)) > 0 OR strpos(d.issuer_tax_id, upper($8::text)) > 0))
+		       OR strpos(unaccent(lower(concat_ws(' ', p.trade_name, p.name))), unaccent(lower($7::text))) > 0
+		       OR EXISTS (SELECT 1 FROM fiscal_document_items i WHERE i.workspace_id = d.workspace_id AND i.document_id = d.id
+		                  AND strpos(unaccent(lower(i.description)), unaccent(lower($7::text))) > 0))
+		ORDER BY d.id DESC LIMIT $5`, ws, model, f.Competence, page.Cursor, page.Limit+1, f.Status, f.Search, compact(f.Search))
 	if err != nil {
 		return httpx.List[Summary]{}, err
 	}
@@ -162,14 +182,26 @@ func List(ctx context.Context, q database.Querier, ws identity.ID, model, compet
 	return httpx.NewList(items, page, func(s Summary) identity.ID { return s.ID }), err
 }
 
+// compact remove a pontuação usual de CNPJ, CPF e chave. Trechos com menos de
+// cinco caracteres são ignorados: casariam com quase todas as chaves.
+func compact(s string) string {
+	c := strings.NewReplacer(".", "", "-", "", "/", "", " ", "").Replace(s)
+	if len(c) < 5 {
+		return ""
+	}
+	return c
+}
+
 // Get lê tudo em um único instantâneo, para nunca misturar versões do documento.
 func Get(ctx context.Context, tx pgx.Tx, ws identity.ID, model string, id identity.ID) (Detail, error) {
 	var d Detail
 	err := tx.QueryRow(ctx, `SELECT `+summaryColumns+`, d.issued_at, d.products_amount::text, d.discount_amount::text,
-			d.approx_taxes_amount::text, d.change_amount::text, d.authorization_protocol, d.authorized_at`+
-		fromDocuments+`WHERE d.workspace_id = $1 AND d.id = $2 AND d.model = $3`, ws, id, model).
+			d.approx_taxes_amount::text, d.change_amount::text, d.authorization_protocol, d.authorized_at,
+			d.version, d.notes, d.reviewed_at, r.name`+
+		fromDocuments+`LEFT JOIN users r ON r.id = d.reviewed_by WHERE d.workspace_id = $1 AND d.id = $2 AND d.model = $3`, ws, id, model).
 		Scan(append(d.Summary.dest(), &d.IssuedAt, &d.ProductsAmount, &d.DiscountAmount, &d.ApproxTaxesAmount,
-			&d.ChangeAmount, &d.AuthorizationProtocol, &d.AuthorizedAt)...)
+			&d.ChangeAmount, &d.AuthorizationProtocol, &d.AuthorizedAt,
+			&d.Version, &d.Notes, &d.ReviewedAt, &d.ReviewedByName)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, apperr.NotFound()
 	}

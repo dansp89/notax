@@ -1,6 +1,6 @@
 # Arquitetura do NotaX
 
-Status: **aprovada em 26/12/2026** · Etapas 1 (Fundação) e 2 (Captura AM) implementadas
+Status: **aprovada em 26/12/2026** · Etapas 1 (Fundação), 2 (Captura AM) e 3 (Documentos) implementadas
 
 ## 1. Escopo do MVP
 
@@ -235,7 +235,17 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Arquivos:** gravados antes do COMMIT. Uma falha nesse ponto pode deixar um arquivo sem registro, nunca um registro sem arquivo.
 - **Lote de XML:** vários arquivos por envio. ZIP não é aceito.
 
-## 14. Riscos
+## 14. Decisões da Etapa 3
+
+- **Dados manuais:** a pessoa só preenche data, valor e emitente quando a nota não os informou. O campo fica em `manual_fields`, e dados de fonte fiscal nunca são editáveis. O XML substitui os manuais, e a troca fica no histórico.
+- **Revisão:** marca que alguém conferiu a nota; não altera a situação fiscal. Alterar dados ou receber uma fonte melhor desfaz a revisão.
+- **Edição simultânea:** toda alteração exige a `version` lida. Se outra pessoa salvou antes, a API responde 409.
+- **Histórico e auditoria:** guardam o valor anterior e o novo. O conteúdo das observações não é copiado. O histórico da nota é visível a todos os membros; a auditoria do workspace, com IP, só a proprietários e administradores.
+- **Arquivos:** o SHA-256 é conferido a cada download, que fica registrado. Não há URL pública nem temporária.
+- **Busca:** ignora acentos (extensão `unaccent`) e percorre as notas do workspace sem índice de texto. Se o volume crescer, avaliar `pg_trgm`.
+- **`POST /nfce/documents/{id}/retry`:** não implementado, pois não existe consulta externa a repetir.
+
+## 15. Riscos
 
 | Risco | Impacto | Tratamento |
 |---|---|---|
@@ -245,7 +255,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 | Dados pessoais nas notas | Alto | Storage privado, logs sem conteúdo e retenção definida |
 | E-mail indisponível impede o acesso do contador | Médio | Nova tentativa e download ZIP pelo usuário |
 
-## 15. Ordem de implementação
+## 16. Ordem de implementação
 
 1. **Fundação:** repositório, Docker, migrations 1 e 2, autenticação e workspaces
 2. **Captura AM:** chave, QR Code, XML, idempotência e migration 3
@@ -255,7 +265,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 6. **Compartilhamento:** portal, OTP e revogação
 7. **Publicação:** revisão de segurança, documentação e licença
 
-## 16. Pendências
+## 17. Pendências
 
 - [ ] Testar o QR Code de uma NFC-e real do AM, sem incluí-la no repositório.
 - [ ] Confirmar com a SEFAZ-AM as condições de consulta automatizada.

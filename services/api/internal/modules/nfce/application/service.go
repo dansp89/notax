@@ -12,6 +12,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -294,6 +295,7 @@ func (s *Service) importXML(ctx context.Context, a Actor, ufs []string, name str
 			return err
 		}
 		outcome := documents.OutcomeDuplicate
+		source := map[string]any{}
 		sameSignature := doc.SignatureDigest != nil && *doc.SignatureDigest == content.SignatureValue
 		switch {
 		case created || doc.DataSource != documents.SourceXML:
@@ -301,6 +303,9 @@ func (s *Service) importXML(ctx context.Context, a Actor, ufs []string, name str
 				return err
 			}
 			outcome = documents.OutcomeCompleted
+			if len(doc.ManualFields) > 0 {
+				source["replacedManualFields"] = doc.ManualFields
+			}
 			if created {
 				outcome = documents.OutcomeCreated
 			}
@@ -322,7 +327,7 @@ func (s *Service) importXML(ctx context.Context, a Actor, ufs []string, name str
 			}
 			stored = true
 		}
-		res, err = s.finish(ctx, tx, a, doc.ID, documents.SourceXML, outcome, map[string]any{})
+		res, err = s.finish(ctx, tx, a, doc.ID, documents.SourceXML, outcome, source)
 		ready = err == nil
 		return err
 	})
@@ -355,14 +360,26 @@ func cleanName(name string) string {
 
 var competencePattern = regexp.MustCompile(`^[0-9]{4}-(0[1-9]|1[0-2])$`)
 
-func (s *Service) List(ctx context.Context, a Actor, competence string, page httpx.Page) (httpx.List[documents.Summary], error) {
+func (s *Service) List(ctx context.Context, a Actor, f documents.Filter, page httpx.Page) (httpx.List[documents.Summary], error) {
 	if _, err := s.authorize(ctx, a, authorization.DocumentsRead); err != nil {
 		return httpx.List[documents.Summary]{}, err
 	}
-	if competence != "" && !competencePattern.MatchString(competence) {
-		return httpx.List[documents.Summary]{}, apperr.Validation(map[string]string{"competence": "Use o formato AAAA-MM."})
+	fields := map[string]string{}
+	if f.Competence != "" && !competencePattern.MatchString(f.Competence) {
+		fields["competence"] = "Use o formato AAAA-MM."
 	}
-	return documents.List(ctx, s.pool, a.WorkspaceID, domain.Model, competence, page)
+	switch f.Status {
+	case "", documents.StatusIdentified, documents.StatusRetrieved, documents.StatusReviewed:
+	default:
+		fields["status"] = "Use identified, retrieved ou reviewed."
+	}
+	if f.Search = strings.TrimSpace(f.Search); len(f.Search) > 200 || !utf8.ValidString(f.Search) || strings.ContainsRune(f.Search, 0) {
+		fields["q"] = "Use um texto de até 200 caracteres."
+	}
+	if len(fields) > 0 {
+		return httpx.List[documents.Summary]{}, apperr.Validation(fields)
+	}
+	return documents.List(ctx, s.pool, a.WorkspaceID, domain.Model, f, page)
 }
 
 type Detail struct {
@@ -374,14 +391,19 @@ func (s *Service) Get(ctx context.Context, a Actor, id identity.ID) (Detail, err
 	if _, err := s.authorize(ctx, a, authorization.DocumentsRead); err != nil {
 		return Detail{}, err
 	}
-	var out Detail
+	var out documents.Detail
 	err := pgx.BeginTxFunc(ctx, s.pool, pgx.TxOptions{IsoLevel: pgx.RepeatableRead, AccessMode: pgx.ReadOnly}, func(tx pgx.Tx) (err error) {
-		out.Detail, err = documents.Get(ctx, tx, a.WorkspaceID, domain.Model, id)
+		out, err = documents.Get(ctx, tx, a.WorkspaceID, domain.Model, id)
 		return err
 	})
+	return withLookup(out), err
+}
+
+func withLookup(d documents.Detail) Detail {
+	out := Detail{Detail: d}
 	if adapter, ok := uf.For(out.UF); ok {
 		page := adapter.LookupPage()
 		out.LookupURL = &page
 	}
-	return out, err
+	return out
 }

@@ -4,7 +4,7 @@
 
 Plataforma open-source para capturar NFC-e, organizá-las por competência e entregá-las à contabilidade. O NotaX organiza evidências fiscais; não apura tributos nem calcula créditos.
 
-> Em desenvolvimento. Já funcionam contas, workspaces e a captura de NFC-e do Amazonas por QR Code, chave de acesso e XML. Fechamento mensal e envio à contabilidade vêm nas próximas etapas.
+> Em desenvolvimento. Já funcionam contas, workspaces e a captura de NFC-e do Amazonas por QR Code, chave de acesso e XML, com busca, revisão, histórico e auditoria. Fechamento mensal e envio à contabilidade vêm nas próximas etapas.
 >
 > O QR Code e a chave identificam a nota, mas não trazem os itens. Para ter a nota completa, importe o XML.
 

@@ -1,35 +1,74 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
-import { UiAlert, UiButton, UiCard } from '@notax/ui'
-import { api, type DocumentSummary, type Page } from '../../lib/api'
+import { computed, onBeforeUnmount, onMounted, reactive, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
+import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
+import type { DocumentSummary } from '../../lib/api'
 import { formatCompetence, formatDate, formatMoney, issuerLabel } from '../../lib/labels'
-import { useAction } from '../../lib/useAction'
+import { usePagedList } from '../../lib/usePagedList'
 import StatusText from './StatusText.vue'
 
-const items = ref<DocumentSummary[]>([])
-const cursor = ref<string | null>(null)
-const loaded = ref(false)
-const { state, run } = useAction()
+const route = useRoute()
+const router = useRouter()
+const param = (name: string) => (typeof route.query[name] === 'string' ? route.query[name] : '')
+const filters = reactive({ q: param('q'), competence: param('competence'), status: param('status') })
+const active = computed(() => Object.fromEntries(Object.entries(filters).filter(([, v]) => v.trim())))
 
-const load = () =>
-  run(async () => {
-    const page = await api<Page<DocumentSummary>>('GET', `/nfce/documents${cursor.value ? `?cursor=${cursor.value}` : ''}`)
-    items.value.push(...page.items)
-    cursor.value = page.nextCursor
-    loaded.value = true
+const { items, cursor, state, reload, more } = usePagedList<DocumentSummary>(() => {
+  const query = new URLSearchParams(active.value).toString()
+  return `/nfce/documents${query && `?${query}`}`
+})
+onMounted(reload)
+
+const statuses = [
+  { value: '', label: 'Todas' },
+  { value: 'identified', label: 'Só identificadas' },
+  { value: 'retrieved', label: 'Completas, sem revisão' },
+  { value: 'reviewed', label: 'Revisadas' },
+]
+const competences = computed(() => {
+  const now = new Date()
+  const months = Array.from({ length: 24 }, (_, i) => {
+    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
   })
-onMounted(load)
+  if (filters.competence && !months.includes(filters.competence)) months.push(filters.competence)
+  return [{ value: '', label: 'Todos' }, ...months.map((m) => ({ value: m, label: formatCompetence(m) }))]
+})
+
+let timer: ReturnType<typeof setTimeout> | undefined
+watch(filters, () => {
+  clearTimeout(timer)
+  timer = setTimeout(() => {
+    void router.replace({ query: active.value }) // voltar da nota mantém os filtros
+    void reload()
+  }, 300)
+})
+onBeforeUnmount(() => clearTimeout(timer))
+const clear = () => Object.assign(filters, { q: '', competence: '', status: '' })
 </script>
 
 <template>
   <div class="grid grid-cols-1 gap-5">
     <h1 class="text-2xl font-bold">Cupons</h1>
+    <div class="grid grid-cols-2 gap-3 md:grid-cols-[minmax(0,1fr)_11rem_14rem]" role="search">
+      <div class="col-span-2 md:col-span-1">
+        <UiInput v-model="filters.q" label="Buscar" type="search" placeholder="Loja, item, CNPJ ou número" maxlength="200" autocomplete="off" />
+      </div>
+      <UiCombobox v-model="filters.competence" label="Mês" :options="competences" />
+      <UiCombobox v-model="filters.status" label="Situação" :options="statuses" />
+    </div>
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
-    <UiAlert v-if="loaded && !items.length">
-      Nenhuma nota neste workspace.
-      <RouterLink :to="{ name: 'capture' }" class="font-medium text-brand underline">Capturar a primeira</RouterLink>
+    <UiAlert v-if="state.loaded && !items.length && !state.error">
+      <template v-if="Object.keys(active).length">
+        Nenhuma nota com estes filtros.
+        <button type="button" class="font-medium text-brand underline" @click="clear">Limpar filtros</button>
+      </template>
+      <template v-else>
+        Nenhuma nota neste workspace.
+        <RouterLink :to="{ name: 'capture' }" class="font-medium text-brand underline">Capturar a primeira</RouterLink>
+      </template>
     </UiAlert>
-    <UiCard v-if="items.length">
+    <UiCard v-if="items.length" :aria-busy="state.busy">
       <ul class="-my-2 divide-y divide-line">
         <li v-for="d in items" :key="d.id">
           <RouterLink
@@ -48,8 +87,8 @@ onMounted(load)
         </li>
       </ul>
     </UiCard>
-    <UiButton v-if="cursor || (state.error && !loaded)" variant="secondary" class="justify-self-start" :busy="state.busy" @click="load">
-      {{ loaded ? 'Carregar mais' : 'Tentar novamente' }}
+    <UiButton v-if="cursor || (state.error && !state.loaded)" variant="secondary" class="justify-self-start" :busy="state.busy" @click="state.loaded ? more() : reload()">
+      {{ state.loaded ? 'Carregar mais' : 'Tentar novamente' }}
     </UiButton>
   </div>
 </template>

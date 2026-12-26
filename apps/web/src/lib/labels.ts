@@ -18,6 +18,13 @@ export function formatDecimal(value: string, minFraction = 0): string {
 }
 export const formatMoney = (value: string) => `R$ ${formatDecimal(value, 2)}`
 
+/** Converte o valor digitado ("1.234,56" ou "1234.56") para o decimal da API. Nulo: inválido. */
+export function parseMoney(input: string): string | null {
+  const s = input.replace(/^\s*R\$/, '').replace(/\s/g, '')
+  if (/^\d{1,13}(,\d{1,2})?$/.test(s) || /^\d{1,3}(\.\d{3})+(,\d{1,2})?$/.test(s)) return s.replaceAll('.', '').replace(',', '.')
+  return /^\d{1,13}\.\d{1,2}$/.test(s) ? s : null
+}
+
 /** Datas sem horário são locais ao documento: não passam por fuso. */
 export const formatDate = (date: string) => date.split('-').reverse().join('/')
 export const formatCompetence = (c: string) => c.split('-').reverse().join('/')
@@ -26,6 +33,14 @@ export const formatTaxId = (id: string) =>
 export const formatAccessKey = (key: string) => key.replace(/(.{4})(?=.)/g, '$1 ')
 
 export const issuerLabel = (d: DocumentSummary) => d.issuerName ?? (d.issuerTaxId ? `CNPJ/CPF ${formatTaxId(d.issuerTaxId)}` : 'Emitente não informado')
+
+export const fieldLabels: Record<string, string> = {
+  issueDate: 'data de emissão',
+  totalAmount: 'valor total',
+  issuerName: 'emitente',
+  notes: 'observações',
+  reviewed: 'revisão',
+}
 
 /** Tabela tPag do leiaute; códigos novos são exibidos como estão. */
 const payments: Record<string, string> = {

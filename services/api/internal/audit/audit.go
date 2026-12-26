@@ -15,7 +15,7 @@ type Entry struct {
 	Action      string
 	EntityType  string
 	EntityID    identity.ID
-	Metadata    map[string]any // sem segredos nem conteúdo fiscal
+	Metadata    map[string]any // sem segredos nem texto livre
 	IP          string
 }
 

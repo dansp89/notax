@@ -16,6 +16,7 @@ const (
 
 	StatusIdentified = "identified"
 	StatusRetrieved  = "retrieved"
+	StatusReviewed   = "reviewed"
 
 	FiscalUnknown    = "unknown"
 	FiscalAuthorized = "authorized"
@@ -125,6 +126,7 @@ type Summary struct {
 	FiscalStatus       string           `json:"fiscalStatus"`
 	FiscalStatusSource *string          `json:"fiscalStatusSource"`
 	Warnings           []string         `json:"warnings"`
+	ManualFields       []string         `json:"manualFields"`
 	CreatedAt          time.Time        `json:"createdAt"`
 }
 
@@ -137,6 +139,10 @@ type Detail struct {
 	ChangeAmount          *decimal.Decimal `json:"changeAmount"`
 	AuthorizationProtocol *string          `json:"authorizationProtocol"`
 	AuthorizedAt          *time.Time       `json:"authorizedAt"`
+	Version               int              `json:"version"`
+	Notes                 *string          `json:"notes"`
+	ReviewedAt            *time.Time       `json:"reviewedAt"`
+	ReviewedByName        *string          `json:"reviewedByName"`
 	Parties               []Party          `json:"parties"`
 	Items                 []Item           `json:"items"`
 	Payments              []Payment        `json:"payments"`
