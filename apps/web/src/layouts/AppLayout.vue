@@ -5,7 +5,7 @@ import AppIcon, { type IconName } from '../components/AppIcon.vue'
 import BrandMark from '../components/BrandMark.vue'
 import IconButton from '../components/IconButton.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
-import { session } from '../lib/session'
+import { session, workspace } from '../lib/session'
 import SideMenu from './SideMenu.vue'
 
 const route = useRoute()
@@ -15,7 +15,7 @@ const tabs: { name: string; label: string; icon: IconName }[] = [
   { name: 'documents', label: 'Cupons', icon: 'receipt' },
   { name: 'capture', label: 'Capturar', icon: 'scan' },
   { name: 'periods', label: 'Meses', icon: 'calendar' },
-  { name: 'settings', label: 'Ajustes', icon: 'settings' },
+  { name: 'profile', label: 'Perfil', icon: 'user' },
 ]
 watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
 </script>
@@ -28,17 +28,20 @@ watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
     </aside>
 
     <header class="sticky top-0 z-10 bg-canvas/85 pt-(--safe-top) backdrop-blur-lg">
-      <div class="mx-auto flex h-16 w-full max-w-3xl items-center gap-1 px-2 md:px-6">
+      <div class="mx-auto flex h-16 w-full max-w-4xl items-center gap-1 px-2 md:px-6">
         <RouterLink v-if="route.meta.parent" v-slot="{ navigate }" :to="{ name: route.meta.parent }" custom>
           <IconButton icon="back" label="Voltar" @click="navigate" />
         </RouterLink>
         <IconButton v-else icon="menu" label="Abrir menu" class="md:hidden" aria-haspopup="dialog" @click="drawer?.showModal()" />
-        <component :is="route.meta.detail ? 'p' : 'h1'" class="min-w-0 flex-1 truncate px-2 text-xl font-bold tracking-tight">{{ route.meta.title }}</component>
+        <div class="min-w-0 flex-1 px-2">
+          <component :is="route.meta.detail ? 'p' : 'h1'" class="truncate text-xl leading-tight font-bold tracking-tight">{{ route.meta.title }}</component>
+          <p v-if="route.meta.scoped && workspace" class="truncate text-sm text-muted">{{ workspace.name }}</p>
+        </div>
         <ThemeToggle />
       </div>
     </header>
 
-    <main class="mx-auto w-full max-w-3xl px-4 pt-2 pb-[calc(7.5rem+var(--safe-bottom))] md:px-8 md:pb-12">
+    <main class="mx-auto w-full max-w-4xl px-4 pt-2 pb-[calc(7.5rem+var(--safe-bottom))] md:px-8 md:pb-12">
       <!-- Trocar de workspace recria a página: dados de um nunca aparecem no outro. -->
       <RouterView v-slot="{ Component }">
         <component :is="Component" :key="session.workspaceId" class="page-enter" />

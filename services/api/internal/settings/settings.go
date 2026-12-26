@@ -17,6 +17,7 @@ const (
 	SessionMaxMinutes        = "auth.session_max_minutes"
 	PasswordResetMinutes     = "auth.password_reset_minutes"
 	EmailVerificationMinutes = "auth.email_verification_minutes"
+	InviteDays               = "auth.invite_days"
 	SEFAZLookup              = "nfce.sefaz_lookup"
 	SecurityEventsDays       = "retention.security_events_days"
 	FinishedJobsDays         = "retention.finished_jobs_days"

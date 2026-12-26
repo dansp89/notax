@@ -1,42 +1,52 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
-import { UiAlert, UiButton, UiCard } from '@notax/ui'
+import { computed, onMounted } from 'vue'
+import { UiAlert, UiButton } from '@notax/ui'
+import AppIcon from '../../components/AppIcon.vue'
+import ListSection from '../../components/ListSection.vue'
+import PageIntro from '../../components/PageIntro.vue'
+import StatusPill from '../../components/StatusPill.vue'
 import type { FiscalPeriod } from '../../lib/api'
 import { countNotes, formatCompetence, formatMoney } from '../../lib/labels'
 import { usePagedList } from '../../lib/usePagedList'
 
 const { items, cursor, state, reload, more } = usePagedList<FiscalPeriod>(() => '/fiscal-periods')
 onMounted(reload)
+/** O que pede ação vem antes. */
+const groups = computed(() =>
+  [
+    { title: 'Fechados, com notas novas', items: items.value.filter((p) => p.changedAfterClosing), pill: 'Refazer', tone: 'danger' as const },
+    { title: 'Abertos', items: items.value.filter((p) => p.status === 'open' && !p.changedAfterClosing), pill: 'Aberto', tone: 'neutral' as const },
+    { title: 'Fechados', items: items.value.filter((p) => p.status === 'closed' && !p.changedAfterClosing), pill: 'Fechado', tone: 'brand' as const },
+  ].filter((g) => g.items.length),
+)
 </script>
 
 <template>
   <div class="grid grid-cols-1 gap-5">
-    <p class="px-1 text-sm text-muted">Confira as notas de cada mês e gere o pacote para a contabilidade.</p>
+    <PageIntro text="Confira as notas de cada mês e feche-o para gerar o pacote do contador." />
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
     <UiAlert v-if="state.loaded && !items.length && !state.error">
       Os meses aparecem aqui quando há notas.
       <RouterLink :to="{ name: 'capture' }" class="font-medium text-brand underline">Capturar a primeira</RouterLink>
     </UiAlert>
-    <UiCard v-if="items.length" :aria-busy="state.busy">
-      <ul class="-my-2 divide-y divide-line">
-        <li v-for="p in items" :key="p.id">
-          <RouterLink
-            :to="{ name: 'period', params: { id: p.id } }"
-            class="flex items-center justify-between gap-4 rounded-xl py-3 transition active:opacity-60 focus-visible:outline-2 focus-visible:outline-brand"
-          >
-            <div>
-              <p class="font-medium tabular-nums">{{ formatCompetence(p.competence) }}</p>
-              <p class="text-sm text-muted">{{ countNotes(p.documentCount) }}</p>
-            </div>
-            <div class="text-right">
-              <p class="font-medium tabular-nums">{{ formatMoney(p.totalAmount) }}</p>
-              <p v-if="p.changedAfterClosing" class="text-sm text-danger">Fechado, com novidades</p>
-              <p v-else class="text-sm" :class="p.status === 'closed' ? 'text-brand' : 'text-muted'">{{ p.status === 'closed' ? 'Fechado' : 'Aberto' }}</p>
-            </div>
-          </RouterLink>
-        </li>
-      </ul>
-    </UiCard>
+    <ListSection v-for="g in groups" :key="g.title" :title="g.title" :count="g.items.length">
+      <li v-for="p in g.items" :key="p.id">
+        <RouterLink
+          :to="{ name: 'period', params: { id: p.id } }"
+          class="flex min-h-18 items-center gap-4 px-4 py-3 transition active:bg-line/40 hover:bg-line/25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
+        >
+          <span class="min-w-0 flex-1">
+            <span class="block font-semibold tabular-nums">{{ formatCompetence(p.competence) }}</span>
+            <span class="block text-sm text-muted">{{ countNotes(p.documentCount) }}</span>
+          </span>
+          <span class="flex flex-col items-end gap-1">
+            <span class="font-semibold tabular-nums">{{ formatMoney(p.totalAmount) }}</span>
+            <StatusPill :tone="g.tone">{{ g.pill }}</StatusPill>
+          </span>
+          <AppIcon name="next" class="!size-5 text-muted" />
+        </RouterLink>
+      </li>
+    </ListSection>
     <UiButton v-if="cursor || (state.error && !state.loaded)" variant="secondary" class="justify-self-start" :busy="state.busy" @click="state.loaded ? more() : reload()">
       {{ state.loaded ? 'Carregar mais' : 'Tentar novamente' }}
     </UiButton>

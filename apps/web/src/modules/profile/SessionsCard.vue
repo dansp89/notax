@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { ref } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
 import { api, listAll, type Session } from '../../lib/api'
 import { formatDateTime } from '../../lib/labels'
+import { onShown } from '../../lib/onShown'
 import { useAction } from '../../lib/useAction'
 
 const sessions = ref<Session[]>([])
@@ -10,7 +11,7 @@ const { state, run } = useAction()
 const load = async () => {
   sessions.value = await listAll<Session>('/auth/sessions')
 }
-onMounted(() => run(load))
+onShown(() => run(load))
 const revoke = (id: string) =>
   run(async () => {
     await api('DELETE', `/auth/sessions/${id}`)

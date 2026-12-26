@@ -32,6 +32,15 @@ export async function loadSession() {
   session.loaded = true
 }
 
+/** Atualiza os dados exibidos e os que o aplicativo guarda para abrir sem conexão. */
+export async function setUser(user: User) {
+  session.user = user
+  await saveProfile()
+}
+
+const saveProfile = async () =>
+  platform.native?.setProfile(JSON.stringify({ user: session.user, workspaces: session.workspaces }))
+
 async function restoreProfile(): Promise<boolean> {
   const saved = await platform.native?.profile()
   if (!saved) return false
@@ -51,7 +60,7 @@ export async function setupRequired(): Promise<boolean> {
 
 export async function loadWorkspaces() {
   setWorkspaces(await listAll<Workspace>('/workspaces'))
-  await platform.native?.setProfile(JSON.stringify({ user: session.user, workspaces: session.workspaces }))
+  await saveProfile()
 }
 
 function setWorkspaces(workspaces: Workspace[]) {
@@ -66,7 +75,7 @@ export function selectWorkspace(id: string) {
   localStorage.setItem(WORKSPACE_KEY, id)
 }
 
-export async function authenticate(path: '/auth/login' | '/auth/register' | '/setup', body: Record<string, string>) {
+export async function authenticate(path: '/auth/login' | '/auth/register' | '/setup' | '/invites/accept', body: Record<string, string>) {
   const { native } = platform
   const result = await api<AuthResult>('POST', path, native ? { ...body, clientType: 'mobile' } : body)
   if (native) await native.setToken(result.token ?? '')

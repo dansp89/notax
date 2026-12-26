@@ -1,13 +1,18 @@
 <script setup lang="ts">
-import { onMounted } from 'vue'
+import { computed } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
 import { describeActivity } from '../../lib/activity'
 import type { AuditLog } from '../../lib/api'
 import { formatDateTime } from '../../lib/labels'
+import { onShown } from '../../lib/onShown'
+import { session } from '../../lib/session'
 import { usePagedList } from '../../lib/usePagedList'
 
-const { items, cursor, state, reload, more } = usePagedList<AuditLog>(() => '/audit-logs')
-onMounted(reload)
+const props = defineProps<{ workspaceId: string }>()
+const { items, cursor, state, reload, more } = usePagedList<AuditLog>(() => '/audit-logs', { workspaceId: props.workspaceId })
+// Notas e meses só abrem no workspace em uso.
+const current = computed(() => props.workspaceId === session.workspaceId)
+onShown(reload)
 </script>
 
 <template>
@@ -19,8 +24,18 @@ onMounted(reload)
           <div class="min-w-0">
             <p class="font-medium">{{ describeActivity(l.action, l.metadata).title }}</p>
             <p v-for="n in describeActivity(l.action, l.metadata).notes" :key="n" class="text-sm break-words">{{ n }}</p>
-            <RouterLink v-if="l.entityType === 'fiscal_document'" :to="{ name: 'document', params: { id: l.entityId } }" class="inline-block py-1 text-sm font-medium text-brand underline-offset-4 hover:underline">Ver nota</RouterLink>
-            <RouterLink v-else-if="l.entityType === 'fiscal_period'" :to="{ name: 'period', params: { id: l.entityId } }" class="inline-block py-1 text-sm font-medium text-brand underline-offset-4 hover:underline">Ver fechamento</RouterLink>
+            <RouterLink
+              v-if="current && l.entityType === 'fiscal_document'"
+              :to="{ name: 'document', params: { id: l.entityId } }"
+              class="inline-block py-1 text-sm font-medium text-brand underline-offset-4 hover:underline"
+              >Ver nota</RouterLink
+            >
+            <RouterLink
+              v-else-if="current && l.entityType === 'fiscal_period'"
+              :to="{ name: 'period', params: { id: l.entityId } }"
+              class="inline-block py-1 text-sm font-medium text-brand underline-offset-4 hover:underline"
+              >Ver fechamento</RouterLink
+            >
           </div>
           <div class="text-sm text-muted sm:shrink-0 sm:text-right">
             <p>{{ l.actorName ?? 'Usuário removido' }} · {{ formatDateTime(l.createdAt) }}</p>

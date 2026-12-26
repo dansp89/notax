@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
 import AppIcon from '../../components/AppIcon.vue'
 import ListGroup from '../../components/ListGroup.vue'
+import ListSection from '../../components/ListSection.vue'
 import NavRow from '../../components/NavRow.vue'
 import { api, type DocumentSummary, type FiscalPeriod, type Page } from '../../lib/api'
 import { countNotes, formatCompetence, formatMoney } from '../../lib/labels'
@@ -16,6 +17,7 @@ const period = ref<FiscalPeriod>()
 const recent = ref<DocumentSummary[]>([])
 const { state, run } = useAction()
 const summary = useAction()
+const manages = computed(() => session.user?.systemRole === 'develop' || ['owner', 'admin'].includes(workspace.value?.role ?? ''))
 const canCapture = computed(() => workspace.value && workspace.value.role !== 'viewer')
 const resend = () =>
   run(async () => {
@@ -79,10 +81,11 @@ onMounted(() => {
         </div>
         <ListGroup tag="ul"><li v-for="d in recent" :key="d.id"><DocumentRow :document="d" /></li></ListGroup>
       </section>
-      <ListGroup v-if="session.user?.systemRole === 'develop'">
-        <NavRow :to="{ name: 'develop' }" icon="shield" title="Administrar a instalação" text="Contas e configurações globais" />
-      </ListGroup>
+      <ListSection v-if="manages" title="Gestão">
+        <li><NavRow :to="{ name: 'workspaces' }" icon="building" title="Workspaces" text="Empresas, pessoas e auditoria de cada um" /></li>
+        <li><NavRow :to="{ name: 'users' }" icon="users" title="Usuários" text="Cadastrar pessoas e liberar acessos" /></li>
+      </ListSection>
     </template>
-    <UiAlert v-else>Você não participa de nenhum workspace. Crie um em Configurações.</UiAlert>
+    <UiAlert v-else>Você não participa de nenhum workspace. <RouterLink :to="{ name: 'workspace-new' }" class="font-medium text-brand underline">Criar o primeiro</RouterLink></UiAlert>
   </div>
 </template>

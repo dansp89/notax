@@ -1,8 +1,8 @@
 import { reactive, ref, type Ref } from 'vue'
-import { api, ApiError, type Page } from './api'
+import { api, ApiError, type Page, type RequestOptions } from './api'
 
 /** Lista paginada em que somente a consulta mais recente vale. */
-export function usePagedList<T>(path: () => string) {
+export function usePagedList<T>(path: () => string, options?: RequestOptions) {
   const items = ref([]) as Ref<T[]>
   const cursor = ref<string | null>(null)
   const state = reactive({ busy: false, loaded: false, error: '' })
@@ -15,7 +15,7 @@ export function usePagedList<T>(path: () => string) {
     state.busy = true
     state.error = ''
     try {
-      const page = await api<Page<T>>('GET', next ? `${base}${base.includes('?') ? '&' : '?'}cursor=${next}` : base)
+      const page = await api<Page<T>>('GET', next ? `${base}${base.includes('?') ? '&' : '?'}cursor=${next}` : base, undefined, options)
       if (current !== latest) return
       items.value = reset ? page.items : [...items.value, ...page.items]
       cursor.value = page.nextCursor

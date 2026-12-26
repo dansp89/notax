@@ -2,15 +2,15 @@
 import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
 import { api, type AccountingPackage, type Share, type ShareCreated } from '../../lib/api'
-import { formatDateTime } from '../../lib/labels'
+import { formatCompetence, formatDateTime } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
 import { usePagedList } from '../../lib/usePagedList'
 import ShareAccesses from './ShareAccesses.vue'
 
-const props = defineProps<{ periodId: string; package?: AccountingPackage }>()
+const props = defineProps<{ periodId?: string; package?: AccountingPackage }>()
 const emit = defineEmits<{ done: [] }>()
 
-const { items, cursor, state: list, reload, more } = usePagedList<Share>(() => `/shares?periodId=${props.periodId}`)
+const { items, cursor, state: list, reload, more } = usePagedList<Share>(() => (props.periodId ? `/shares?periodId=${props.periodId}` : '/shares'))
 const { state, run } = useAction()
 const form = reactive({ recipientEmail: '', days: '7', accesses: '10' })
 const link = ref('')
@@ -76,7 +76,7 @@ const revoke = (s: Share) =>
       <UiAlert v-if="state.error || list.error" tone="error" class="mb-4">{{ state.error || list.error }}</UiAlert>
 
       <form v-if="package" class="mb-5 grid gap-4" novalidate @submit.prevent="create">
-        <p class="text-sm text-muted">O contador verá só a versão {{ package.version }} deste mês. Para entrar, ele precisa do link e de um código enviado ao e-mail dele.</p>
+        <p class="text-sm text-muted">O contador verá só a versão {{ package.version }} de {{ formatCompetence(package.competence) }}. Para entrar, ele precisa do link e de um código enviado ao e-mail dele.</p>
         <UiInput v-model="form.recipientEmail" label="E-mail do contador" type="email" autocomplete="off" :error="state.fields.recipientEmail" />
         <div class="grid gap-4 sm:grid-cols-2">
           <UiCombobox v-model="form.days" label="Validade" :options="days" />
@@ -104,7 +104,7 @@ const revoke = (s: Share) =>
               <p class="text-sm" :class="s.status === 'active' ? 'text-brand' : 'text-muted'">
                 {{ statuses[s.status] }}<template v-if="s.status === 'active'"> até {{ formatDateTime(s.expiresAt) }}</template>
               </p>
-              <p class="text-sm text-muted">Versão {{ s.packageVersion }} · {{ s.accessCount }} de {{ s.maxAccesses }} {{ s.maxAccesses === 1 ? 'acesso' : 'acessos' }}</p>
+              <p class="text-sm text-muted">{{ formatCompetence(s.competence) }}, versão {{ s.packageVersion }} · {{ s.accessCount }} de {{ s.maxAccesses }} {{ s.maxAccesses === 1 ? 'acesso' : 'acessos' }}</p>
             </div>
             <div class="flex gap-2">
               <UiButton variant="secondary" :aria-expanded="opened === s.id" @click="opened = opened === s.id ? '' : s.id">Acessos</UiButton>

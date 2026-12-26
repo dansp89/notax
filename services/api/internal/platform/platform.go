@@ -7,6 +7,7 @@ import (
 	"errors"
 	"net/http"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -18,6 +19,7 @@ import (
 	"notax/api/internal/core/identity"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/settings"
+	"notax/api/internal/workspace"
 )
 
 type User struct {
@@ -36,12 +38,15 @@ const userSelect = `
 	       (SELECT count(*) FROM workspace_members m WHERE m.user_id = u.id), u.created_at, u.suspended_at
 	FROM users u `
 
-type service struct{ pool *pgxpool.Pool }
+type service struct {
+	pool *pgxpool.Pool
+	auth *authentication.Service
+}
 
-func Routes(pool *pgxpool.Pool, handle func(string, http.HandlerFunc), require func(httpx.HandlerFunc) http.HandlerFunc) {
-	s := service{pool}
+func Routes(pool *pgxpool.Pool, auth *authentication.Service, handle func(string, http.HandlerFunc)) {
+	s := service{pool, auth}
 	develop := func(h func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error)) http.HandlerFunc {
-		return require(func(w http.ResponseWriter, r *http.Request) error {
+		return auth.Require(func(w http.ResponseWriter, r *http.Request) error {
 			u := authentication.PrincipalFrom(r.Context()).User
 			if u.SystemRole == nil || *u.SystemRole != authentication.SystemRoleDevelop {
 				return apperr.Forbidden()
@@ -73,7 +78,58 @@ func Routes(pool *pgxpool.Pool, handle func(string, http.HandlerFunc), require f
 		if err != nil {
 			return nil, err
 		}
-		return s.users(r.Context(), page)
+		q := r.URL.Query()
+		return s.users(r.Context(), page, strings.TrimSpace(q.Get("q")), q.Get("status"))
+	}))
+	handle("POST /platform/users", develop(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+		var in newUser
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return nil, err
+		}
+		return s.create(r.Context(), actor, in)
+	}))
+	handle("GET /platform/users/{id}", develop(func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return nil, err
+		}
+		return s.user(r.Context(), id)
+	}))
+	handle("PATCH /platform/users/{id}", develop(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return nil, err
+		}
+		var in authentication.AdminUpdate
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return nil, err
+		}
+		return s.manage(r.Context(), actor, id, func(tx pgx.Tx, _ User) (string, map[string]any, error) {
+			emailChanged, err := s.auth.UpdateAccount(r.Context(), tx, id, in)
+			return "user.updated", map[string]any{"emailChanged": emailChanged}, err
+		})
+	}))
+	handle("POST /platform/users/{id}/password", develop(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return nil, err
+		}
+		var in struct {
+			Password string `json:"password"`
+		}
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return nil, err
+		}
+		return s.manage(r.Context(), actor, id, func(tx pgx.Tx, u User) (string, map[string]any, error) {
+			return "user.password_set", nil, s.auth.SetPassword(r.Context(), tx, id, u.Email, in.Password)
+		})
+	}))
+	handle("POST /platform/users/{id}/access-link", develop(func(_ http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return nil, err
+		}
+		return s.sendAccessLink(r.Context(), actor, id)
 	}))
 	suspend := func(suspended bool) http.HandlerFunc {
 		return develop(func(_ http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
@@ -119,8 +175,16 @@ func (s service) change(ctx context.Context, actor identity.ID, values map[strin
 	})
 }
 
-func (s service) users(ctx context.Context, page httpx.Page) (httpx.List[User], error) {
-	rows, err := s.pool.Query(ctx, userSelect+`WHERE $1::text = '' OR u.id < $1::text ORDER BY u.id DESC LIMIT $2`, page.Cursor, page.Limit+1)
+func (s service) users(ctx context.Context, page httpx.Page, search, status string) (httpx.List[User], error) {
+	switch status {
+	case "", "active", "pending", "suspended":
+	default:
+		return httpx.List[User]{}, apperr.Validation(map[string]string{"status": "Use active, pending ou suspended."})
+	}
+	rows, err := s.pool.Query(ctx, userSelect+`
+		WHERE ($1::text = '' OR u.id < $1::text) AND ($3::text = '' OR strpos(lower(u.name || ' ' || u.email), lower($3)) > 0)
+		  AND ($4::text = '' OR $4 = CASE WHEN u.suspended_at IS NOT NULL THEN 'suspended' WHEN u.email_verified_at IS NULL THEN 'pending' ELSE 'active' END)
+		ORDER BY u.id DESC LIMIT $2`, page.Cursor, page.Limit+1, search, status)
 	if err != nil {
 		return httpx.List[User]{}, err
 	}
@@ -159,11 +223,125 @@ func (s service) suspend(ctx context.Context, actor, id identity.ID, suspended b
 				return err
 			}
 		}
-		rows, err := tx.Query(ctx, userSelect+`WHERE u.id = $1`, id)
+		out, err = getUser(ctx, tx, id)
+		return err
+	})
+	return out, err
+}
+
+func getUser(ctx context.Context, tx pgx.Tx, id identity.ID) (User, error) {
+	rows, err := tx.Query(ctx, userSelect+`WHERE u.id = $1`, id)
+	if err != nil {
+		return User{}, err
+	}
+	u, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[User])
+	if errors.Is(err, pgx.ErrNoRows) {
+		return u, apperr.NotFound()
+	}
+	return u, err
+}
+
+type newUser struct {
+	Name     string `json:"name"`
+	Email    string `json:"email"`
+	Password string `json:"password"` // vazia: a pessoa recebe um link para criá-la
+	// Vazio: a pessoa recebe um workspace próprio, como no cadastro comum.
+	WorkspaceID string `json:"workspaceId"`
+	Role        string `json:"role"`
+}
+
+func (s service) create(ctx context.Context, actor identity.ID, in newUser) (User, error) {
+	var out User
+	account := authentication.NewAccount{Name: in.Name, Email: in.Email, Password: in.Password}
+	_, err := s.auth.CreateAccount(ctx, account, func(tx pgx.Tx, u authentication.User) (err error) {
+		if in.WorkspaceID == "" {
+			err = s.auth.CreateInitialWorkspace(ctx, tx, u)
+		} else {
+			err = workspace.JoinNew(ctx, tx, actor, identity.ID(in.WorkspaceID), u.ID, in.Role)
+		}
 		if err != nil {
 			return err
 		}
-		out, err = pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[User])
+		if err := audit.Record(ctx, tx, audit.Entry{ActorID: actor, Action: "user.created", EntityType: "user", EntityID: u.ID, IP: httpx.Info(ctx).IP}); err != nil {
+			return err
+		}
+		out, err = getUser(ctx, tx, u.ID)
+		return err
+	})
+	return out, err
+}
+
+// sendAccessLink serve para reenviar o primeiro acesso ou ajudar quem perdeu a senha.
+func (s service) sendAccessLink(ctx context.Context, actor, id identity.ID) (User, error) {
+	var out User
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
+		if out, err = getUser(ctx, tx, id); err != nil {
+			return err
+		}
+		if out.SuspendedAt != nil {
+			return apperr.New(apperr.KindConflict, "ACCOUNT_SUSPENDED", "Reative a conta antes de enviar o link.")
+		}
+		if err := s.auth.SendAccessLink(ctx, tx, id, out.Email); err != nil {
+			return err
+		}
+		return audit.Record(ctx, tx, audit.Entry{ActorID: actor, Action: "user.access_link_sent", EntityType: "user", EntityID: id, IP: httpx.Info(ctx).IP})
+	})
+	return out, err
+}
+
+// Membership liga a pessoa a um workspace. O papel é alterado pelas rotas do workspace.
+type Membership struct {
+	ID            identity.ID `json:"id"`
+	WorkspaceID   identity.ID `json:"workspaceId"`
+	WorkspaceName string      `json:"workspaceName"`
+	Role          string      `json:"role"`
+	CreatedAt     time.Time   `json:"createdAt"`
+}
+
+type UserDetail struct {
+	User
+	Memberships []Membership `json:"memberships"`
+}
+
+func (s service) user(ctx context.Context, id identity.ID) (UserDetail, error) {
+	var out UserDetail
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
+		if out.User, err = getUser(ctx, tx, id); err != nil {
+			return err
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT m.id, w.id, w.name, r.code, m.created_at
+			FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id JOIN roles r ON r.id = m.role_id
+			WHERE m.user_id = $1 ORDER BY lower(w.name), w.id`, id)
+		if err != nil {
+			return err
+		}
+		out.Memberships, err = pgx.CollectRows(rows, pgx.RowToStructByPos[Membership])
+		return err
+	})
+	return out, err
+}
+
+// manage altera a conta de outra pessoa e registra a ação. A develop cuida da
+// própria conta no perfil, onde a senha atual é exigida.
+func (s service) manage(ctx context.Context, actor, id identity.ID, change func(tx pgx.Tx, u User) (action string, meta map[string]any, err error)) (User, error) {
+	var out User
+	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
+		u, err := getUser(ctx, tx, id)
+		if err != nil {
+			return err
+		}
+		if u.SystemRole != nil {
+			return apperr.New(apperr.KindForbidden, "DEVELOP_PROTECTED", "A conta develop só é alterada no próprio perfil.")
+		}
+		action, meta, err := change(tx, u)
+		if err != nil {
+			return err
+		}
+		if err := audit.Record(ctx, tx, audit.Entry{ActorID: actor, Action: action, EntityType: "user", EntityID: id, IP: httpx.Info(ctx).IP, Metadata: meta}); err != nil {
+			return err
+		}
+		out, err = getUser(ctx, tx, id)
 		return err
 	})
 	return out, err

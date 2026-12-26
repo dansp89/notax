@@ -6,6 +6,7 @@ import (
 	"notax/api/internal/authentication"
 	"notax/api/internal/core/identity"
 	"notax/api/internal/infrastructure/httpx"
+	"notax/api/internal/infrastructure/photo"
 )
 
 type nameInput struct {
@@ -72,6 +73,43 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc), requir
 		}
 		return httpx.WriteJSON(w, http.StatusOK, out)
 	}))
+	handle("GET /workspaces/{id}/image", require(func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		content, err := s.Image(r.Context(), user(r), id)
+		if err != nil {
+			return err
+		}
+		return photo.Write(w, content)
+	}))
+	handle("PUT /workspaces/{id}/image", require(func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		raw, err := photo.Read(w, r)
+		if err != nil {
+			return err
+		}
+		out, err := s.SetImage(r.Context(), user(r), id, raw)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("DELETE /workspaces/{id}/image", require(func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		out, err := s.RemoveImage(r.Context(), user(r), id)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
 	handle("GET /workspaces/{id}/members", require(func(w http.ResponseWriter, r *http.Request) error {
 		id, err := httpx.PathID(r, "id")
 		if err != nil {
@@ -126,6 +164,77 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc), requir
 			return err
 		}
 		return httpx.NoContent(w)
+	}))
+	handle("GET /workspaces/{id}/invites", require(func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		page, err := httpx.ParsePage(r)
+		if err != nil {
+			return err
+		}
+		list, err := s.Invites(r.Context(), user(r), id, page)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, list)
+	}))
+	handle("POST /workspaces/{id}/invites", require(func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		var in addMemberInput
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		out, err := s.Invite(r.Context(), user(r), id, in.Email, in.Role)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusCreated, out)
+	}))
+	handle("DELETE /workspaces/{id}/invites/{inviteId}", require(func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		invite, err := httpx.PathID(r, "inviteId")
+		if err != nil {
+			return err
+		}
+		if err := s.CancelInvite(r.Context(), user(r), id, invite); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
+	}))
+	handle("POST /invites/open", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		var in struct {
+			Token string `json:"token"`
+		}
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		out, err := s.OpenInvite(r.Context(), in.Token)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("POST /invites/accept", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		var in AcceptInput
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		out, err := s.AcceptInvite(r.Context(), in)
+		if err != nil {
+			return err
+		}
+		if out == nil {
+			return httpx.NoContent(w)
+		}
+		return authentication.Respond(w, http.StatusCreated, *out, in.ClientType != authentication.ClientMobile)
 	}))
 }
 

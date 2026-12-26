@@ -56,6 +56,16 @@ type User struct {
 	EmailVerified bool        `json:"emailVerified"`
 	CreatedAt     time.Time   `json:"createdAt"`
 	SystemRole    *string     `json:"systemRole"`
+	// AvatarID muda a cada troca de foto. Nulo quando não há foto.
+	AvatarID *identity.ID `json:"avatarId"`
+}
+
+// userColumns e fields precisam manter a mesma ordem.
+const userColumns = `u.id, u.name, u.email, u.email_verified_at IS NOT NULL, u.created_at, u.system_role,
+	(SELECT a.id FROM user_avatars a WHERE a.user_id = u.id)`
+
+func (u *User) fields() []any {
+	return []any{&u.ID, &u.Name, &u.Email, &u.EmailVerified, &u.CreatedAt, &u.SystemRole, &u.AvatarID}
 }
 
 type Session struct {
@@ -177,7 +187,7 @@ func (s *Service) createAccount(ctx context.Context, in RegisterInput, setup boo
 			return done
 		}
 		if database.IsUniqueViolation(err, "users_email_key") {
-			return apperr.New(apperr.KindConflict, "EMAIL_ALREADY_REGISTERED", "Já existe uma conta com este e-mail.")
+			return emailTaken()
 		}
 		if err != nil {
 			return err
@@ -233,8 +243,8 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Issued, error) {
 
 	var u User
 	var hash string
-	err := s.pool.QueryRow(ctx, `SELECT id, name, email, email_verified_at IS NOT NULL, created_at, system_role, password_hash FROM users WHERE email = $1`, in.Email).
-		Scan(&u.ID, &u.Name, &u.Email, &u.EmailVerified, &u.CreatedAt, &u.SystemRole, &hash)
+	err := s.pool.QueryRow(ctx, `SELECT `+userColumns+`, u.password_hash FROM users u WHERE u.email = $1`, in.Email).
+		Scan(append(u.fields(), &hash)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		hash = s.dummyHash
 	} else if err != nil {
@@ -302,12 +312,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	var p Principal
 	var stale bool
 	err := s.pool.QueryRow(ctx, `
-		SELECT s.id, s.last_seen_at < now() - interval '1 minute',
-		       u.id, u.name, u.email, u.email_verified_at IS NOT NULL, u.created_at, u.system_role
+		SELECT s.id, s.last_seen_at < now() - interval '1 minute', `+userColumns+`
 		FROM user_sessions s JOIN users u ON u.id = s.user_id
 		WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND u.suspended_at IS NULL
 		  AND s.idle_expires_at > now() AND s.absolute_expires_at > now()`, secret.Hash(token)).
-		Scan(&p.SessionID, &stale, &p.User.ID, &p.User.Name, &p.User.Email, &p.User.EmailVerified, &p.User.CreatedAt, &p.User.SystemRole)
+		Scan(append([]any{&p.SessionID, &stale}, p.User.fields()...)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, apperr.Unauthenticated()
 	}
@@ -433,6 +442,9 @@ func (s *Service) ConfirmPasswordReset(ctx context.Context, token, password stri
 		if _, err := tx.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 			return err
 		}
+		if err := revokeTokens(ctx, tx, userID); err != nil {
+			return err
+		}
 		return audit.SecurityEvent(ctx, tx, userID, "password_reset", info.IP)
 	})
 }
@@ -477,11 +489,16 @@ func consumeToken(ctx context.Context, tx pgx.Tx, token, purpose string) (identi
 }
 
 // createToken invalida os anteriores: somente o último link enviado funciona.
-func (s *Service) createToken(ctx context.Context, userID identity.ID, purpose, ttlKey string) (string, error) {
+// newEmail só é usado na troca de e-mail.
+func (s *Service) createToken(ctx context.Context, userID identity.ID, purpose, ttlKey, newEmail string) (string, error) {
 	ttl, err := settings.Duration(ctx, s.pool, ttlKey, time.Minute)
 	if err != nil {
 		return "", err
 	}
+	return s.createTokenFor(ctx, userID, purpose, ttl, newEmail)
+}
+
+func (s *Service) createTokenFor(ctx context.Context, userID identity.ID, purpose string, ttl time.Duration, newEmail string) (string, error) {
 	token, hash, err := secret.New()
 	if err != nil {
 		return "", err
@@ -493,8 +510,8 @@ func (s *Service) createToken(ctx context.Context, userID identity.ID, purpose, 
 		if _, err := tx.Exec(ctx, `UPDATE user_tokens SET used_at = now() WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL`, userID, purpose); err != nil {
 			return err
 		}
-		_, err := tx.Exec(ctx, `INSERT INTO user_tokens (id, user_id, purpose, token_hash, expires_at) VALUES ($1, $2, $3, $4, now() + $5::interval)`,
-			identity.New(), userID, purpose, hash, ttl)
+		_, err := tx.Exec(ctx, `INSERT INTO user_tokens (id, user_id, purpose, token_hash, expires_at, new_email) VALUES ($1, $2, $3, $4, now() + $5::interval, NULLIF($6, ''))`,
+			identity.New(), userID, purpose, hash, ttl, newEmail)
 		return err
 	})
 	return token, err
@@ -503,6 +520,9 @@ func (s *Service) createToken(ctx context.Context, userID identity.ID, purpose, 
 // JobHandlers gera o token somente no envio, para que ele nunca fique gravado na fila.
 func (s *Service) JobHandlers() map[string]jobs.Handler {
 	return map[string]jobs.Handler{
+		jobEmailChange:    s.sendEmailChange,
+		jobSecurityNotice: s.sendSecurityNotice,
+		jobAccountAccess:  s.sendAccountAccess,
 		jobPasswordReset: func(ctx context.Context, raw json.RawMessage) error {
 			var p emailPayload
 			if err := json.Unmarshal(raw, &p); err != nil {
@@ -516,7 +536,7 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 			if err != nil {
 				return err
 			}
-			token, err := s.createToken(ctx, id, purposeReset, settings.PasswordResetMinutes)
+			token, err := s.createToken(ctx, id, purposeReset, settings.PasswordResetMinutes, "")
 			if err != nil {
 				return err
 			}
@@ -536,7 +556,7 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 			if err != nil {
 				return err
 			}
-			token, err := s.createToken(ctx, p.UserID, purposeVerify, settings.EmailVerificationMinutes)
+			token, err := s.createToken(ctx, p.UserID, purposeVerify, settings.EmailVerificationMinutes, "")
 			if err != nil {
 				return err
 			}

@@ -49,7 +49,9 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	}
 	packages := accounting.NewService(pool, limiter, files)
 	shares := sharing.NewService(pool, limiter, mail, packages, cfg.AppURL, cfg.AppSecret)
+	workspaces := workspace.NewService(pool, limiter, auth, mail, cfg.AppURL)
 	handlers := auth.JobHandlers()
+	maps.Copy(handlers, workspaces.JobHandlers())
 	maps.Copy(handlers, shares.JobHandlers())
 	notes := application.NewService(pool, limiter, files, pages)
 	a := &App{pool: pool, Worker: jobs.NewWorker(pool, handlers), Lookups: jobs.NewWorker(pool, notes.JobHandlers())}
@@ -61,10 +63,10 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 		mux.HandleFunc(method+" "+Prefix+path, h)
 	}
 	auth.Routes(handle)
-	workspace.NewService(pool, limiter).Routes(handle, auth.Require)
+	workspaces.Routes(handle, auth.Require)
 	packages.Routes(handle, auth.Require)
 	shares.Routes(handle, auth.Require)
-	platform.Routes(pool, handle, auth.Require)
+	platform.Routes(pool, auth, handle)
 	audittransport.Routes(pool, handle, auth.Require)
 	transport.Routes(notes, handle, auth.Require)
 

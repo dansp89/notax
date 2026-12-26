@@ -8,6 +8,13 @@ export const roleLabels: Record<Role, string> = {
   viewer: 'Leitor',
 }
 
+export const roleHints: Record<Role, string> = {
+  owner: 'Faz tudo, inclusive definir outros proprietários.',
+  admin: 'Gerencia pessoas, notas e fechamentos.',
+  member: 'Captura e revisa notas.',
+  viewer: 'Só consulta.',
+}
+
 export const roleOptions: ComboboxOption[] = Object.entries(roleLabels).map(([value, label]) => ({ value, label }))
 
 /** Formata o decimal exato recebido da API, sem convertê-lo para ponto flutuante. */
@@ -28,6 +35,7 @@ export function parseMoney(input: string): string | null {
 /** Datas sem horário são locais ao documento: não passam por fuso. */
 export const formatDate = (date: string) => date.split('-').reverse().join('/')
 export const formatCompetence = (c: string) => c.split('-').reverse().join('/')
+export const countPeople = (n: number) => `${n} ${n === 1 ? 'pessoa' : 'pessoas'}`
 export const formatTaxId = (id: string) =>
   id.length === 14 ? id.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5') : id.length === 11 ? id.replace(/^(.{3})(.{3})(.{3})(.{2})$/, '$1.$2.$3-$4') : id
 export const formatAccessKey = (key: string) => key.replace(/(.{4})(?=.)/g, '$1 ')

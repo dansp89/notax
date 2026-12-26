@@ -4,10 +4,14 @@ import { UiAlert, UiButton, UiCard, UiInput } from '@notax/ui'
 import { api, type PlatformSetting } from '../../lib/api'
 import { useAction } from '../../lib/useAction'
 
+/** Mostra só as chaves que começam com o prefixo. */
+const props = defineProps<{ title: string; prefix: string }>()
+
 const labels: Record<string, string> = {
   'auth.registration_enabled': 'Permitir o cadastro de novas contas',
   'auth.session_idle_minutes': 'Sessão sem uso (minutos)',
   'auth.session_max_minutes': 'Duração máxima da sessão (minutos)',
+  'auth.invite_days': 'Validade dos convites e do primeiro acesso (dias)',
   'auth.password_reset_minutes': 'Validade do link de senha (minutos)',
   'auth.email_verification_minutes': 'Validade da confirmação de e-mail (minutos)',
   'nfce.sefaz_lookup': 'Buscar na SEFAZ os dados das notas capturadas por QR Code',
@@ -31,8 +35,8 @@ const saved = ref(false)
 const { state, run } = useAction()
 
 function show(list: PlatformSetting[]) {
-  items.value = list
-  for (const s of list) form[s.key] = typeof s.value === 'boolean' ? s.value : String(s.value)
+  items.value = list.filter((s) => s.key.startsWith(props.prefix))
+  for (const s of items.value) form[s.key] = typeof s.value === 'boolean' ? s.value : String(s.value)
 }
 onMounted(() => run(async () => show((await api<{ items: PlatformSetting[] }>('GET', '/platform/settings')).items)))
 
@@ -52,13 +56,13 @@ function save() {
 </script>
 
 <template>
-  <UiCard title="Configurações globais">
+  <UiCard :title="title">
     <form class="grid gap-4" novalidate @submit.prevent="save">
       <label v-for="s in switches" :key="s.key" class="flex min-h-11 cursor-pointer items-center gap-3">
         <input v-model="form[s.key]" type="checkbox" class="size-5 shrink-0 accent-brand" />
         <span>{{ labels[s.key] ?? s.key }}</span>
       </label>
-      <div class="grid items-end gap-4 sm:grid-cols-2">
+      <div v-if="numbers.length" class="grid items-end gap-4 sm:grid-cols-2">
         <UiInput
           v-for="s in numbers"
           :key="s.key"
