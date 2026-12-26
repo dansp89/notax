@@ -23,6 +23,13 @@ export async function loadSession() {
   session.loaded = true
 }
 
+let setupDone = false
+/** Uma instalação concluída não volta atrás: depois disso, não consulta de novo. */
+export async function setupRequired(): Promise<boolean> {
+  if (!setupDone) setupDone = !(await api<{ required: boolean }>('GET', '/setup')).required
+  return !setupDone
+}
+
 export async function loadWorkspaces() {
   session.workspaces = await listAll<Workspace>('/workspaces')
   const wanted = session.workspaceId || localStorage.getItem(WORKSPACE_KEY)
@@ -35,7 +42,7 @@ export function selectWorkspace(id: string) {
   localStorage.setItem(WORKSPACE_KEY, id)
 }
 
-export async function authenticate(path: '/auth/login' | '/auth/register', body: Record<string, string>) {
+export async function authenticate(path: '/auth/login' | '/auth/register' | '/setup', body: Record<string, string>) {
   const result = await api<AuthResult>('POST', path, body)
   session.user = result.user
   await loadWorkspaces()

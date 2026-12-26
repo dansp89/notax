@@ -39,6 +39,7 @@ services:
       DRAGONFLY_ADDR: dragonfly:6379
       DRAGONFLY_PASSWORD: ${DRAGONFLY_PASSWORD:?defina DRAGONFLY_PASSWORD}
       APP_URL: ${APP_URL:-https://localhost:28343}
+      APP_SECRET: ${APP_SECRET:?defina APP_SECRET}
       TRUST_PROXY: "true"
       FILES_DIR: /data/files
       SMTP_HOST: ${SMTP_HOST:?defina SMTP_HOST}

@@ -6,5 +6,6 @@ dir=$(cd "$(dirname "$0")/../deployments/docker" && pwd)
 secret() { od -An -N24 -tx1 /dev/urandom | tr -d ' \n'; }
 umask 077
 sed -e "s/^POSTGRES_PASSWORD=$/POSTGRES_PASSWORD=$(secret)/" \
-    -e "s/^DRAGONFLY_PASSWORD=$/DRAGONFLY_PASSWORD=$(secret)/" "$dir/.env.example" > "$dir/.env"
+    -e "s/^DRAGONFLY_PASSWORD=$/DRAGONFLY_PASSWORD=$(secret)/" \
+    -e "s/^APP_SECRET=$/APP_SECRET=$(secret)/" "$dir/.env.example" > "$dir/.env"
 echo "Criado: $dir/.env"

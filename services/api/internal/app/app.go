@@ -4,6 +4,7 @@ package app
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"net/http"
 	"strings"
 	"time"
@@ -24,7 +25,9 @@ import (
 	"notax/api/internal/infrastructure/storage"
 	"notax/api/internal/modules/nfce/application"
 	"notax/api/internal/modules/nfce/transport"
+	"notax/api/internal/platform"
 	"notax/api/internal/settings"
+	"notax/api/internal/sharing"
 	"notax/api/internal/workspace"
 )
 
@@ -43,7 +46,11 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	if err != nil {
 		return nil, err
 	}
-	a := &App{pool: pool, Worker: jobs.NewWorker(pool, auth.JobHandlers())}
+	packages := accounting.NewService(pool, limiter, files)
+	shares := sharing.NewService(pool, limiter, mail, packages, cfg.AppURL, cfg.AppSecret)
+	handlers := auth.JobHandlers()
+	maps.Copy(handlers, shares.JobHandlers())
+	a := &App{pool: pool, Worker: jobs.NewWorker(pool, handlers)}
 
 	mux := http.NewServeMux()
 	handle := func(pattern string, h http.HandlerFunc) {
@@ -53,7 +60,9 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	}
 	auth.Routes(handle)
 	workspace.NewService(pool, limiter).Routes(handle, auth.Require)
-	accounting.NewService(pool, limiter, files).Routes(handle, auth.Require)
+	packages.Routes(handle, auth.Require)
+	shares.Routes(handle, auth.Require)
+	platform.Routes(pool, handle, auth.Require)
 	audittransport.Routes(pool, handle, auth.Require)
 	transport.Routes(application.NewService(pool, limiter, files), handle, auth.Require)
 
@@ -112,12 +121,19 @@ func Purge(ctx context.Context, q database.Querier) error {
 	if err != nil {
 		return err
 	}
+	accesses, err := settings.Duration(ctx, q, settings.ShareAccessLogsDays, day)
+	if err != nil {
+		return err
+	}
 	for _, c := range []struct {
 		sql  string
 		args []any
 	}{
 		{`DELETE FROM user_sessions WHERE LEAST(idle_expires_at, COALESCE(revoked_at, idle_expires_at)) < now() - interval '1 day'`, nil},
 		{`DELETE FROM user_tokens WHERE expires_at < now() - interval '1 day'`, nil},
+		{`DELETE FROM share_sessions WHERE LEAST(idle_expires_at, COALESCE(revoked_at, idle_expires_at)) < now() - interval '1 day'`, nil},
+		{`DELETE FROM share_otps WHERE expires_at < now() - interval '1 day'`, nil},
+		{`DELETE FROM share_access_logs WHERE created_at < now() - $1::interval`, []any{accesses}},
 		{`DELETE FROM idempotency_records WHERE expires_at < now()`, nil},
 		{`DELETE FROM jobs WHERE status <> 'pending' AND finished_at < now() - $1::interval`, []any{done}},
 		{`DELETE FROM security_events WHERE created_at < now() - $1::interval`, []any{events}},

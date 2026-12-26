@@ -258,7 +258,22 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Papéis:** todos consultam e baixam; só proprietários e administradores fecham e reabrem.
 - **Limite:** 5.000 notas por fechamento, gerado durante a requisição. No limite, com 8 itens por nota, levou 17 segundos em uma máquina de desenvolvimento. Se isso incomodar, avaliar a fila de tarefas.
 
-## 16. Riscos
+## 16. Decisões da etapa de compartilhamento
+
+- **Primeira conta:** `/setup` só funciona enquanto não existe nenhuma conta, e o cadastro comum espera por ela. A conta recebe o papel `develop`.
+- **Conta `develop`:** é a autoridade máxima da instalação. Age como proprietária de todos os workspaces, inclusive para ver as notas, e administra contas e configurações globais em `/develop`. É única e não pode ser suspensa. As mudanças que faz ficam na auditoria com o nome dela; consultas não são registradas. As regras de integridade valem também para ela: pacotes são imutáveis e dados de fonte fiscal não são editáveis.
+- **Suspensão de contas:** encerra as sessões na hora e impede a entrada, sem apagar dados.
+- **O que o contador vê:** cada nota é copiada no fechamento (`snapshot`). O portal mostra essa cópia, e não a nota atual, que pode ter mudado.
+- **Dois canais:** quem compartilha copia o link e o envia como preferir; o NotaX só envia o código, ao e-mail informado. A mensagem não traz texto escrito por usuários, para não servir a golpes. Compartilhar exige e-mail confirmado.
+- **Segredo do link:** 256 bits no fragmento da URL, mostrado uma vez. O banco guarda só o hash.
+- **Código:** gerado no envio, nunca na fila, e guardado como HMAC com `APP_SECRET`. Só o último vale. Além das 5 tentativas por código, 30 erros sem nenhum acerto bloqueiam o link.
+- **Sessão do contador:** cookie próprio, trocado após o código e sem relação com contas. Link, revogação e validade são conferidos no PostgreSQL a cada requisição.
+- **Limite de acessos:** conta cada entrada com código. Reabrir o link com a sessão ativa não conta, e quem já entrou continua até a sessão acabar.
+- **Rotas acrescentadas:** `POST /public/share-otp` (pedir o código), `GET /shares/{id}/accesses`, e notas e downloads sob `/public/accounting-package`.
+- **Parâmetros:** validade, tentativas, intervalos e limites ficam em `system_settings`, com prefixo `share.`. Os registros de acesso são mantidos por 365 dias.
+- **Limitação:** quem baixou os arquivos continua com eles após a revogação.
+
+## 17. Riscos
 
 | Risco | Impacto | Tratamento |
 |---|---|---|
@@ -268,17 +283,17 @@ A especificação exige estas funções, mas não lista suas rotas:
 | Dados pessoais nas notas | Alto | Storage privado, logs sem conteúdo e retenção definida |
 | E-mail indisponível impede o acesso do contador | Médio | Nova tentativa e download ZIP pelo usuário |
 
-## 17. Ordem de implementação
+## 18. Ordem de implementação
 
 1. **Fundação:** repositório, Docker, migrations 1 e 2, autenticação e workspaces
 2. **Captura AM:** chave, QR Code, XML, idempotência e migration 3
 3. **Documentos:** visualização, revisão, histórico e auditoria
 4. **Contábil:** competências, fechamento e pacote
-5. **Mobile:** câmera, scanner e fila offline
-6. **Compartilhamento:** portal, OTP e revogação
+5. **Compartilhamento:** portal, OTP e revogação
+6. **Mobile:** câmera, scanner e fila offline
 7. **Publicação:** revisão de segurança, documentação e licença
 
-## 18. Pendências
+## 19. Pendências
 
 - [ ] Testar o QR Code de uma NFC-e real do AM, sem incluí-la no repositório.
 - [ ] Confirmar com a SEFAZ-AM as condições de consulta automatizada.

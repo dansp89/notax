@@ -57,8 +57,9 @@ type manifest struct {
 }
 
 type documentVersion struct {
-	id      identity.ID
-	version int
+	id       identity.ID
+	version  int
+	snapshot json.RawMessage
 }
 
 // builder monta o pacote a partir de um único instantâneo do banco.
@@ -125,7 +126,6 @@ func (b *builder) write(out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		b.versions = append(b.versions, documentVersion{d.ID, d.Version})
 		key := formatKey(d.AccessKey)
 		manual := make([]string, len(d.ManualFields))
 		for i, f := range d.ManualFields {
@@ -148,9 +148,15 @@ func (b *builder) write(out io.Writer) error {
 		if err := b.history(history, d.ID, key); err != nil {
 			return err
 		}
-		if err := b.originals(d); err != nil {
+		files, err := b.originals(d)
+		if err != nil {
 			return err
 		}
+		data, err := json.Marshal(snapshot{Document: d, Pending: pendencies(d.Summary), Files: files})
+		if err != nil {
+			return err
+		}
+		b.versions = append(b.versions, documentVersion{d.ID, d.Version, data})
 	}
 
 	purchases := newTable("CNPJ/CPF do emitente", "Emitente", "Quantidade de notas", "Total de compras")
@@ -192,23 +198,24 @@ func (b *builder) write(out io.Writer) error {
 }
 
 // originals inclui os arquivos sem alteração, conferindo antes a integridade.
-func (b *builder) originals(d documents.Detail) error {
+func (b *builder) originals(d documents.Detail) ([]snapshotFile, error) {
 	files, err := documents.OriginalFiles(b.ctx, b.tx, b.meta.Workspace.ID, d.ID)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	out := []snapshotFile{}
 	for n, f := range files {
 		r, err := b.files.Open(b.ctx, f.StorageKey)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		data, err := io.ReadAll(io.LimitReader(r, f.Size+1))
 		r.Close()
 		if err != nil {
-			return err
+			return nil, err
 		}
 		if sum := sha256.Sum256(data); !bytes.Equal(sum[:], f.SHA256) {
-			return fmt.Errorf("integridade do arquivo %s violada", f.ID)
+			return nil, fmt.Errorf("integridade do arquivo %s violada", f.ID)
 		}
 		name := d.ID.String()
 		if d.AccessKey != nil {
@@ -217,11 +224,13 @@ func (b *builder) originals(d documents.Detail) error {
 		if n > 0 {
 			name += "-" + strconv.Itoa(n+1)
 		}
-		if err := b.add("xml/"+name+".xml", data); err != nil {
-			return err
+		name += ".xml"
+		if err := b.add("xml/"+name, data); err != nil {
+			return nil, err
 		}
+		out = append(out, snapshotFile{ID: f.ID, Name: name, Size: f.Size, SHA256: hex.EncodeToString(f.SHA256)})
 	}
-	return nil
+	return out, nil
 }
 
 func (b *builder) history(t *table, id identity.ID, key string) error {

@@ -4,7 +4,7 @@
 
 Plataforma open-source para capturar NFC-e, organizá-las por competência e entregá-las à contabilidade. O NotaX organiza evidências fiscais; não apura tributos nem calcula créditos.
 
-> Em desenvolvimento. Já funcionam contas, workspaces e a captura de NFC-e do Amazonas por QR Code, chave de acesso e XML, com busca, revisão, histórico, auditoria e fechamento mensal com pacote para baixar. O envio direto à contabilidade e o aplicativo vêm nas próximas etapas.
+> Em desenvolvimento. Já funcionam contas, workspaces e a captura de NFC-e do Amazonas por QR Code, chave de acesso e XML, com busca, revisão, histórico, auditoria, fechamento mensal com pacote para baixar e portal temporário para o contador. O aplicativo vem na próxima etapa.
 >
 > O QR Code e a chave identificam a nota, mas não trazem os itens. Para ter a nota completa, importe o XML.
 
@@ -24,7 +24,11 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build --w
 | https://localhost:28343/docs/ | Documentação da API |
 | http://localhost:28325 | E-mails enviados no ambiente de desenvolvimento |
 
+No primeiro acesso, a página `/setup` cria a conta inicial, com o papel `develop`. Quem chegar primeiro a cria: conclua esse passo antes de expor a instalação na internet.
+
 O navegador alerta sobre o certificado local, que é autoassinado. As migrations são aplicadas quando a API inicia.
+
+Ao atualizar uma instalação anterior, acrescente `APP_SECRET` ao `deployments/docker/.env`, com pelo menos 32 caracteres aleatórios. Instalações novas já o recebem do script.
 
 ## Desenvolver
 

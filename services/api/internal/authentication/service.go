@@ -15,6 +15,7 @@ import (
 	"notax/api/internal/audit"
 	"notax/api/internal/core/apperr"
 	"notax/api/internal/core/identity"
+	"notax/api/internal/core/secret"
 	"notax/api/internal/core/validation"
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/httpx"
@@ -33,6 +34,9 @@ const (
 
 	ClientWeb    = "web"
 	ClientMobile = "mobile"
+
+	// SystemRoleDevelop identifica a conta que concluiu a instalação.
+	SystemRoleDevelop = "develop"
 )
 
 var (
@@ -51,6 +55,7 @@ type User struct {
 	Email         string      `json:"email"`
 	EmailVerified bool        `json:"emailVerified"`
 	CreatedAt     time.Time   `json:"createdAt"`
+	SystemRole    *string     `json:"systemRole"`
 }
 
 type Session struct {
@@ -104,7 +109,23 @@ type RegisterInput struct {
 	ClientType string `json:"clientType"`
 }
 
+// SetupRequired informa se a instalação ainda não tem nenhuma conta.
+func (s *Service) SetupRequired(ctx context.Context) (required bool, err error) {
+	err = s.pool.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM users)`).Scan(&required)
+	return required, err
+}
+
+// Setup cria a primeira conta, com o papel develop. O e-mail é aceito como
+// confirmado, para que a instalação não dependa do SMTP.
+func (s *Service) Setup(ctx context.Context, in RegisterInput) (Issued, error) {
+	return s.createAccount(ctx, in, true)
+}
+
 func (s *Service) Register(ctx context.Context, in RegisterInput) (Issued, error) {
+	return s.createAccount(ctx, in, false)
+}
+
+func (s *Service) createAccount(ctx context.Context, in RegisterInput, setup bool) (Issued, error) {
 	info := httpx.Info(ctx)
 	v := validation.Errors{}
 	in.Name = v.Name("name", in.Name)
@@ -117,11 +138,22 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (Issued, error
 	if err := s.limiter.Allow(ctx, ruleRegisterIP, info.IP); err != nil {
 		return Issued{}, err
 	}
+	done := apperr.New(apperr.KindConflict, "SETUP_DONE", "A instalação já foi concluída. Entre com a sua conta.")
+	required, err := s.SetupRequired(ctx)
+	if err != nil {
+		return Issued{}, err
+	}
+	if setup && !required {
+		return Issued{}, done
+	}
+	if !setup && required {
+		return Issued{}, apperr.New(apperr.KindConflict, "SETUP_REQUIRED", "Conclua a instalação antes de criar outras contas.")
+	}
 	enabled, err := settings.Bool(ctx, s.pool, settings.RegistrationEnabled)
 	if err != nil {
 		return Issued{}, err
 	}
-	if !enabled {
+	if !enabled && !setup {
 		return Issued{}, apperr.New(apperr.KindForbidden, "REGISTRATION_DISABLED", "O cadastro está desativado nesta instalação.")
 	}
 	hash, err := hashPassword(ctx, in.Password)
@@ -132,8 +164,18 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (Issued, error
 	var out Issued
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		u := User{ID: identity.New(), Name: in.Name, Email: in.Email}
-		err := tx.QueryRow(ctx, `INSERT INTO users (id, name, email, password_hash) VALUES ($1, $2, $3, $4) RETURNING created_at`,
-			u.ID, u.Name, u.Email, hash).Scan(&u.CreatedAt)
+		event := "user_registered"
+		if setup {
+			role := SystemRoleDevelop
+			u.SystemRole, u.EmailVerified, event = &role, true, "setup_completed"
+		}
+		err := tx.QueryRow(ctx, `
+			INSERT INTO users (id, name, email, password_hash, system_role, email_verified_at)
+			VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END) RETURNING created_at`,
+			u.ID, u.Name, u.Email, hash, u.SystemRole, u.EmailVerified).Scan(&u.CreatedAt)
+		if database.IsUniqueViolation(err, "users_system_role_key") {
+			return done
+		}
 		if database.IsUniqueViolation(err, "users_email_key") {
 			return apperr.New(apperr.KindConflict, "EMAIL_ALREADY_REGISTERED", "Já existe uma conta com este e-mail.")
 		}
@@ -143,10 +185,12 @@ func (s *Service) Register(ctx context.Context, in RegisterInput) (Issued, error
 		if err := s.createWorkspace(ctx, tx, u.ID, initialWorkspaceName(u.Name), info.IP); err != nil {
 			return err
 		}
-		if err := jobs.Enqueue(ctx, tx, jobEmailVerification, userPayload{u.ID}); err != nil {
-			return err
+		if !u.EmailVerified {
+			if err := jobs.Enqueue(ctx, tx, jobEmailVerification, userPayload{u.ID}); err != nil {
+				return err
+			}
 		}
-		if err := audit.SecurityEvent(ctx, tx, u.ID, "user_registered", info.IP); err != nil {
+		if err := audit.SecurityEvent(ctx, tx, u.ID, event, info.IP); err != nil {
 			return err
 		}
 		out, err = s.issue(ctx, tx, u, in.ClientType)
@@ -189,8 +233,8 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Issued, error) {
 
 	var u User
 	var hash string
-	err := s.pool.QueryRow(ctx, `SELECT id, name, email, email_verified_at IS NOT NULL, created_at, password_hash FROM users WHERE email = $1`, in.Email).
-		Scan(&u.ID, &u.Name, &u.Email, &u.EmailVerified, &u.CreatedAt, &hash)
+	err := s.pool.QueryRow(ctx, `SELECT id, name, email, email_verified_at IS NOT NULL, created_at, system_role, password_hash FROM users WHERE email = $1`, in.Email).
+		Scan(&u.ID, &u.Name, &u.Email, &u.EmailVerified, &u.CreatedAt, &u.SystemRole, &hash)
 	if errors.Is(err, pgx.ErrNoRows) {
 		hash = s.dummyHash
 	} else if err != nil {
@@ -211,11 +255,15 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Issued, error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		// O bloqueio impede criar sessão com uma senha trocada durante o login.
 		var current string
-		if err := tx.QueryRow(ctx, `SELECT password_hash FROM users WHERE id = $1 FOR UPDATE`, u.ID).Scan(&current); err != nil {
+		var suspended bool
+		if err := tx.QueryRow(ctx, `SELECT password_hash, suspended_at IS NOT NULL FROM users WHERE id = $1 FOR UPDATE`, u.ID).Scan(&current, &suspended); err != nil {
 			return err
 		}
 		if current != hash {
 			return apperr.New(apperr.KindUnauthenticated, "INVALID_CREDENTIALS", "E-mail ou senha incorretos.")
+		}
+		if suspended {
+			return apperr.New(apperr.KindForbidden, "ACCOUNT_SUSPENDED", "Esta conta está suspensa. Fale com quem administra a instalação.")
 		}
 		if err := audit.SecurityEvent(ctx, tx, u.ID, "login_succeeded", info.IP); err != nil {
 			return err
@@ -235,7 +283,7 @@ func (s *Service) issue(ctx context.Context, tx pgx.Tx, u User, client string) (
 	if err != nil {
 		return Issued{}, err
 	}
-	token, hash, err := newToken()
+	token, hash, err := secret.New()
 	if err != nil {
 		return Issued{}, err
 	}
@@ -255,11 +303,11 @@ func (s *Service) Authenticate(ctx context.Context, token string) (Principal, er
 	var stale bool
 	err := s.pool.QueryRow(ctx, `
 		SELECT s.id, s.last_seen_at < now() - interval '1 minute',
-		       u.id, u.name, u.email, u.email_verified_at IS NOT NULL, u.created_at
+		       u.id, u.name, u.email, u.email_verified_at IS NOT NULL, u.created_at, u.system_role
 		FROM user_sessions s JOIN users u ON u.id = s.user_id
-		WHERE s.token_hash = $1 AND s.revoked_at IS NULL
-		  AND s.idle_expires_at > now() AND s.absolute_expires_at > now()`, hashToken(token)).
-		Scan(&p.SessionID, &stale, &p.User.ID, &p.User.Name, &p.User.Email, &p.User.EmailVerified, &p.User.CreatedAt)
+		WHERE s.token_hash = $1 AND s.revoked_at IS NULL AND u.suspended_at IS NULL
+		  AND s.idle_expires_at > now() AND s.absolute_expires_at > now()`, secret.Hash(token)).
+		Scan(&p.SessionID, &stale, &p.User.ID, &p.User.Name, &p.User.Email, &p.User.EmailVerified, &p.User.CreatedAt, &p.User.SystemRole)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, apperr.Unauthenticated()
 	}
@@ -286,7 +334,7 @@ func (s *Service) Refresh(ctx context.Context, p Principal, oldToken string) (Is
 	if err != nil {
 		return Issued{}, err
 	}
-	token, hash, err := newToken()
+	token, hash, err := secret.New()
 	if err != nil {
 		return Issued{}, err
 	}
@@ -296,7 +344,7 @@ func (s *Service) Refresh(ctx context.Context, p Principal, oldToken string) (Is
 		       idle_expires_at = LEAST(now() + $2::interval, absolute_expires_at)
 		WHERE id = $3 AND token_hash = $4 AND revoked_at IS NULL
 		  AND idle_expires_at > now() AND absolute_expires_at > now()
-		RETURNING absolute_expires_at`, hash, idle, p.SessionID, hashToken(oldToken)).Scan(&out.ExpiresAt)
+		RETURNING absolute_expires_at`, hash, idle, p.SessionID, secret.Hash(oldToken)).Scan(&out.ExpiresAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Issued{}, apperr.Unauthenticated()
 	}
@@ -421,7 +469,7 @@ func consumeToken(ctx context.Context, tx pgx.Tx, token, purpose string) (identi
 	err := tx.QueryRow(ctx, `
 		UPDATE user_tokens SET used_at = now()
 		WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()
-		RETURNING user_id`, hashToken(token), purpose).Scan(&userID)
+		RETURNING user_id`, secret.Hash(token), purpose).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", apperr.New(apperr.KindUnprocessable, "INVALID_TOKEN", "Este link é inválido ou expirou. Solicite um novo.")
 	}
@@ -434,7 +482,7 @@ func (s *Service) createToken(ctx context.Context, userID identity.ID, purpose, 
 	if err != nil {
 		return "", err
 	}
-	token, hash, err := newToken()
+	token, hash, err := secret.New()
 	if err != nil {
 		return "", err
 	}

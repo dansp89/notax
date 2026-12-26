@@ -18,8 +18,40 @@ tags:
   - { name: Workspaces }
   - { name: Auditoria }
   - { name: Contabilidade, description: 'Consolida o que as notas declaram. Não apura tributos nem créditos.' }
+  - { name: Compartilhamento }
+  - { name: Plataforma, description: 'Administração da instalação, restrita à conta `develop`.' }
+  - { name: Portal do contador, description: 'Acesso somente de leitura a um único pacote.' }
   - { name: NFC-e, description: 'Nesta fase, somente notas emitidas no Amazonas.' }
 paths:
+  /setup:
+    get:
+      tags: [Autenticação]
+      summary: Verificar se falta a primeira conta
+      operationId: getSetup
+      security: []
+      responses:
+        '200':
+          description: Situação da instalação
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [required]
+                properties:
+                  required: { type: boolean }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Autenticação]
+      summary: Criar a primeira conta da instalação
+      description: Só funciona enquanto não existe nenhuma conta. A conta criada recebe o papel `develop`.
+      operationId: setup
+      security: []
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/RegisterInput' } } }
+      responses:
+        '201': { $ref: '#/components/responses/Auth' }
+        default: { $ref: '#/components/responses/Error' }
   /auth/register:
     post:
       tags: [Autenticação]
@@ -167,6 +199,7 @@ paths:
     get:
       tags: [Workspaces]
       summary: Listar workspaces do usuário
+      description: A conta `develop` recebe todos os workspaces da instalação, como proprietária.
       operationId: listWorkspaces
       parameters:
         - $ref: '#/components/parameters/Limit'
@@ -657,6 +690,330 @@ paths:
           description: Pacote
           content: { application/zip: { schema: { type: string, format: binary } } }
         default: { $ref: '#/components/responses/Error' }
+  /accounting/packages/{id}/shares:
+    post:
+      tags: [Compartilhamento]
+      summary: Criar um link para o contador
+      description: |
+        Exige e-mail confirmado. O link aparece somente nesta resposta. Restrito, como as demais rotas de compartilhamento,
+        a proprietários e administradores.
+      operationId: createShare
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ShareInput' } } }
+      responses:
+        '201':
+          description: Link criado
+          content: { application/json: { schema: { $ref: '#/components/schemas/ShareCreated' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /shares:
+    get:
+      tags: [Compartilhamento]
+      summary: Listar compartilhamentos
+      operationId: listShares
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+        - name: periodId
+          in: query
+          schema: { $ref: '#/components/schemas/Ulid' }
+      responses:
+        '200':
+          description: Do mais recente para o mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/Share' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /shares/{id}/revoke:
+    post:
+      tags: [Compartilhamento]
+      summary: Revogar um link
+      description: |
+        Vale na hora, também para quem já entrou. Repetir não tem efeito.
+      operationId: revokeShare
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Link revogado
+          content: { application/json: { schema: { $ref: '#/components/schemas/Share' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /shares/{id}/accesses:
+    get:
+      tags: [Compartilhamento]
+      summary: Consultar os acessos de um link
+      operationId: listShareAccesses
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Do mais recente para o mais antigo
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/ShareAccess' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /public/share-sessions:
+    post:
+      tags: [Portal do contador]
+      summary: Abrir um link
+      description: |
+        Troca o segredo do link por uma sessão no cookie `__Host-notax_share`, que ainda depende do código.
+      operationId: openShare
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, description: Segredo recebido no fragmento do link. }
+      responses:
+        '200':
+          description: Link válido
+          content: { application/json: { schema: { $ref: '#/components/schemas/ShareOpened' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /public/share-otp:
+    post:
+      tags: [Portal do contador]
+      summary: Enviar o código por e-mail
+      description: |
+        Somente o último código vale. Pedidos seguidos recebem 429 com `Retry-After`.
+      operationId: requestShareCode
+      security: [{ shareCookie: [] }]
+      responses:
+        '202':
+          description: Envio agendado
+          content: { application/json: { schema: { $ref: '#/components/schemas/ShareCodeSent' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /public/share-otp/verify:
+    post:
+      tags: [Portal do contador]
+      summary: Informar o código
+      description: |
+        O token da sessão é trocado. Cada entrada conta como um acesso.
+      operationId: verifyShareCode
+      security: [{ shareCookie: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, description: Seis dígitos. }
+      responses:
+        '204': { description: Acesso liberado }
+        default: { $ref: '#/components/responses/Error' }
+  /public/share-sessions/logout:
+    post:
+      tags: [Portal do contador]
+      summary: Encerrar o acesso
+      operationId: leaveShare
+      security: [{ shareCookie: [] }]
+      responses:
+        '204': { description: Sessão encerrada }
+        default: { $ref: '#/components/responses/Error' }
+  /public/accounting-package:
+    get:
+      tags: [Portal do contador]
+      summary: Consultar o pacote
+      operationId: getSharedPackage
+      security: [{ shareCookie: [] }]
+      responses:
+        '200':
+          description: Pacote
+          content: { application/json: { schema: { $ref: '#/components/schemas/SharedPackage' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /public/accounting-package/documents:
+    get:
+      tags: [Portal do contador]
+      summary: Listar as notas do pacote
+      description: |
+        As notas aparecem como estavam no fechamento.
+      operationId: listSharedDocuments
+      security: [{ shareCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Em ordem de emissão
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/SharedDocument' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /public/accounting-package/documents/{id}:
+    get:
+      tags: [Portal do contador]
+      summary: Consultar uma nota do pacote
+      operationId: getSharedDocument
+      security: [{ shareCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Nota com itens, tributos e arquivos
+          content: { application/json: { schema: { $ref: '#/components/schemas/SharedDocumentDetail' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /public/accounting-package/files:
+    get:
+      tags: [Portal do contador]
+      summary: Listar os XML do pacote
+      operationId: listSharedFiles
+      security: [{ shareCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Arquivos originais
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/SharedFile' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /public/accounting-package/files/{id}:
+    get:
+      tags: [Portal do contador]
+      summary: Baixar um XML
+      operationId: downloadSharedFile
+      security: [{ shareCookie: [] }]
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Conteúdo original, sem alterações
+          content: { application/xml: { schema: { type: string, format: binary } } }
+        default: { $ref: '#/components/responses/Error' }
+  /public/accounting-package/download:
+    get:
+      tags: [Portal do contador]
+      summary: Baixar o pacote
+      description: |
+        O hash é conferido antes da entrega.
+      operationId: downloadSharedPackage
+      security: [{ shareCookie: [] }]
+      responses:
+        '200':
+          description: Pacote ZIP
+          content: { application/zip: { schema: { type: string, format: binary } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/settings:
+    get:
+      tags: [Plataforma]
+      summary: Consultar as configurações globais
+      operationId: listPlatformSettings
+      responses:
+        '200':
+          description: Todas as configurações
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/PlatformSetting' } }
+        default: { $ref: '#/components/responses/Error' }
+    patch:
+      tags: [Plataforma]
+      summary: Alterar configurações globais
+      description: Grava todos os valores enviados ou nenhum.
+      operationId: updatePlatformSettings
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [values]
+              properties:
+                values: { type: object, additionalProperties: { type: [integer, boolean] } }
+      responses:
+        '200':
+          description: Todas as configurações
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/PlatformSetting' } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/users:
+    get:
+      tags: [Plataforma]
+      summary: Listar as contas da instalação
+      operationId: listPlatformUsers
+      parameters:
+        - $ref: '#/components/parameters/Limit'
+        - $ref: '#/components/parameters/Cursor'
+      responses:
+        '200':
+          description: Da conta mais recente para a mais antiga
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, nextCursor]
+                properties:
+                  items: { type: array, items: { $ref: '#/components/schemas/PlatformUser' } }
+                  nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/users/{id}/suspend:
+    post:
+      tags: [Plataforma]
+      summary: Suspender uma conta
+      description: Encerra as sessões na hora e impede novos acessos. Não altera os dados da pessoa.
+      operationId: suspendUser
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Conta suspensa
+          content: { application/json: { schema: { $ref: '#/components/schemas/PlatformUser' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/users/{id}/reactivate:
+    post:
+      tags: [Plataforma]
+      summary: Reativar uma conta
+      operationId: reactivateUser
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Conta ativa
+          content: { application/json: { schema: { $ref: '#/components/schemas/PlatformUser' } } }
+        default: { $ref: '#/components/responses/Error' }
   /audit-logs:
     get:
       tags: [Auditoria]
@@ -683,6 +1040,7 @@ components:
   securitySchemes:
     cookieAuth: { type: apiKey, in: cookie, name: __Host-notax_session }
     bearerAuth: { type: http, scheme: bearer }
+    shareCookie: { type: apiKey, in: cookie, name: __Host-notax_share }
   parameters:
     Id:
       name: id
@@ -765,13 +1123,14 @@ components:
       properties: { name: { type: string, minLength: 1, maxLength: 120 } }
     User:
       type: object
-      required: [id, name, email, emailVerified, createdAt]
+      required: [id, name, email, emailVerified, createdAt, systemRole]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         name: { type: string }
         email: { type: string }
         emailVerified: { type: boolean }
         createdAt: { type: string, format: date-time }
+        systemRole: { type: [string, 'null'], enum: [develop, null], description: Papel na instalação. }
     Session:
       type: object
       required: [id, clientType, userAgent, ip, createdAt, lastSeenAt, expiresAt, current]
@@ -1053,6 +1412,123 @@ components:
         summary: { $ref: '#/components/schemas/FiscalPeriodSummary' }
         createdByName: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
+    ShareInput:
+      type: object
+      required: [recipientEmail]
+      properties:
+        recipientEmail: { type: string, format: email, description: Endereço que receberá os códigos. }
+        expiresInDays: { type: integer, minimum: 1, maximum: 90 }
+        maxAccesses: { type: integer, minimum: 1, maximum: 100, description: Quantas vezes é possível entrar com um código. }
+    Share:
+      type: object
+      required: [id, packageId, competence, packageVersion, recipientEmail, status, expiresAt, maxAccesses, accessCount, lastAccessAt, createdByName, createdAt, revokedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        packageId: { $ref: '#/components/schemas/Ulid' }
+        competence: { $ref: '#/components/schemas/Competence' }
+        packageVersion: { type: integer }
+        recipientEmail: { type: string }
+        status: { type: string, enum: [active, revoked, expired, blocked, exhausted], description: '`blocked`: códigos errados demais. `exhausted`: limite de acessos atingido.' }
+        expiresAt: { type: string, format: date-time }
+        maxAccesses: { type: integer }
+        accessCount: { type: integer }
+        lastAccessAt: { type: [string, 'null'], format: date-time }
+        createdByName: { type: [string, 'null'] }
+        createdAt: { type: string, format: date-time }
+        revokedAt: { type: [string, 'null'], format: date-time }
+    ShareCreated:
+      type: object
+      required: [share, url]
+      properties:
+        share: { $ref: '#/components/schemas/Share' }
+        url: { type: string, description: Exibido uma única vez. }
+    ShareAccess:
+      type: object
+      required: [id, action, details, ip, userAgent, createdAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        action: { type: string, examples: [link_opened, code_requested, code_failed, access_granted, document_viewed, file_downloaded, package_downloaded, logged_out] }
+        details: { type: object, additionalProperties: true }
+        ip: { type: string }
+        userAgent: { type: string }
+        createdAt: { type: string, format: date-time }
+    ShareOpened:
+      type: object
+      required: [authenticated, recipient]
+      properties:
+        authenticated: { type: boolean, description: Verdadeiro quando o acesso anterior ainda vale. }
+        recipient: { type: string, description: E-mail parcialmente oculto. }
+    ShareCodeSent:
+      type: object
+      required: [resendAfterSeconds, validForMinutes]
+      properties:
+        resendAfterSeconds: { type: integer }
+        validForMinutes: { type: integer }
+    SharedPackage:
+      type: object
+      required: [competence, version, workspaceName, size, sha256, createdAt, summary, expiresAt]
+      properties:
+        competence: { $ref: '#/components/schemas/Competence' }
+        version: { type: integer }
+        workspaceName: { type: string }
+        size: { type: integer, format: int64 }
+        sha256: { type: string }
+        createdAt: { type: string, format: date-time }
+        summary: { $ref: '#/components/schemas/FiscalPeriodSummary' }
+        expiresAt: { type: string, format: date-time, description: Validade do link. }
+    SharedDocument:
+      allOf:
+        - $ref: '#/components/schemas/DocumentSummary'
+        - type: object
+          required: [pending]
+          properties:
+            pending: { type: array, items: { type: string } }
+    SharedDocumentDetail:
+      allOf:
+        - $ref: '#/components/schemas/DocumentDetail'
+        - type: object
+          required: [pending, files]
+          properties:
+            pending: { type: array, items: { type: string } }
+            files:
+              type: array
+              items:
+                type: object
+                required: [id, name, size, sha256]
+                properties:
+                  id: { $ref: '#/components/schemas/Ulid' }
+                  name: { type: string }
+                  size: { type: integer, format: int64 }
+                  sha256: { type: string }
+    SharedFile:
+      type: object
+      required: [id, documentId, name, size, sha256]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        documentId: { $ref: '#/components/schemas/Ulid' }
+        name: { type: string }
+        size: { type: integer, format: int64 }
+        sha256: { type: string }
+    PlatformSetting:
+      type: object
+      required: [key, value, min, max]
+      properties:
+        key: { type: string }
+        value: { type: [integer, boolean] }
+        min: { type: [integer, 'null'], description: Nulo em valores booleanos. }
+        max: { type: [integer, 'null'] }
+    PlatformUser:
+      type: object
+      required: [id, name, email, emailVerified, systemRole, workspaceCount, createdAt, suspendedAt]
+      properties:
+        id: { $ref: '#/components/schemas/Ulid' }
+        name: { type: string }
+        email: { type: string }
+        emailVerified: { type: boolean }
+        systemRole: { type: [string, 'null'], enum: [develop, null] }
+        workspaceCount: { type: integer }
+        createdAt: { type: string, format: date-time }
+        suspendedAt: { type: [string, 'null'], format: date-time }
     Error:
       type: object
       required: [error]

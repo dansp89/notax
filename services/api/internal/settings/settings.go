@@ -20,22 +20,39 @@ const (
 	SecurityEventsDays       = "retention.security_events_days"
 	FinishedJobsDays         = "retention.finished_jobs_days"
 	IdempotencyHours         = "retention.idempotency_hours"
+	ShareAccessLogsDays      = "retention.share_access_logs_days"
+
+	ShareLinkDays           = "share.link_days"
+	ShareLinkMaxDays        = "share.link_max_days"
+	ShareMaxAccesses        = "share.max_accesses"
+	ShareMaxFailedCodes     = "share.max_failed_codes"
+	ShareOTPMinutes         = "share.otp_minutes"
+	ShareOTPAttempts        = "share.otp_attempts"
+	ShareOTPResendSeconds   = "share.otp_resend_seconds"
+	ShareSessionIdleMinutes = "share.session_idle_minutes"
+	ShareSessionMaxMinutes  = "share.session_max_minutes"
 )
 
 func Bool(ctx context.Context, q database.Querier, key string) (bool, error) {
 	return get[bool](ctx, q, key)
 }
 
-// Duration lê um inteiro positivo e o multiplica pela unidade.
-func Duration(ctx context.Context, q database.Querier, key string, unit time.Duration) (time.Duration, error) {
-	n, err := get[int64](ctx, q, key)
+// Int lê um inteiro positivo.
+func Int(ctx context.Context, q database.Querier, key string) (int, error) {
+	n, err := get[int](ctx, q, key)
 	if err != nil {
 		return 0, err
 	}
 	if n <= 0 {
 		return 0, fmt.Errorf("configuração %s deve ser positiva", key)
 	}
-	return time.Duration(n) * unit, nil
+	return n, nil
+}
+
+// Duration lê um inteiro positivo e o multiplica pela unidade.
+func Duration(ctx context.Context, q database.Querier, key string, unit time.Duration) (time.Duration, error) {
+	n, err := Int(ctx, q, key)
+	return time.Duration(n) * unit, err
 }
 
 // Module devolve a configuração do módulo; a do workspace prevalece sobre a global.

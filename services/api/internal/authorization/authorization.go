@@ -28,11 +28,13 @@ const (
 
 	AccountingRead  Permission = "accounting.read"
 	AccountingClose Permission = "accounting.close"
+	AccountingShare Permission = "accounting.share"
 )
 
 const RoleOwner = "owner"
 
-// Require devolve o papel do usuário. Quem não é membro recebe "não encontrado",
+// Require devolve o papel do usuário. A conta develop age como proprietária de
+// todos os workspaces. Nos demais casos, quem não é membro recebe "não encontrado",
 // para não revelar a existência do workspace.
 func Require(ctx context.Context, q database.Querier, userID, workspaceID identity.ID, perm Permission) (role string, err error) {
 	var allowed bool
@@ -40,8 +42,11 @@ func Require(ctx context.Context, q database.Querier, userID, workspaceID identi
 		SELECT r.code, EXISTS (
 			SELECT 1 FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id
 			WHERE rp.role_id = r.id AND p.code = $3)
-		FROM workspace_members m JOIN roles r ON r.id = m.role_id
-		WHERE m.workspace_id = $1 AND m.user_id = $2`, workspaceID, userID, string(perm)).Scan(&role, &allowed)
+		FROM workspaces w
+		JOIN users u ON u.id = $2
+		LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = u.id
+		JOIN roles r ON CASE WHEN u.system_role = 'develop' THEN r.code = 'owner' ELSE r.id = m.role_id END
+		WHERE w.id = $1`, workspaceID, userID, string(perm)).Scan(&role, &allowed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", apperr.NotFound()
 	}

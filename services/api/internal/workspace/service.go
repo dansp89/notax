@@ -90,8 +90,11 @@ func (s *Service) Create(ctx context.Context, p authentication.Principal, name s
 func (s *Service) List(ctx context.Context, p authentication.Principal, page httpx.Page) (httpx.List[Workspace], error) {
 	rows, err := s.pool.Query(ctx, `
 		SELECT w.id, w.name, r.code, w.created_at
-		FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id JOIN roles r ON r.id = m.role_id
-		WHERE m.user_id = $1 AND w.id > $2::text ORDER BY w.id LIMIT $3`, p.User.ID, page.Cursor, page.Limit+1)
+		FROM workspaces w
+		JOIN users u ON u.id = $1
+		LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = u.id
+		JOIN roles r ON CASE WHEN u.system_role = 'develop' THEN r.code = 'owner' ELSE r.id = m.role_id END
+		WHERE w.id > $2::text ORDER BY w.id LIMIT $3`, p.User.ID, page.Cursor, page.Limit+1)
 	if err != nil {
 		return httpx.List[Workspace]{}, err
 	}

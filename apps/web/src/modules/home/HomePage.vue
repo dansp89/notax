@@ -17,7 +17,10 @@ const resend = () =>
 
 <template>
   <div class="grid grid-cols-1 gap-5">
-    <h1 class="text-2xl font-bold">Olá, {{ session.user?.name }}</h1>
+    <header>
+      <h1 class="text-2xl font-bold">Olá, {{ session.user?.name }}</h1>
+      <RouterLink v-if="session.user?.systemRole === 'develop'" :to="{ name: 'develop' }" class="inline-block py-1 text-sm font-medium text-brand underline-offset-4 hover:underline">Administrar a instalação</RouterLink>
+    </header>
     <UiAlert v-if="session.user && !session.user.emailVerified">
       <p>Confirme seu e-mail pelo link enviado para <strong class="break-all">{{ session.user.email }}</strong>.</p>
       <p v-if="sent" class="mt-2 font-medium">Link enviado novamente.</p>

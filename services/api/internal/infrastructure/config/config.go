@@ -21,6 +21,7 @@ type Config struct {
 	DragonflyAddr     string
 	DragonflyPassword string
 	AppURL            string
+	AppSecret         string // chave dos códigos de acesso
 	TrustProxy        bool
 	FilesDir          string
 	SMTP              SMTP
@@ -33,6 +34,7 @@ func Load() (Config, error) {
 		DragonflyAddr:     os.Getenv("DRAGONFLY_ADDR"),
 		DragonflyPassword: os.Getenv("DRAGONFLY_PASSWORD"),
 		AppURL:            strings.TrimRight(os.Getenv("APP_URL"), "/"),
+		AppSecret:         os.Getenv("APP_SECRET"),
 		TrustProxy:        os.Getenv("TRUST_PROXY") == "true",
 		FilesDir:          os.Getenv("FILES_DIR"),
 		SMTP: SMTP{
@@ -52,6 +54,9 @@ func Load() (Config, error) {
 	}
 	if u, err := url.Parse(c.AppURL); err != nil || u.Scheme != "https" || u.Host == "" {
 		errs = append(errs, errors.New("APP_URL deve ser uma URL https"))
+	}
+	if len(c.AppSecret) < 32 {
+		errs = append(errs, errors.New("APP_SECRET deve ter pelo menos 32 caracteres"))
 	}
 	switch c.SMTP.TLS {
 	case "starttls", "tls", "none":

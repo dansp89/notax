@@ -22,6 +22,10 @@ const logout = () =>
 <template>
   <div class="grid grid-cols-1 gap-5">
     <h1 class="text-2xl font-bold">Configurações</h1>
+    <UiCard v-if="session.user?.systemRole === 'develop'" title="Instalação">
+      <p class="mb-4 text-sm text-muted">Sua conta é a develop: acessa todos os workspaces e administra contas e configurações globais.</p>
+      <UiButton variant="secondary" @click="router.push({ name: 'develop' })">Administrar</UiButton>
+    </UiCard>
     <WorkspaceCard :key="`w-${session.workspaceId}`" />
     <MembersCard v-if="workspace" :key="`m-${session.workspaceId}`" :workspace="workspace" />
     <UiCard v-if="workspace && ['owner', 'admin'].includes(workspace.role)" title="Auditoria">

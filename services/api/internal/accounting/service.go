@@ -121,14 +121,15 @@ func (s *Service) Open(ctx context.Context, a Actor, competence string) (Period,
 	return getPeriod(ctx, s.pool, a.WorkspaceID, id)
 }
 
-var snapshot = pgx.TxOptions{IsoLevel: pgx.RepeatableRead}
+// consistent faz todas as consultas da transação verem o mesmo instante.
+var consistent = pgx.TxOptions{IsoLevel: pgx.RepeatableRead}
 
 func (s *Service) Summary(ctx context.Context, a Actor, id identity.ID) (Review, error) {
 	if err := s.require(ctx, a, authorization.AccountingRead); err != nil {
 		return Review{}, err
 	}
 	var out Review
-	err := pgx.BeginTxFunc(ctx, s.pool, snapshot, func(tx pgx.Tx) error {
+	err := pgx.BeginTxFunc(ctx, s.pool, consistent, func(tx pgx.Tx) error {
 		p, err := getPeriod(ctx, tx, a.WorkspaceID, id)
 		if err != nil {
 			return err
@@ -241,7 +242,7 @@ func (s *Service) Close(ctx context.Context, a Actor, id identity.ID, in CloseIn
 	}
 	var out Period
 	key, stored, ready := "", false, false
-	err := pgx.BeginTxFunc(ctx, s.pool, snapshot, func(tx pgx.Tx) error {
+	err := pgx.BeginTxFunc(ctx, s.pool, consistent, func(tx pgx.Tx) error {
 		var competence, status, workspace string
 		err := tx.QueryRow(ctx, `
 			SELECT p.competence, p.status, w.name FROM fiscal_periods p JOIN workspaces w ON w.id = p.workspace_id
@@ -288,9 +289,9 @@ func (s *Service) Close(ctx context.Context, a Actor, id identity.ID, in CloseIn
 			return err
 		}
 		batch := &pgx.Batch{}
-		for _, d := range b.versions {
-			batch.Queue(`INSERT INTO accounting_package_documents (id, workspace_id, package_id, document_id, document_version) VALUES ($1, $2, $3, $4, $5)`,
-				identity.New(), a.WorkspaceID, b.meta.PackageID, d.id, d.version)
+		for i, d := range b.versions {
+			batch.Queue(`INSERT INTO accounting_package_documents (id, workspace_id, package_id, document_id, document_version, position, snapshot) VALUES ($1, $2, $3, $4, $5, $6, $7)`,
+				identity.New(), a.WorkspaceID, b.meta.PackageID, d.id, d.version, i+1, d.snapshot)
 		}
 		if err := tx.SendBatch(ctx, batch).Close(); err != nil {
 			return err
@@ -393,9 +394,27 @@ func (s *Service) getPackage(ctx context.Context, ws, id identity.ID) (Package, 
 	return p, err
 }
 
-// Download confere o hash do ZIP inteiro antes de começar a entregá-lo.
+// Download entrega o ZIP a um membro do workspace e registra na auditoria.
 func (s *Service) Download(ctx context.Context, a Actor, id identity.ID) (Package, io.ReadCloser, error) {
-	p, err := s.Package(ctx, a, id)
+	if err := s.require(ctx, a, authorization.AccountingRead); err != nil {
+		return Package{}, nil, err
+	}
+	p, r, err := s.OpenPackage(ctx, a.WorkspaceID, id)
+	if err != nil {
+		return p, nil, err
+	}
+	if err := audit.Record(ctx, s.pool, audit.Entry{WorkspaceID: a.WorkspaceID, ActorID: a.UserID, Action: "package.downloaded", EntityType: "accounting_package",
+		EntityID: id, IP: httpx.Info(ctx).IP, Metadata: map[string]any{"competence": p.Competence, "packageVersion": p.Version}}); err != nil {
+		r.Close()
+		return p, nil, err
+	}
+	return p, r, nil
+}
+
+// OpenPackage confere o hash do ZIP inteiro antes de entregá-lo. Não verifica
+// permissões: quem chama já decidiu que o leitor tem acesso ao pacote.
+func (s *Service) OpenPackage(ctx context.Context, ws, id identity.ID) (Package, io.ReadCloser, error) {
+	p, err := s.getPackage(ctx, ws, id)
 	if err != nil {
 		return p, nil, err
 	}
@@ -414,10 +433,6 @@ func (s *Service) Download(ctx context.Context, a Actor, id identity.ID) (Packag
 	}
 	if hex.EncodeToString(h.Sum(nil)) != p.SHA256 {
 		return p, nil, fmt.Errorf("integridade do pacote %s violada", id)
-	}
-	if err := audit.Record(ctx, s.pool, audit.Entry{WorkspaceID: a.WorkspaceID, ActorID: a.UserID, Action: "package.downloaded", EntityType: "accounting_package",
-		EntityID: id, IP: httpx.Info(ctx).IP, Metadata: map[string]any{"competence": p.Competence, "packageVersion": p.Version}}); err != nil {
-		return p, nil, err
 	}
 	r, err := s.files.Open(ctx, key)
 	return p, r, err

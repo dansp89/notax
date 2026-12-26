@@ -55,8 +55,18 @@ type env struct {
 	files string
 }
 
-// setup cria um banco exclusivo por teste, o que permite execução paralela.
+// setup entrega uma instalação já concluída, com uma conta develop sem workspace.
 func setup(t *testing.T) *env {
+	t.Helper()
+	e := setupEmpty(t)
+	if _, err := e.pool.Exec(context.Background(), `INSERT INTO users (id, name, email, password_hash, system_role) VALUES ($1, 'Develop', 'develop@notax.test', 'x', 'develop')`, identity.New()); err != nil {
+		t.Fatal(err)
+	}
+	return e
+}
+
+// setupEmpty cria um banco exclusivo por teste, o que permite execução paralela.
+func setupEmpty(t *testing.T) *env {
 	t.Helper()
 	t.Parallel()
 	dsn, dragonfly := os.Getenv("NOTAX_TEST_DATABASE_URL"), os.Getenv("NOTAX_TEST_DRAGONFLY_ADDR")
@@ -100,7 +110,7 @@ func setup(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { files.Close() })
-	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", TrustProxy: true}, pool, cache, mail, files)
+	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", AppSecret: "chave-usada-somente-nos-testes-da-api", TrustProxy: true}, pool, cache, mail, files)
 	if err != nil {
 		t.Fatal(err)
 	}

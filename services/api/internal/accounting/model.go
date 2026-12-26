@@ -4,6 +4,7 @@ package accounting
 
 import (
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"notax/api/internal/core/decimal"
@@ -86,6 +87,9 @@ type Package struct {
 	CreatedByName *string         `json:"createdByName"`
 	CreatedAt     time.Time       `json:"createdAt"`
 }
+
+// FileName é o nome sugerido no download.
+func (p Package) FileName() string { return fmt.Sprintf("notax-%s-v%d.zip", p.Competence, p.Version) }
 
 // pendencies lista o que falta ou merece conferência em uma nota.
 func pendencies(d documents.Summary) []string {

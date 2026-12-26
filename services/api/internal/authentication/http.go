@@ -76,17 +76,28 @@ type tokenInput struct {
 }
 
 func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
-	handle("POST /auth/register", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
-		var in RegisterInput
-		if err := httpx.DecodeJSON(w, r, &in); err != nil {
-			return err
-		}
-		out, err := s.Register(r.Context(), in)
+	create := func(account func(context.Context, RegisterInput) (Issued, error)) http.HandlerFunc {
+		return httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+			var in RegisterInput
+			if err := httpx.DecodeJSON(w, r, &in); err != nil {
+				return err
+			}
+			out, err := account(r.Context(), in)
+			if err != nil {
+				return err
+			}
+			return respond(w, http.StatusCreated, out, in.ClientType != ClientMobile)
+		})
+	}
+	handle("GET /setup", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		required, err := s.SetupRequired(r.Context())
 		if err != nil {
 			return err
 		}
-		return respond(w, http.StatusCreated, out, in.ClientType != ClientMobile)
+		return httpx.WriteJSON(w, http.StatusOK, map[string]bool{"required": required})
 	}))
+	handle("POST /setup", create(s.Setup))
+	handle("POST /auth/register", create(s.Register))
 	handle("POST /auth/login", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		var in LoginInput
 		if err := httpx.DecodeJSON(w, r, &in); err != nil {

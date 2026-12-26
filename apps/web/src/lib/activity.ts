@@ -13,6 +13,8 @@ const actions: Record<string, string> = {
   'period.closed': 'Fechou o mês',
   'period.reopened': 'Reabriu o mês',
   'package.downloaded': 'Baixou o pacote contábil',
+  'share.created': 'Compartilhou o pacote de',
+  'share.revoked': 'Revogou o compartilhamento de',
   'workspace.created': 'Criou o workspace',
   'workspace.renamed': 'Renomeou o workspace',
   'member.added': 'Adicionou um membro',
