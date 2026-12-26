@@ -10,7 +10,7 @@ func TestEmail(t *testing.T) {
 	if got := e.Email("email", "  Ana@Exemplo.com "); got != "ana@exemplo.com" || len(e) > 0 {
 		t.Fatalf("got %q, %v", got, e)
 	}
-	for _, s := range []string{"", "ana", "Ana <ana@exemplo.com>", "a@b.com\r\nBcc: c@d.com", "a@b.com, c@d.com"} {
+	for _, s := range []string{"ana@exemplo", "", "ana", "Ana <ana@exemplo.com>", "a@b.com\r\nBcc: c@d.com", "a@b.com, c@d.com"} {
 		e := Errors{}
 		if e.Email("email", s); len(e) == 0 {
 			t.Errorf("%q deveria ser inválido", s)

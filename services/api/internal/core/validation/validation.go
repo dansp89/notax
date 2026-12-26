@@ -33,10 +33,12 @@ func (e Errors) Name(field, value string) string {
 	return value
 }
 
+// Email exige um domínio completo: "ana@exemplo" costuma ser erro de digitação.
 func (e Errors) Email(field, value string) string {
 	value = strings.ToLower(strings.TrimSpace(value))
 	addr, err := mail.ParseAddress(value)
-	if err != nil || addr.Address != value || len(value) > 254 || strings.ContainsFunc(value, unicode.IsControl) {
+	_, domain, _ := strings.Cut(value, "@")
+	if err != nil || addr.Address != value || len(value) > 254 || strings.ContainsFunc(value, unicode.IsControl) || !strings.Contains(domain, ".") {
 		e[field] = "Informe um e-mail válido."
 	}
 	return value

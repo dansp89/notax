@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import { UiAlert, UiButton, UiInput } from '@notax/ui'
 import { api } from '../../lib/api'
-import { clearSession } from '../../lib/session'
+import { access, clearSession, loadAccess } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 import { linkToken } from './linkToken'
 
 const password = ref('')
 const done = ref(false)
 const { state, run } = useAction()
+// Sem resposta, só o atalho para pedir outro link deixa de aparecer.
+onMounted(() => loadAccess().catch(() => undefined))
 
 const submit = () =>
   run(async () => {
@@ -31,6 +33,6 @@ const submit = () =>
       <UiButton type="submit" :busy="state.busy">Salvar senha</UiButton>
     </template>
     <UiAlert v-else tone="error">Este link está incompleto. Abra o link recebido por e-mail.</UiAlert>
-    <RouterLink v-if="!done" :to="{ name: 'forgot' }" class="py-2 text-sm font-medium text-brand underline-offset-4 hover:underline">Pedir novo link</RouterLink>
+    <RouterLink v-if="!done && access.passwordResetEnabled" :to="{ name: 'forgot' }" class="py-2 text-sm font-medium text-brand underline-offset-4 hover:underline">Pedir novo link</RouterLink>
   </form>
 </template>

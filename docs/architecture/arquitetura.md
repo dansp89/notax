@@ -301,7 +301,8 @@ A especificação exige estas funções, mas não lista suas rotas:
 ## 19. Decisões de perfil e usuários
 
 - **Foto:** o navegador recorta e reduz; o servidor regrava em JPEG, sem os metadados originais, como a localização. Fica no PostgreSQL, só visível para a própria pessoa.
-- **Identidade visual:** laranja, branco e preto. No símbolo e no nome, "Nota" acompanha o texto (preta no claro, branca no escuro) e o X é laranja. As cores ficam em `apps/web/src/main.css`; textos usam um laranja próprio, por contraste.
+- **Tela de entrada:** a conta develop liga ou desliga "Criar conta" e "Esqueci a senha" em Instalação. A API recusa o que estiver desligado; `GET /setup` informa a tela. Convites e links de acesso enviados pela conta develop continuam valendo.
+- **Identidade visual:** laranja, branco e preto. No símbolo e no nome, "Nota" acompanha o texto (preta no claro, branca no escuro) e o X é laranja, sempre sem fundo atrás. No menu laranja, o X do nome clareia para continuar visível. As cores ficam em `apps/web/src/main.css`; textos usam um laranja próprio, por contraste.
 - **Logotipo do workspace:** mesmo tratamento da foto, mas sem corte e com a transparência do PNG mantida. Todos os membros veem; proprietários e administradores trocam.
 - **Senha:** a troca exige a senha atual, mantém a sessão em uso, encerra as outras e cancela links pendentes. A pessoa recebe um aviso por e-mail.
 - **E-mail:** só muda depois que o link enviado ao novo endereço é aberto. O endereço antigo é avisado.

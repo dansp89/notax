@@ -125,6 +125,24 @@ func (s *Service) SetupRequired(ctx context.Context) (required bool, err error) 
 	return required, err
 }
 
+// Access é o que a tela de entrada pode oferecer a quem não entrou.
+type Access struct {
+	Required             bool `json:"required"`
+	RegistrationEnabled  bool `json:"registrationEnabled"`
+	PasswordResetEnabled bool `json:"passwordResetEnabled"`
+}
+
+func (s *Service) Access(ctx context.Context) (a Access, err error) {
+	if a.Required, err = s.SetupRequired(ctx); err != nil {
+		return a, err
+	}
+	if a.RegistrationEnabled, err = settings.Bool(ctx, s.pool, settings.RegistrationEnabled); err != nil {
+		return a, err
+	}
+	a.PasswordResetEnabled, err = settings.Bool(ctx, s.pool, settings.PasswordResetEnabled)
+	return a, err
+}
+
 // Setup cria a primeira conta, com o papel develop. O e-mail é aceito como
 // confirmado, para que a instalação não dependa do SMTP.
 func (s *Service) Setup(ctx context.Context, in RegisterInput) (Issued, error) {
@@ -412,6 +430,13 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) error 
 	}
 	if err := s.limiter.Allow(ctx, ruleEmailTarget, "reset|"+email); err != nil {
 		return err
+	}
+	enabled, err := settings.Bool(ctx, s.pool, settings.PasswordResetEnabled)
+	if err != nil {
+		return err
+	}
+	if !enabled {
+		return apperr.New(apperr.KindForbidden, "PASSWORD_RESET_DISABLED", "A recuperação de senha está desativada nesta instalação. Peça um link de acesso a quem administra o NotaX.")
 	}
 	return jobs.Enqueue(ctx, s.pool, jobPasswordReset, emailPayload{email})
 }

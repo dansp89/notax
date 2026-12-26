@@ -26,7 +26,7 @@ paths:
   /setup:
     get:
       tags: [Autenticação]
-      summary: Verificar se falta a primeira conta
+      summary: Consultar a situação da instalação e o que a tela de entrada oferece
       operationId: getSetup
       security: []
       responses:
@@ -36,9 +36,11 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [required]
+                required: [required, registrationEnabled, passwordResetEnabled]
                 properties:
-                  required: { type: boolean }
+                  required: { type: boolean, description: Falta criar a primeira conta. }
+                  registrationEnabled: { type: boolean }
+                  passwordResetEnabled: { type: boolean }
         default: { $ref: '#/components/responses/Error' }
     post:
       tags: [Autenticação]
@@ -238,7 +240,7 @@ paths:
     post:
       tags: [Autenticação]
       summary: Solicitar redefinição de senha
-      description: A resposta é a mesma quando não existe conta com o e-mail informado.
+      description: A resposta é a mesma quando não existe conta com o e-mail informado. Falha com `PASSWORD_RESET_DISABLED` quando a instalação desativa a recuperação.
       operationId: requestPasswordReset
       security: []
       requestBody:

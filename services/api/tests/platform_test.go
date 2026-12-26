@@ -102,10 +102,29 @@ func TestPlatformSettings(t *testing.T) {
 	}
 	patch(400, "VALIDATION_FAILED", m{"auth.registration_enabled": false, "share.otp_minutes": 0}) // tudo ou nada
 	e.register()
-	patch(200, "", m{"auth.registration_enabled": false, "share.otp_minutes": 5})
 	c := e.client()
+	access := func(registration, reset bool) {
+		t.Helper()
+		if b := c.expect(200, "", c.do("GET", "/setup", nil)).body; b["registrationEnabled"] != registration || b["passwordResetEnabled"] != reset {
+			t.Errorf("tela de entrada: %v", b)
+		}
+	}
+	access(true, true)
+	patch(200, "", m{"auth.registration_enabled": false, "share.otp_minutes": 5})
+	access(false, true)
+	patch(200, "", m{"auth.password_reset_enabled": false})
+	access(false, false)
+	queued := e.count(`SELECT count(*) FROM jobs`)
+	c.expect(403, "PASSWORD_RESET_DISABLED", c.do("POST", "/auth/password-reset", m{"email": "develop@exemplo.com"}))
+	if n := e.count(`SELECT count(*) FROM jobs`); n != queued {
+		t.Error("a recuperação desativada criou um envio de e-mail")
+	}
+	patch(200, "", m{"auth.password_reset_enabled": true})
+	if r := c.do("POST", "/auth/password-reset", m{"email": "develop@exemplo.com"}); r.status >= 300 {
+		t.Errorf("recuperação religada: %d", r.status)
+	}
 	c.expect(403, "REGISTRATION_DISABLED", c.do("POST", "/auth/register", m{"name": "X", "email": "x@exemplo.com", "password": password}))
-	if n := e.count(`SELECT count(*) FROM audit_logs WHERE action = 'setting.changed'`); n != 1 {
+	if n := e.count(`SELECT count(*) FROM audit_logs WHERE action = 'setting.changed'`); n != 3 {
 		t.Errorf("só a configuração alterada vai para a auditoria: %d", n)
 	}
 }

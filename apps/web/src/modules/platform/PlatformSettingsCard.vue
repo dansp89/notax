@@ -8,7 +8,8 @@ import { useAction } from '../../lib/useAction'
 const props = defineProps<{ title: string; prefix: string }>()
 
 const labels: Record<string, string> = {
-  'auth.registration_enabled': 'Permitir o cadastro de novas contas',
+  'auth.registration_enabled': 'Mostrar "Criar conta" na tela de entrada',
+  'auth.password_reset_enabled': 'Mostrar "Esqueci a senha" na tela de entrada',
   'auth.session_idle_minutes': 'Sessão sem uso (minutos)',
   'auth.session_max_minutes': 'Duração máxima da sessão (minutos)',
   'auth.invite_days': 'Validade dos convites e do primeiro acesso (dias)',
@@ -28,6 +29,10 @@ const labels: Record<string, string> = {
   'share.otp_resend_seconds': 'Espera para reenviar o código (segundos)',
   'share.session_idle_minutes': 'Sessão do contador sem uso (minutos)',
   'share.session_max_minutes': 'Duração máxima da sessão do contador (minutos)',
+}
+const hints: Record<string, string> = {
+  'auth.registration_enabled': 'Desligado, só entra quem você cadastrar ou convidar.',
+  'auth.password_reset_enabled': 'Desligado, só você envia links de acesso, em Usuários. Se esquecer a sua própria senha, não haverá como recuperá-la por aqui.',
 }
 const items = ref<PlatformSetting[]>([])
 const form = reactive<Record<string, string | boolean>>({})
@@ -60,7 +65,10 @@ function save() {
     <form class="grid gap-4" novalidate @submit.prevent="save">
       <label v-for="s in switches" :key="s.key" class="flex min-h-11 cursor-pointer items-center gap-3">
         <input v-model="form[s.key]" type="checkbox" class="size-5 shrink-0 accent-brand" />
-        <span>{{ labels[s.key] ?? s.key }}</span>
+        <span>
+          {{ labels[s.key] ?? s.key }}
+          <span v-if="hints[s.key]" class="block text-sm text-muted">{{ hints[s.key] }}</span>
+        </span>
       </label>
       <div v-if="numbers.length" class="grid items-end gap-4 sm:grid-cols-2">
         <UiInput

@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { setUnauthenticatedHandler } from './lib/api'
-import { clearSession, loadSession, session, setupRequired } from './lib/session'
+import { clearSession, loadAccess, loadSession, session } from './lib/session'
 import { platform } from './lib/platform'
 import { captureLinkToken } from './modules/auth/linkToken'
 
@@ -67,10 +67,13 @@ router.beforeEach(async (to) => {
   if (captureLinkToken(to.hash)) return { path: to.path, hash: '', replace: true }
   if (to.name === 'server') return platform.native ? true : { name: 'home' }
   if (platform.native && !platform.native.server) return { name: 'server' }
+  if (to.name === 'forgot') return (await loadAccess()).passwordResetEnabled ? true : { name: 'login' }
   if (to.meta.open) return true
   if (!session.loaded) await loadSession()
   if (session.user) return to.meta.guest || (to.meta.develop && session.user.systemRole !== 'develop') ? { name: 'home' } : true
-  if (await setupRequired()) return to.name === 'setup' ? true : { name: 'setup' }
+  const { required, registrationEnabled } = await loadAccess()
+  if (required) return to.name === 'setup' ? true : { name: 'setup' }
+  if (to.name === 'register' && !registrationEnabled) return { name: 'login' }
   return to.meta.guest && to.name !== 'setup' ? true : { name: 'login' }
 })
 

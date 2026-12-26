@@ -92,11 +92,11 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
 		})
 	}
 	handle("GET /setup", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
-		required, err := s.SetupRequired(r.Context())
+		access, err := s.Access(r.Context())
 		if err != nil {
 			return err
 		}
-		return httpx.WriteJSON(w, http.StatusOK, map[string]bool{"required": required})
+		return httpx.WriteJSON(w, http.StatusOK, access)
 	}))
 	handle("POST /setup", create(s.Setup))
 	handle("POST /auth/register", create(s.Register))

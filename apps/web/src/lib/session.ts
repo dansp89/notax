@@ -51,11 +51,10 @@ async function restoreProfile(): Promise<boolean> {
   return true
 }
 
-let setupDone = false
-/** Uma instalação concluída não volta atrás: depois disso, não consulta de novo. */
-export async function setupRequired(): Promise<boolean> {
-  if (!setupDone) setupDone = !(await api<{ required: boolean }>('GET', '/setup')).required
-  return !setupDone
+/** O que a tela de entrada oferece; a conta develop decide em Instalação. */
+export const access = reactive({ required: false, registrationEnabled: false, passwordResetEnabled: false })
+export async function loadAccess() {
+  return Object.assign(access, await api<typeof access>('GET', '/setup'))
 }
 
 export async function loadWorkspaces() {
@@ -117,7 +116,6 @@ export async function changeServer(address: string) {
   }
   if (!found) throw new ApiError(0, 'SERVER_NOT_FOUND', 'Não encontramos o NotaX neste endereço. Confira o endereço e sua conexão.')
   clearSession()
-  setupDone = false
   session.loaded = false
   await platform.native?.setServer(url)
 }

@@ -17,12 +17,19 @@ const tabs: { name: string; label: string; icon: IconName }[] = [
   { name: 'periods', label: 'Meses', icon: 'calendar' },
   { name: 'profile', label: 'Perfil', icon: 'user' },
 ]
+/** O brilho do menu acompanha o ponteiro. */
+function glow(event: PointerEvent) {
+  const panel = event.currentTarget as HTMLElement
+  const box = panel.getBoundingClientRect()
+  panel.style.setProperty('--x', `${event.clientX - box.left}px`)
+  panel.style.setProperty('--y', `${event.clientY - box.top}px`)
+}
 watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
 </script>
 
 <template>
   <div class="min-h-dvh md:pl-64">
-    <aside class="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col gap-5 overflow-y-auto border-r border-line bg-surface p-4 md:flex">
+    <aside class="menu-panel fixed inset-y-0 left-0 z-20 hidden w-64 flex-col gap-5 px-4 pt-4 md:flex" @pointermove="glow">
       <BrandMark />
       <SideMenu />
     </aside>
@@ -67,8 +74,8 @@ watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
     </nav>
 
     <!-- O elemento nativo cuida do foco, da tecla Esc e do fundo inerte. -->
-    <dialog ref="drawer" aria-label="Menu" class="drawer md:hidden" @click.self="drawer?.close()">
-      <div class="flex min-h-full flex-col gap-5 p-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))]">
+    <dialog ref="drawer" aria-label="Menu" class="menu-panel drawer md:hidden" @pointermove="glow" @click.self="drawer?.close()">
+      <div class="flex h-full flex-col gap-5 px-4 pt-[calc(1rem+var(--safe-top))]">
         <div class="flex items-center justify-between">
           <BrandMark />
           <IconButton icon="close" label="Fechar menu" @click="drawer?.close()" />

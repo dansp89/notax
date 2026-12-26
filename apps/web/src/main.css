@@ -60,6 +60,7 @@
 }
 
 html {
+  scrollbar-color: var(--brand) transparent; /* herdado por toda área com rolagem */
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
 }
@@ -74,6 +75,40 @@ body:has(dialog[open]) {
   overflow: hidden;
 }
 
+/* Menu laranja. As variáveis trocadas aqui valem para tudo o que está dentro dele. */
+@property --glow {
+  syntax: '<number>';
+  inherits: false;
+  initial-value: 0;
+}
+.menu-panel {
+  --muted: #2e1003;
+  --menu-from: #ea580c;
+  --menu-to: #ff9a4d;
+  --brand-x: #ffffff; /* o X do nome fica direto sobre o laranja */
+  --menu-thumb: #ffffff; /* laranja sumiria sobre o laranja */
+  color: var(--ink);
+  scrollbar-color: var(--menu-thumb) transparent;
+  scrollbar-width: thin;
+  background:
+    radial-gradient(circle 12rem at var(--x, 50%) var(--y, 0), rgb(255 255 255 / calc(var(--glow) * var(--glow-max, 0.38))), transparent),
+    linear-gradient(165deg, var(--menu-from), var(--menu-to));
+}
+.dark .menu-panel {
+  --muted: #ffeadd;
+  --brand-x: #ffb880;
+  --menu-from: #b03a0a;
+  --menu-to: #4a1703;
+  --menu-thumb: var(--brand);
+  --glow-max: 0.07;
+}
+.menu-panel:hover {
+  --glow: 1;
+}
+.menu-panel input:focus {
+  outline-color: var(--ink);
+}
+
 .drawer {
   position: fixed;
   inset: 0 auto 0 0;
@@ -81,16 +116,17 @@ body:has(dialog[open]) {
   height: 100dvh;
   max-height: none;
   margin: 0;
-  overflow-y: auto;
+  overflow: hidden;
   border-radius: 0 1.5rem 1.5rem 0;
-  background: var(--surface);
-  color: var(--ink);
 }
 .drawer::backdrop {
   background: rgb(0 0 0 / 0.45);
 }
 
 @media (prefers-reduced-motion: no-preference) {
+  .menu-panel {
+    transition: --glow 0.3s ease-out;
+  }
   .page-enter {
     animation: page-enter 0.18s ease-out;
   }

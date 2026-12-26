@@ -13,6 +13,7 @@ import (
 
 const (
 	RegistrationEnabled      = "auth.registration_enabled"
+	PasswordResetEnabled     = "auth.password_reset_enabled"
 	SessionIdleMinutes       = "auth.session_idle_minutes"
 	SessionMaxMinutes        = "auth.session_max_minutes"
 	PasswordResetMinutes     = "auth.password_reset_minutes"

@@ -11,7 +11,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Verificar se falta a primeira conta */
+        /** Consultar a situação da instalação e o que a tela de entrada oferece */
         get: operations["getSetup"];
         put?: never;
         /**
@@ -238,7 +238,7 @@ export interface paths {
         put?: never;
         /**
          * Solicitar redefinição de senha
-         * @description A resposta é a mesma quando não existe conta com o e-mail informado.
+         * @description A resposta é a mesma quando não existe conta com o e-mail informado. Falha com `PASSWORD_RESET_DISABLED` quando a instalação desativa a recuperação.
          */
         post: operations["requestPasswordReset"];
         delete?: never;
@@ -1873,7 +1873,10 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description Falta criar a primeira conta. */
                         required: boolean;
+                        registrationEnabled: boolean;
+                        passwordResetEnabled: boolean;
                     };
                 };
             };
