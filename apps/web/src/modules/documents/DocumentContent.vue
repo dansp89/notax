@@ -1,17 +1,20 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { UiCard } from '@notax/ui'
+import IconButton from '../../components/IconButton.vue'
 import type { DocumentDetail } from '../../lib/api'
 import { formatAccessKey, formatCompetence, formatDate, formatDateTime, formatDecimal, formatMoney, formatTaxId, paymentLabel, taxLabel } from '../../lib/labels'
+import SefazLink from './SefazLink.vue'
 
-const props = defineProps<{ document: DocumentDetail }>()
+/** Sem `section`, mostra tudo em sequência. */
+const props = defineProps<{ document: DocumentDetail; section?: 'items' | 'data' }>()
 
 const facts = computed(() => {
   const d = props.document
   const issuer = d.parties.find((p) => p.role === 'issuer')
   const rows: [string, string | null | undefined][] = [
     ['CNPJ/CPF do emitente', d.issuerTaxId && formatTaxId(d.issuerTaxId)],
-    ['Razão social', d.dataSource === 'xml' ? issuer?.name : null],
+    ['Razão social', ['xml', 'sefaz'].includes(d.dataSource) ? issuer?.name : null],
     ['Cidade', issuer?.city && [issuer.city, issuer.uf].filter(Boolean).join(' - ')],
     ['Número e série', `${d.number} / ${d.series}`],
     ['Emissão', d.issueDate && formatDate(d.issueDate)],
@@ -19,15 +22,27 @@ const facts = computed(() => {
     ['Descontos', d.discountAmount && formatMoney(d.discountAmount)],
     ['Tributos aproximados', d.approxTaxesAmount && formatMoney(d.approxTaxesAmount)],
     ['Protocolo de autorização', d.authorizationProtocol],
-    ['Chave de acesso', d.accessKey && formatAccessKey(d.accessKey)],
     ['Capturada em', formatDateTime(d.createdAt)],
   ]
   return rows.filter((r): r is [string, string] => !!r[1])
 })
+
+const copied = ref<boolean>()
+let timer: ReturnType<typeof setTimeout> | undefined
+
+/** Copia sem espaços, como o site da SEFAZ e os sistemas contábeis esperam. */
+function copyKey() {
+  clearTimeout(timer)
+  navigator.clipboard.writeText(props.document.accessKey!).then(
+    () => (copied.value = true),
+    () => (copied.value = false),
+  )
+  timer = setTimeout(() => (copied.value = undefined), 3000)
+}
 </script>
 
 <template>
-  <UiCard v-if="document.items.length" :title="`Itens (${document.items.length})`">
+  <UiCard v-if="section !== 'data' && document.items.length" :title="`Itens (${document.items.length})`">
     <ul class="divide-y divide-line">
       <li v-for="i in document.items" :key="i.id" class="py-3">
         <div class="flex justify-between gap-4">
@@ -51,10 +66,10 @@ const facts = computed(() => {
         </details>
       </li>
     </ul>
-    <p class="mt-3 border-t border-line pt-3 text-sm text-muted">Os tributos são os declarados na nota e não representam créditos.</p>
+    <p v-if="document.dataSource === 'xml'" class="mt-3 border-t border-line pt-3 text-sm text-muted">Os tributos são os declarados na nota e não representam créditos.</p>
   </UiCard>
 
-  <UiCard v-if="document.payments.length" title="Pagamento">
+  <UiCard v-if="section !== 'items' && document.payments.length" title="Pagamento">
     <ul class="grid gap-2">
       <li v-for="p in document.payments" :key="p.position" class="flex justify-between gap-4">
         <span>{{ paymentLabel(p.methodCode) }}</span><span class="tabular-nums">{{ formatMoney(p.amount) }}</span>
@@ -65,11 +80,32 @@ const facts = computed(() => {
     </ul>
   </UiCard>
 
-  <UiCard title="Dados da nota">
+  <UiCard v-if="section !== 'items'" title="Dados da nota">
     <dl class="grid gap-x-6 gap-y-3 sm:grid-cols-[13rem_minmax(0,1fr)]">
       <template v-for="[label, value] in facts" :key="label">
         <dt class="text-sm text-muted sm:py-0.5">{{ label }}</dt>
         <dd class="-mt-2 break-words sm:mt-0">{{ value }}</dd>
+      </template>
+      <template v-if="document.accessKey">
+        <dt class="text-sm text-muted sm:py-0.5">Chave de acesso</dt>
+        <dd class="-mt-2 sm:mt-0">
+          <span class="flex items-center gap-1">
+            <button
+              type="button"
+              title="Copiar chave de acesso"
+              class="min-w-0 cursor-pointer rounded-md text-left break-words select-text hover:text-brand focus-visible:outline-2 focus-visible:outline-brand"
+              @click="copyKey"
+            >
+              {{ formatAccessKey(document.accessKey) }}
+            </button>
+            <IconButton class="-my-2.5" :class="copied && 'text-brand'" :icon="copied ? 'check' : 'copy'" label="Copiar chave de acesso" @click="copyKey" />
+          </span>
+          <p role="status" class="text-sm">
+            <span v-if="copied" class="my-1 inline-block rounded-md bg-brand px-2 py-0.5 font-medium text-on-brand">Chave copiada</span>
+            <span v-else-if="copied === false" class="text-danger">Não foi possível copiar. Selecione a chave acima.</span>
+          </p>
+          <SefazLink v-if="document.pageUrl || document.dataSource === 'xml'" :document="document" />
+        </dd>
       </template>
     </dl>
   </UiCard>

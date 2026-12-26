@@ -1,13 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
-import { qrDecoder } from './decodeQr'
+import { platform } from '../../lib/platform'
+import { frameDecoder } from './decodeQr'
 
 defineProps<{ busy: boolean }>()
 const emit = defineEmits<{ read: [value: string] }>()
 
 const video = useTemplateRef('video')
-const picker = useTemplateRef('picker')
 const active = ref(false)
 const torch = ref<boolean | null>(null) // nulo: aparelho sem lanterna
 const error = ref('')
@@ -25,6 +25,17 @@ onBeforeUnmount(stop)
 
 async function start() {
   stop()
+  const { native } = platform
+  if (native) {
+    error.value = ''
+    try {
+      const value = await native.scan()
+      if (value) emit('read', value)
+    } catch {
+      error.value = 'Não foi possível abrir a câmera. Confira a permissão nas configurações do aparelho ou escolha uma foto do QR Code.'
+    }
+    return
+  }
   const current = ++run
   error.value = ''
   active.value = true
@@ -38,7 +49,7 @@ async function start() {
     if ((track?.getCapabilities?.() as { torch?: boolean } | undefined)?.torch) torch.value = false
     video.value!.srcObject = opened
     await video.value!.play()
-    const decode = await qrDecoder()
+    const decode = frameDecoder()
     while (current === run) {
       const value = await decode(video.value!).catch(() => null)
       if (value && current === run) {
@@ -68,24 +79,6 @@ async function toggleTorch() {
     torch.value = null
   }
 }
-
-async function readImage(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  stop()
-  error.value = ''
-  try {
-    const bitmap = await createImageBitmap(file)
-    const value = await (await qrDecoder())(bitmap)
-    bitmap.close()
-    if (value) emit('read', value)
-    else error.value = 'Nenhum QR Code encontrado na foto. Aproxime o código e evite reflexos.'
-  } catch {
-    error.value = 'Não foi possível ler esta imagem.'
-  }
-}
 </script>
 
 <template>
@@ -97,13 +90,11 @@ async function readImage(event: Event) {
     </div>
     <p v-if="active" class="text-sm text-muted">Enquadre o QR Code impresso na nota.</p>
     <div class="flex flex-wrap gap-3">
-      <UiButton v-if="!active" :busy="busy" @click="start">Abrir câmera</UiButton>
+      <UiButton v-if="!active" :disabled="busy" @click="start">Abrir câmera</UiButton>
       <UiButton v-else variant="secondary" @click="stop">Fechar câmera</UiButton>
       <UiButton v-if="torch !== null" variant="secondary" :aria-pressed="torch" @click="toggleTorch">
         {{ torch ? 'Apagar lanterna' : 'Acender lanterna' }}
       </UiButton>
-      <UiButton variant="secondary" :disabled="busy" @click="picker?.click()">Escolher foto do QR Code</UiButton>
-      <input ref="picker" type="file" accept="image/*" class="hidden" aria-label="Foto do QR Code" @change="readImage" />
     </div>
   </div>
 </template>

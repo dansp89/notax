@@ -44,7 +44,6 @@ const reopen = () => change('/reopen')
 
 <template>
   <div class="grid grid-cols-1 gap-5">
-    <RouterLink :to="{ name: 'periods' }" class="justify-self-start py-1 text-sm font-medium text-brand underline-offset-4 hover:underline">Voltar para fechamentos</RouterLink>
     <UiAlert v-if="state.error && !(period && review)" tone="error">{{ state.error }}</UiAlert>
     <template v-if="period && review">
       <header>

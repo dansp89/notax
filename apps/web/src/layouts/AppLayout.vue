@@ -1,48 +1,77 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { UiCombobox } from '@notax/ui'
-import { selectWorkspace, session } from '../lib/session'
+import { useTemplateRef, watch } from 'vue'
+import { useRoute } from 'vue-router'
+import AppIcon, { type IconName } from '../components/AppIcon.vue'
+import BrandMark from '../components/BrandMark.vue'
+import IconButton from '../components/IconButton.vue'
+import ThemeToggle from '../components/ThemeToggle.vue'
+import { session } from '../lib/session'
+import SideMenu from './SideMenu.vue'
 
-const links = [
-  { to: { name: 'home' }, label: 'Início', icon: 'M3 11 12 4l9 7v9h-6v-6H9v6H3z' },
-  { to: { name: 'capture' }, label: 'Capturar', icon: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8' },
-  { to: { name: 'documents' }, label: 'Cupons', icon: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6' },
-  { to: { name: 'periods' }, label: 'Fechamentos', icon: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4' },
-  { to: { name: 'settings' }, label: 'Configurações', icon: 'M4 7h10m4 0h2M4 17h2m4 0h10M14 4v6M10 14v6' },
+const route = useRoute()
+const drawer = useTemplateRef('drawer')
+const tabs: { name: string; label: string; icon: IconName }[] = [
+  { name: 'home', label: 'Início', icon: 'home' },
+  { name: 'documents', label: 'Cupons', icon: 'receipt' },
+  { name: 'capture', label: 'Capturar', icon: 'scan' },
+  { name: 'periods', label: 'Meses', icon: 'calendar' },
+  { name: 'settings', label: 'Ajustes', icon: 'settings' },
 ]
-const options = computed(() => session.workspaces.map((w) => ({ value: w.id, label: w.name })))
-const selected = computed({ get: () => session.workspaceId, set: selectWorkspace })
+watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
 </script>
 
 <template>
-  <div class="min-h-dvh md:grid md:grid-cols-[15rem_minmax(0,1fr)]">
-    <aside class="flex items-center gap-4 border-b border-line bg-surface p-4 md:flex-col md:items-stretch md:border-r md:border-b-0">
-      <div class="flex items-center gap-2.5">
-        <img src="/favicon.svg" alt="" class="size-8" />
-        <span class="text-lg font-bold">NotaX</span>
-      </div>
-      <UiCombobox v-model="selected" label="Workspace" hide-label :options="options" class="ml-auto w-48 md:ml-0 md:w-full" />
-      <nav
-        aria-label="Principal"
-        class="fixed inset-x-0 bottom-0 z-10 flex border-t border-line bg-surface pb-[env(safe-area-inset-bottom)] md:static md:flex-col md:gap-1 md:border-0 md:pb-0"
-      >
-        <RouterLink
-          v-for="link in links"
-          :key="link.label"
-          :to="link.to"
-          class="flex min-h-14 flex-auto flex-col items-center justify-center gap-1 text-xs font-medium text-muted focus-visible:outline-2 focus-visible:outline-brand md:min-h-11 md:flex-none md:flex-row md:justify-start md:gap-3 md:rounded-lg md:px-3 md:text-sm md:hover:bg-canvas"
-          exact-active-class="!text-brand md:bg-canvas"
-        >
-          <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path :d="link.icon" /></svg>
-          {{ link.label }}
-        </RouterLink>
-      </nav>
+  <div class="min-h-dvh md:pl-64">
+    <aside class="fixed inset-y-0 left-0 z-20 hidden w-64 flex-col gap-5 overflow-y-auto border-r border-line bg-surface p-4 md:flex">
+      <BrandMark />
+      <SideMenu />
     </aside>
-    <main class="mx-auto w-full max-w-3xl px-4 pt-6 pb-24 md:px-8 md:py-10">
+
+    <header class="sticky top-0 z-10 bg-canvas/85 pt-(--safe-top) backdrop-blur-lg">
+      <div class="mx-auto flex h-16 w-full max-w-3xl items-center gap-1 px-2 md:px-6">
+        <RouterLink v-if="route.meta.parent" v-slot="{ navigate }" :to="{ name: route.meta.parent }" custom>
+          <IconButton icon="back" label="Voltar" @click="navigate" />
+        </RouterLink>
+        <IconButton v-else icon="menu" label="Abrir menu" class="md:hidden" aria-haspopup="dialog" @click="drawer?.showModal()" />
+        <component :is="route.meta.detail ? 'p' : 'h1'" class="min-w-0 flex-1 truncate px-2 text-xl font-bold tracking-tight">{{ route.meta.title }}</component>
+        <ThemeToggle />
+      </div>
+    </header>
+
+    <main class="mx-auto w-full max-w-3xl px-4 pt-2 pb-[calc(7.5rem+var(--safe-bottom))] md:px-8 md:pb-12">
       <!-- Trocar de workspace recria a página: dados de um nunca aparecem no outro. -->
       <RouterView v-slot="{ Component }">
-        <component :is="Component" :key="session.workspaceId" />
+        <component :is="Component" :key="session.workspaceId" class="page-enter" />
       </RouterView>
     </main>
+
+    <nav aria-label="Principal" class="fixed inset-x-3 bottom-[max(1.25rem,var(--safe-bottom))] z-10 mx-auto flex max-w-md rounded-3xl border border-line bg-surface px-1.5 shadow-bar select-none md:hidden">
+      <RouterLink
+        v-for="t in tabs"
+        :key="t.name"
+        :to="{ name: t.name }"
+        :aria-current="route.name === t.name || route.meta.parent === t.name ? 'page' : undefined"
+        class="group flex min-h-16 flex-1 flex-col items-center justify-center gap-0.5 rounded-xl text-xs font-medium text-muted transition active:scale-95 focus-visible:outline-2 focus-visible:outline-brand aria-[current]:text-brand"
+      >
+        <span
+          class="grid place-items-center transition"
+          :class="t.name === 'capture' ? '-mt-6 size-14 rounded-2xl bg-brand text-on-brand shadow-float' : 'h-8 w-14 rounded-full group-aria-[current]:bg-brand/12'"
+        >
+          <AppIcon :name="t.icon" />
+        </span>
+        {{ t.label }}
+      </RouterLink>
+    </nav>
+
+    <!-- O elemento nativo cuida do foco, da tecla Esc e do fundo inerte. -->
+    <dialog ref="drawer" aria-label="Menu" class="drawer md:hidden" @click.self="drawer?.close()">
+      <div class="flex min-h-full flex-col gap-5 p-4 pt-[calc(1rem+var(--safe-top))] pb-[calc(1rem+var(--safe-bottom))]">
+        <div class="flex items-center justify-between">
+          <BrandMark />
+          <IconButton icon="close" label="Fechar menu" @click="drawer?.close()" />
+        </div>
+        <SideMenu />
+      </div>
+    </dialog>
   </div>
 </template>

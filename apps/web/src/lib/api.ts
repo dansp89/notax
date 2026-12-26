@@ -1,4 +1,5 @@
 import type { components } from '@notax/contracts'
+import { platform } from './platform'
 
 type Schemas = components['schemas']
 export type User = Schemas['User']
@@ -54,41 +55,61 @@ export function setApiWorkspace(id: string) {
   workspaceId = id
 }
 
-async function request(method: string, path: string, body?: unknown): Promise<Response> {
+export interface RequestOptions {
+  /** Workspace da operação, quando não é o que está aberto. */
+  workspaceId?: string
+  idempotencyKey?: string
+}
+
+async function request(method: string, path: string, body?: unknown, options: RequestOptions = {}): Promise<Response> {
   const headers: Record<string, string> = {}
-  if (workspaceId) headers['X-Workspace-Id'] = workspaceId
+  const scope = options.workspaceId ?? workspaceId
+  if (scope) headers['X-Workspace-Id'] = scope
+  if (options.idempotencyKey) headers['Idempotency-Key'] = options.idempotencyKey
   const form = body instanceof FormData
   if (body !== undefined && !form) headers['Content-Type'] = 'application/json'
+  const { native } = platform
+  if (native?.token) headers['Authorization'] = `Bearer ${native.token}`
   try {
-    return await fetch(`/api/v1${path}`, {
+    return await fetch(`${native?.server ?? ''}/api/v1${path}`, {
       method,
       headers,
       body: form ? body : body === undefined ? undefined : JSON.stringify(body),
+      // Em rede móvel, uma conexão pode ficar parada sem nunca falhar.
+      signal: native && AbortSignal.timeout(60_000),
     })
   } catch {
     throw new ApiError(0, 'NETWORK_ERROR', 'Sem conexão com o servidor. Tente novamente.')
   }
 }
 
-export async function api<T = void>(method: string, path: string, body?: unknown): Promise<T> {
-  return read<T>(await request(method, path, body))
+export async function api<T = void>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
+  return read<T>(await request(method, path, body, options))
 }
 
 /** Baixa um arquivo privado: a autorização vai na requisição, nunca em uma URL. */
 export async function download(path: string, fileName: string) {
   const res = await request('GET', path)
   if (!res.ok) return read<void>(res)
-  const url = URL.createObjectURL(await res.blob())
-  const link = document.createElement('a')
-  link.href = url
-  link.download = fileName
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  await platform.saveFile(await blob(res), fileName)
+}
+
+async function blob(res: Response): Promise<Blob> {
+  try {
+    return await res.blob()
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', 'O download foi interrompido. Tente novamente.')
+  }
 }
 
 async function read<T>(res: Response): Promise<T> {
-  const text = await res.text()
   let data: unknown
+  let text: string
+  try {
+    text = await res.text()
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', 'Sem conexão com o servidor. Tente novamente.')
+  }
   try {
     data = text ? JSON.parse(text) : undefined
   } catch {

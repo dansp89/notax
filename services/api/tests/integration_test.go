@@ -52,6 +52,7 @@ type env struct {
 	pool  *pgxpool.Pool
 	cache *redis.Client
 	mail  *fakeMail
+	pages *fakePages
 	files string
 }
 
@@ -103,18 +104,18 @@ func setupEmpty(t *testing.T) *env {
 	if err := database.Migrate(ctx, pool); err != nil {
 		t.Fatal(err)
 	}
-	mail := &fakeMail{sent: map[string][]string{}}
+	mail, pages := &fakeMail{sent: map[string][]string{}}, &fakePages{}
 	dir := t.TempDir()
 	files, err := storage.OpenLocal(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { files.Close() })
-	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", AppSecret: "chave-usada-somente-nos-testes-da-api", TrustProxy: true}, pool, cache, mail, files)
+	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", AppSecret: "chave-usada-somente-nos-testes-da-api", TrustProxy: true}, pool, cache, mail, files, pages)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t, a, pool, cache, mail, dir}
+	return &env{t, a, pool, cache, mail, pages, dir}
 }
 
 type response struct {

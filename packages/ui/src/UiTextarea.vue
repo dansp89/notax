@@ -17,8 +17,8 @@ const id = useId()
       rows="3"
       :aria-invalid="!!error"
       :aria-describedby="error ? `${id}-note` : undefined"
-      class="w-full rounded-lg border bg-surface px-3 py-2.5 text-base text-ink focus:outline-2 focus:outline-brand"
-      :class="error ? 'border-danger' : 'border-line'"
+      class="w-full rounded-xl border bg-surface px-3 py-2.5 text-base text-ink focus:outline-2 focus:outline-brand"
+      :class="error ? 'border-danger' : 'border-field/60'"
     />
     <p v-if="error" :id="`${id}-note`" class="mt-1.5 text-sm text-danger">{{ error }}</p>
   </div>

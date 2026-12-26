@@ -1,6 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { setUnauthenticatedHandler } from './lib/api'
 import { clearSession, loadSession, session, setupRequired } from './lib/session'
+import { platform } from './lib/platform'
 import { captureLinkToken } from './modules/auth/linkToken'
 
 export const router = createRouter({
@@ -15,6 +16,7 @@ export const router = createRouter({
         { path: '/entrar', name: 'login', component: () => import('./modules/auth/LoginPage.vue'), meta: { guest: true } },
         { path: '/setup', name: 'setup', component: () => import('./modules/auth/SetupPage.vue'), meta: { guest: true } },
         { path: '/cadastro', name: 'register', component: () => import('./modules/auth/RegisterPage.vue'), meta: { guest: true } },
+        { path: '/servidor', name: 'server', component: () => import('./modules/auth/ServerPage.vue'), meta: { open: true } },
         { path: '/recuperar-acesso', name: 'forgot', component: () => import('./modules/auth/ForgotPage.vue'), meta: { open: true } },
         { path: '/redefinir-senha', name: 'reset', component: () => import('./modules/auth/ResetPage.vue'), meta: { open: true } },
         { path: '/confirmar-email', name: 'verify', component: () => import('./modules/auth/VerifyPage.vue'), meta: { open: true } },
@@ -24,15 +26,15 @@ export const router = createRouter({
       path: '/',
       component: () => import('./layouts/AppLayout.vue'),
       children: [
-        { path: '', name: 'home', component: () => import('./modules/home/HomePage.vue') },
-        { path: 'capturar', name: 'capture', component: () => import('./modules/capture/CapturePage.vue') },
-        { path: 'cupons', name: 'documents', component: () => import('./modules/documents/DocumentsPage.vue') },
-        { path: 'cupons/:id', name: 'document', component: () => import('./modules/documents/DocumentPage.vue'), props: true },
-        { path: 'fechamentos', name: 'periods', component: () => import('./modules/accounting/PeriodsPage.vue') },
-        { path: 'fechamentos/:id', name: 'period', component: () => import('./modules/accounting/PeriodPage.vue'), props: true },
-        { path: 'auditoria', name: 'audit', component: () => import('./modules/audit/AuditPage.vue') },
-        { path: 'develop', name: 'develop', component: () => import('./modules/platform/DevelopPage.vue'), meta: { develop: true } },
-        { path: 'configuracoes', name: 'settings', component: () => import('./modules/settings/SettingsPage.vue') },
+        { path: '', name: 'home', component: () => import('./modules/home/HomePage.vue'), meta: { title: 'Início', detail: true } },
+        { path: 'capturar', name: 'capture', component: () => import('./modules/capture/CapturePage.vue'), meta: { title: 'Capturar nota' } },
+        { path: 'cupons', name: 'documents', component: () => import('./modules/documents/DocumentsPage.vue'), meta: { title: 'Cupons' } },
+        { path: 'cupons/:id', name: 'document', component: () => import('./modules/documents/DocumentPage.vue'), props: true, meta: { title: 'Nota', detail: true, parent: 'documents' } },
+        { path: 'fechamentos', name: 'periods', component: () => import('./modules/accounting/PeriodsPage.vue'), meta: { title: 'Fechamentos' } },
+        { path: 'fechamentos/:id', name: 'period', component: () => import('./modules/accounting/PeriodPage.vue'), props: true, meta: { title: 'Fechamento', detail: true, parent: 'periods' } },
+        { path: 'auditoria', name: 'audit', component: () => import('./modules/audit/AuditPage.vue'), meta: { title: 'Auditoria', parent: 'settings' } },
+        { path: 'develop', name: 'develop', component: () => import('./modules/platform/DevelopPage.vue'), meta: { title: 'Instalação', parent: 'settings', develop: true } },
+        { path: 'configuracoes', name: 'settings', component: () => import('./modules/settings/SettingsPage.vue'), meta: { title: 'Configurações' } },
       ],
     },
     {
@@ -50,6 +52,8 @@ export const router = createRouter({
 
 router.beforeEach(async (to) => {
   if (captureLinkToken(to.hash)) return { path: to.path, hash: '', replace: true }
+  if (to.name === 'server') return platform.native ? true : { name: 'home' }
+  if (platform.native && !platform.native.server) return { name: 'server' }
   if (to.meta.open) return true
   if (!session.loaded) await loadSession()
   if (session.user) return to.meta.guest || (to.meta.develop && session.user.systemRole !== 'develop') ? { name: 'home' } : true

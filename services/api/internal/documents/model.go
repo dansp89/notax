@@ -12,6 +12,7 @@ import (
 const (
 	SourceAccessKey = "access_key"
 	SourceQRCode    = "qr_code"
+	SourceSEFAZ     = "sefaz" // página oficial aberta pelo QR Code
 	SourceXML       = "xml"
 
 	StatusIdentified = "identified"
@@ -21,6 +22,9 @@ const (
 	FiscalUnknown    = "unknown"
 	FiscalAuthorized = "authorized"
 
+	StatusSourceXML   = "xml_protocol"
+	StatusSourceSEFAZ = "sefaz_page"
+
 	OutcomeCreated   = "created"
 	OutcomeCompleted = "completed"
 	OutcomeDuplicate = "duplicate"
@@ -29,6 +33,7 @@ const (
 	RoleRecipient = "recipient"
 
 	WarningItemsTotal = "ITEMS_TOTAL_MISMATCH"
+	WarningNotice     = "SEFAZ_NOTICE" // a página oficial traz um aviso que o sistema não interpreta
 )
 
 // Identification é o mínimo conhecido de um documento. Campos nulos são
@@ -43,10 +48,11 @@ type Identification struct {
 	Source               string
 }
 
-// Content são os dados completos lidos do arquivo fiscal.
+// Content são os dados lidos do arquivo fiscal ou da página oficial. O que a
+// fonte não informa fica vazio.
 type Content struct {
-	IssuedAt       time.Time
-	Products       decimal.Decimal
+	IssuedAt       *time.Time
+	Products       *decimal.Decimal
 	Discount       *decimal.Decimal
 	ApproxTaxes    *decimal.Decimal
 	Change         *decimal.Decimal
@@ -60,7 +66,8 @@ type Content struct {
 
 type Authorization struct {
 	Protocol string
-	At       time.Time
+	At       *time.Time
+	Source   string
 }
 
 type Party struct {

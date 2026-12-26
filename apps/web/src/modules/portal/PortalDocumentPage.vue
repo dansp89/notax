@@ -3,7 +3,7 @@ import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
 import { api, ApiError, download, type SharedDocumentDetail } from '../../lib/api'
-import { formatMoney, issuerLabel, pendingLabel } from '../../lib/labels'
+import { authorizationLabel, formatMoney, issuerLabel, pendingLabel } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
 import DocumentContent from '../documents/DocumentContent.vue'
 
@@ -46,7 +46,7 @@ const save = (f: SharedDocumentDetail['files'][number]) => guarded(() => downloa
           <li v-for="p in doc.pending" :key="p">{{ pendingLabel(p) }}</li>
         </ul>
       </UiAlert>
-      <UiAlert v-if="doc.fiscalStatus === 'authorized'">Autorizada, segundo o protocolo contido no XML. A assinatura digital não foi verificada.</UiAlert>
+      <UiAlert v-if="doc.fiscalStatus === 'authorized'">{{ authorizationLabel(doc) }}</UiAlert>
       <DocumentContent :document="doc" />
       <UiCard v-if="doc.files.length" title="XML original">
         <ul class="divide-y divide-line">

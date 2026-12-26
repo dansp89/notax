@@ -192,8 +192,8 @@ func review(ctx context.Context, tx pgx.Tx, ws identity.ID, competence string) (
 	}
 	rows, err := tx.Query(ctx, `
 		SELECT d.issuer_tax_id,
-		       -- O nome vindo do XML prevalece sobre um digitado para o mesmo CNPJ.
-		       (array_agg(COALESCE(p.trade_name, p.name) ORDER BY d.data_source = 'xml' DESC, d.id DESC) FILTER (WHERE COALESCE(p.trade_name, p.name) IS NOT NULL))[1],
+		       -- O nome vindo da nota prevalece sobre um digitado para o mesmo CNPJ.
+		       (array_agg(COALESCE(p.trade_name, p.name) ORDER BY d.data_source IN ('sefaz', 'xml') DESC, d.id DESC) FILTER (WHERE COALESCE(p.trade_name, p.name) IS NOT NULL))[1],
 		       count(*), COALESCE(sum(d.total_amount), 0.00)::text
 		FROM fiscal_documents d LEFT JOIN fiscal_parties p ON p.document_id = d.id AND p.role = 'issuer'
 		WHERE d.workspace_id = $1 AND d.competence = $2

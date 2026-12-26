@@ -10,10 +10,10 @@ withDefaults(
     :type="type"
     :disabled="disabled || busy"
     :aria-busy="busy || undefined"
-    class="inline-flex min-h-11 items-center justify-center rounded-lg px-4 text-sm font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-60"
+    class="inline-flex min-h-12 items-center justify-center rounded-xl px-5 font-semibold transition active:scale-[.97] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand disabled:cursor-not-allowed disabled:opacity-60 disabled:active:scale-100"
     :class="{
       'bg-brand text-on-brand hover:bg-brand-strong': variant === 'primary',
-      'border border-line bg-surface text-ink hover:bg-canvas': variant === 'secondary',
+      'bg-brand/12 text-brand hover:bg-brand/20': variant === 'secondary',
       'text-danger hover:bg-danger/10': variant === 'danger',
     }"
   >

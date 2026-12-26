@@ -4,3 +4,6 @@
 **/.env.*
 .git
 docs
+apps/mobile/android
+apps/mobile/ios
+

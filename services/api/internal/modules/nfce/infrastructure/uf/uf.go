@@ -3,9 +3,11 @@
 package uf
 
 import (
+	"net/url"
 	"slices"
 
 	"notax/api/internal/core/apperr"
+	"notax/api/internal/documents"
 	"notax/api/internal/modules/nfce/domain"
 )
 
@@ -14,6 +16,10 @@ type Adapter interface {
 	CheckQRCode(q domain.QRCode) error
 	// LookupPage é a página oficial, aberta pelo próprio usuário.
 	LookupPage() string
+	// QRCodePage monta o endereço que o QR Code abre, a partir do parâmetro já validado.
+	QRCodePage(params string) string
+	// ParsePage lê a nota exibida nesse endereço.
+	ParsePage(page []byte, key domain.AccessKey) (documents.Identification, documents.Content, error)
 }
 
 var adapters = map[string]Adapter{"13": amazonas{}}
@@ -27,6 +33,9 @@ type amazonas struct{}
 
 var amazonasHosts = []string{"sistemas.sefaz.am.gov.br", "www.sefaz.am.gov.br"}
 
+// PageHosts são os únicos domínios que o servidor consulta.
+var PageHosts = []string{"sistemas.sefaz.am.gov.br"}
+
 func (amazonas) CheckQRCode(q domain.QRCode) error {
 	if !slices.Contains(amazonasHosts, q.Host) {
 		return apperr.New(apperr.KindUnprocessable, "QR_CODE_HOST_NOT_ALLOWED", "O endereço deste QR Code não pertence à SEFAZ do Amazonas.")
@@ -36,4 +45,8 @@ func (amazonas) CheckQRCode(q domain.QRCode) error {
 
 func (amazonas) LookupPage() string {
 	return "https://sistemas.sefaz.am.gov.br/nfceweb/formConsulta.do"
+}
+
+func (amazonas) QRCodePage(params string) string {
+	return "https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp?p=" + url.QueryEscape(params)
 }

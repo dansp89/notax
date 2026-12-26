@@ -406,6 +406,27 @@ export interface paths {
         patch: operations["updateNfce"];
         trace?: never;
     };
+    "/nfce/documents/{id}/retry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Repetir a consulta à SEFAZ
+         * @description Só tem efeito em notas cujo QR Code foi lido e que ainda não foram completadas. A resposta não espera a consulta;
+         *     acompanhe `lookup.status`. Exige a configuração global `nfce.sefaz_lookup`.
+         */
+        post: operations["retryNfceLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/nfce/documents/{id}/history": {
         parameters: {
             query?: never;
@@ -1094,8 +1115,11 @@ export interface components {
              * @example 10.50
              */
             totalAmount: string | null;
-            /** @enum {string} */
-            dataSource: "access_key" | "qr_code" | "xml";
+            /**
+             * @description Origem dos dados. `sefaz` é a página oficial aberta pelo QR Code.
+             * @enum {string}
+             */
+            dataSource: "access_key" | "qr_code" | "sefaz" | "xml";
             /** @enum {string} */
             processingStatus: "identified" | "retrieved" | "reviewed" | "failed";
             /**
@@ -1103,8 +1127,9 @@ export interface components {
              * @enum {string}
              */
             fiscalStatus: "unknown" | "authorized" | "cancelled";
-            fiscalStatusSource: string | null;
-            warnings: "ITEMS_TOTAL_MISMATCH"[];
+            /** @enum {string|null} */
+            fiscalStatusSource: "xml_protocol" | "sefaz_page" | null;
+            warnings: ("ITEMS_TOTAL_MISMATCH" | "SEFAZ_NOTICE")[];
             /** @description Campos preenchidos por uma pessoa, não pela nota. */
             manualFields: ("issueDate" | "totalAmount" | "issuerName")[];
             /** Format: date-time */
@@ -1147,6 +1172,20 @@ export interface components {
             payments: components["schemas"]["DocumentPayment"][];
             /** @description Página oficial para conferência manual. */
             lookupUrl: string | null;
+            /** @description Endereço que abre a própria nota na SEFAZ. Nulo quando o QR Code não foi lido. */
+            pageUrl: string | null;
+            /** @description Consulta à página oficial. Nulo quando nunca houve. */
+            lookup: components["schemas"]["DocumentLookup"] | null;
+        };
+        DocumentLookup: {
+            /** @enum {string} */
+            status: "pending" | "done" | "failed";
+            /** @enum {string|null} */
+            error: "UNAVAILABLE" | "UNEXPECTED_PAGE" | "MISMATCH" | "DISABLED" | null;
+            /** Format: date-time */
+            requestedAt: string;
+            /** Format: date-time */
+            finishedAt: string | null;
         };
         DocumentChanges: {
             version: number;
@@ -2191,6 +2230,31 @@ export interface operations {
         };
         responses: {
             /** @description Nota atualizada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    retryNfceLookup: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nota com o estado da consulta */
             200: {
                 headers: {
                     [name: string]: unknown;

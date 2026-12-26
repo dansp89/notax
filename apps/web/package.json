@@ -13,6 +13,7 @@
     "@notax/contracts": "workspace:*",
     "@notax/ui": "workspace:*",
     "jsqr": "1.4.0",
+    "libheif-js": "1.23.7",
     "vue": "3.5.48",
     "vue-router": "5.7.7"
   },

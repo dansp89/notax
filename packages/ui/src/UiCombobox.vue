@@ -65,7 +65,7 @@ function onEnter(event: KeyboardEvent) {
       :disabled="disabled"
       :value="open ? query : selected"
       :placeholder="selected || 'Selecione'"
-      class="min-h-11 w-full rounded-lg border border-line bg-surface pr-9 pl-3 text-base text-ink placeholder:text-muted focus:outline-2 focus:outline-brand disabled:opacity-60"
+      class="min-h-12 w-full rounded-xl border border-field/60 bg-surface pr-9 pl-3 text-base text-ink placeholder:text-muted focus:outline-2 focus:outline-brand disabled:opacity-60"
       @click="show"
       @input="onInput"
       @blur="open = false"
@@ -74,7 +74,7 @@ function onEnter(event: KeyboardEvent) {
       @keydown.enter="onEnter"
       @keydown.esc="open = false"
     />
-    <span aria-hidden="true" class="pointer-events-none absolute right-3 bottom-0 flex h-11 items-center text-muted">
+    <span aria-hidden="true" class="pointer-events-none absolute right-3 bottom-0 flex h-12 items-center text-muted">
       <svg viewBox="0 0 24 24" class="size-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m6 9 6 6 6-6" /></svg>
     </span>
     <ul
@@ -83,7 +83,7 @@ function onEnter(event: KeyboardEvent) {
       ref="list"
       role="listbox"
       :aria-label="label"
-      class="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-lg border border-line bg-surface py-1 shadow-lg"
+      class="absolute z-20 mt-1 max-h-60 w-full overflow-auto rounded-xl border border-line bg-surface py-1 shadow-lg"
     >
       <li
         v-for="(option, i) in filtered"

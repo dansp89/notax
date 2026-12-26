@@ -480,6 +480,22 @@ paths:
           description: Nota atualizada
           content: { application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } } }
         default: { $ref: '#/components/responses/Error' }
+  /nfce/documents/{id}/retry:
+    post:
+      tags: [NFC-e]
+      summary: Repetir a consulta à SEFAZ
+      description: |
+        Só tem efeito em notas cujo QR Code foi lido e que ainda não foram completadas. A resposta não espera a consulta;
+        acompanhe `lookup.status`. Exige a configuração global `nfce.sefaz_lookup`.
+      operationId: retryNfceLookup
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Nota com o estado da consulta
+          content: { application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } } }
+        default: { $ref: '#/components/responses/Error' }
   /nfce/documents/{id}/history:
     get:
       tags: [NFC-e]
@@ -1200,14 +1216,14 @@ components:
         issueDate: { type: [string, 'null'], format: date, description: Data local escrita na nota. }
         competence: { type: string, examples: ['2026-12'] }
         totalAmount: { type: [string, 'null'], description: Decimal exato, examples: ['10.50'] }
-        dataSource: { type: string, enum: [access_key, qr_code, xml] }
+        dataSource: { type: string, enum: [access_key, qr_code, sefaz, xml], description: Origem dos dados. `sefaz` é a página oficial aberta pelo QR Code. }
         processingStatus: { type: string, enum: [identified, retrieved, reviewed, failed] }
         fiscalStatus:
           type: string
           enum: [unknown, authorized, cancelled]
           description: Situação declarada pela fonte. A assinatura digital do XML não é verificada.
-        fiscalStatusSource: { type: [string, 'null'] }
-        warnings: { type: array, items: { type: string, enum: [ITEMS_TOTAL_MISMATCH] } }
+        fiscalStatusSource: { type: [string, 'null'], enum: [xml_protocol, sefaz_page, null] }
+        warnings: { type: array, items: { type: string, enum: [ITEMS_TOTAL_MISMATCH, SEFAZ_NOTICE] } }
         manualFields:
           type: array
           items: { type: string, enum: [issueDate, totalAmount, issuerName] }
@@ -1217,7 +1233,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/DocumentSummary'
         - type: object
-          required: [issuedAt, productsAmount, discountAmount, approxTaxesAmount, changeAmount, authorizationProtocol, authorizedAt, version, notes, reviewedAt, reviewedByName, parties, items, payments, lookupUrl]
+          required: [issuedAt, productsAmount, discountAmount, approxTaxesAmount, changeAmount, authorizationProtocol, authorizedAt, version, notes, reviewedAt, reviewedByName, parties, items, payments, lookupUrl, pageUrl, lookup]
           properties:
             issuedAt: { type: [string, 'null'], format: date-time }
             productsAmount: { type: [string, 'null'], description: Decimal exato, examples: ['10.50'] }
@@ -1234,6 +1250,20 @@ components:
             items: { type: array, items: { $ref: '#/components/schemas/DocumentItem' } }
             payments: { type: array, items: { $ref: '#/components/schemas/DocumentPayment' } }
             lookupUrl: { type: [string, 'null'], description: Página oficial para conferência manual. }
+            pageUrl: { type: [string, 'null'], description: Endereço que abre a própria nota na SEFAZ. Nulo quando o QR Code não foi lido. }
+            lookup:
+              description: Consulta à página oficial. Nulo quando nunca houve.
+              oneOf:
+                - $ref: '#/components/schemas/DocumentLookup'
+                - type: 'null'
+    DocumentLookup:
+      type: object
+      required: [status, error, requestedAt, finishedAt]
+      properties:
+        status: { type: string, enum: [pending, done, failed] }
+        error: { type: [string, 'null'], enum: [UNAVAILABLE, UNEXPECTED_PAGE, MISMATCH, DISABLED, null] }
+        requestedAt: { type: string, format: date-time }
+        finishedAt: { type: [string, 'null'], format: date-time }
     DocumentChanges:
       type: object
       required: [version]

@@ -38,7 +38,7 @@ const leave = () =>
     <UiCard v-if="items.length" title="Notas" :aria-busy="list.busy">
       <ul class="-my-2 divide-y divide-line">
         <li v-for="d in items" :key="d.id">
-          <RouterLink :to="{ name: 'portal-document', params: { id: d.id } }" class="flex items-center justify-between gap-4 py-3 focus-visible:outline-2 focus-visible:outline-brand">
+          <RouterLink :to="{ name: 'portal-document', params: { id: d.id } }" class="flex items-center justify-between gap-4 rounded-xl py-3 transition active:opacity-60 focus-visible:outline-2 focus-visible:outline-brand">
             <div class="min-w-0">
               <p class="truncate font-medium">{{ issuerLabel(d) }}</p>
               <p class="text-sm text-muted">Nº {{ d.number }} · {{ d.issueDate ? formatDate(d.issueDate) : 'Sem data' }}</p>

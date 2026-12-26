@@ -10,6 +10,7 @@ const labels: Record<string, string> = {
   'auth.session_max_minutes': 'Duração máxima da sessão (minutos)',
   'auth.password_reset_minutes': 'Validade do link de senha (minutos)',
   'auth.email_verification_minutes': 'Validade da confirmação de e-mail (minutos)',
+  'nfce.sefaz_lookup': 'Buscar na SEFAZ os dados das notas capturadas por QR Code',
   'retention.finished_jobs_days': 'Guardar tarefas concluídas (dias)',
   'retention.idempotency_hours': 'Guardar chaves de repetição (horas)',
   'retention.security_events_days': 'Guardar eventos de segurança (dias)',
