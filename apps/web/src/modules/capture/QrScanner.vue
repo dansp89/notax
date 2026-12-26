@@ -2,13 +2,12 @@
 import { onBeforeUnmount, ref, useTemplateRef } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
 import { platform } from '../../lib/platform'
-import { decodePhoto, frameDecoder } from './decodeQr'
+import { frameDecoder } from './decodeQr'
 
 defineProps<{ busy: boolean }>()
 const emit = defineEmits<{ read: [value: string] }>()
 
 const video = useTemplateRef('video')
-const picker = useTemplateRef('picker')
 const active = ref(false)
 const torch = ref<boolean | null>(null) // nulo: aparelho sem lanterna
 const error = ref('')
@@ -80,24 +79,6 @@ async function toggleTorch() {
     torch.value = null
   }
 }
-
-async function readImage(event: Event) {
-  const input = event.target as HTMLInputElement
-  const file = input.files?.[0]
-  input.value = ''
-  if (!file) return
-  stop()
-  error.value = ''
-  try {
-    const bitmap = await createImageBitmap(file)
-    const value = await decodePhoto(bitmap)
-    bitmap.close()
-    if (value) emit('read', value)
-    else error.value = 'Nenhum QR Code encontrado na foto. Aproxime o código e evite reflexos, ou digite a chave de acesso.'
-  } catch {
-    error.value = 'Não foi possível ler esta imagem.'
-  }
-}
 </script>
 
 <template>
@@ -109,13 +90,11 @@ async function readImage(event: Event) {
     </div>
     <p v-if="active" class="text-sm text-muted">Enquadre o QR Code impresso na nota.</p>
     <div class="flex flex-wrap gap-3">
-      <UiButton v-if="!active" :busy="busy" @click="start">Abrir câmera</UiButton>
+      <UiButton v-if="!active" :disabled="busy" @click="start">Abrir câmera</UiButton>
       <UiButton v-else variant="secondary" @click="stop">Fechar câmera</UiButton>
       <UiButton v-if="torch !== null" variant="secondary" :aria-pressed="torch" @click="toggleTorch">
         {{ torch ? 'Apagar lanterna' : 'Acender lanterna' }}
       </UiButton>
-      <UiButton variant="secondary" :disabled="busy" @click="picker?.click()">Escolher foto do QR Code</UiButton>
-      <input ref="picker" type="file" accept="image/*" class="hidden" aria-label="Foto do QR Code" @change="readImage" />
     </div>
   </div>
 </template>

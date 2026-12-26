@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { UiAlert, UiButton, UiCard, UiInput } from '@notax/ui'
 import { api, ApiError, type CaptureResult, type DocumentDetail, type DocumentSummary, type ImportResult } from '../../lib/api'
 import { toBase64 } from '../../lib/base64'
@@ -11,6 +11,9 @@ import { workspace } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 import SefazLink from '../documents/SefazLink.vue'
 import { chunkFiles, isTooLarge } from './chunkFiles'
+import { decodePhoto } from './decodeQr'
+import DropZone from './DropZone.vue'
+import { loadPhoto, PHOTO_TYPES } from './loadPhoto'
 import PendingCard from './PendingCard.vue'
 import QrScanner from './QrScanner.vue'
 
@@ -35,7 +38,7 @@ const messages = { created: 'Nota capturada.', completed: 'Nota já conhecida, a
 const method = ref<Method>('qr')
 const key = ref('')
 const entries = ref<Entry[]>([])
-const files = useTemplateRef('files')
+const progress = ref('')
 const { state, run } = useAction()
 const canCapture = computed(() => workspace.value && workspace.value.role !== 'viewer')
 let next = 0
@@ -67,34 +70,71 @@ function show(result: CaptureResult) {
 // No aplicativo, a nota pode ser aceita agora ou só quando a conexão voltar.
 if (platform.native) onBeforeUnmount(captures.onSent(show))
 
+async function submit(type: 'qr_code' | 'access_key', value: string) {
+  if (platform.native) await captures.capture(type, value)
+  else show(await api<CaptureResult>('POST', '/nfce/captures', { type, value }))
+}
+
 function capture(type: 'qr_code' | 'access_key', value: string) {
   return run(async () => {
-    if (platform.native) await captures.capture(type, value)
-    else show(await api<CaptureResult>('POST', '/nfce/captures', { type, value }))
+    await submit(type, value)
     if (key.value === value) key.value = '' // preserva o que foi digitado durante a espera
   })
 }
 
-function importFiles(event: Event) {
-  const input = event.target as HTMLInputElement
-  const selected = [...(input.files ?? [])]
-  input.value = ''
-  if (!selected.length) return
+const isXml = (f: File) => /\.xml$/i.test(f.name) || /^(text|application)\/xml$/.test(f.type)
+
+/** Fotos e XML podem vir juntos: cada arquivo segue o seu caminho, em qualquer aba. */
+function receive(selected: File[]) {
   return run(async () => {
-    // Arquivos grandes demais não são enviados: poderiam fazer o envio inteiro ser recusado.
-    for (const f of selected.filter(isTooLarge)) add({ title: f.name, message: 'O arquivo passa de 2 MB.', failed: true })
-    const valid = selected.filter((f) => !isTooLarge(f))
-    if (platform.native) return queueFiles(valid)
-    for (const group of chunkFiles(valid)) {
-      const form = new FormData()
-      for (const f of group) form.append('files', f, f.name)
-      const { results } = await api<{ results: ImportResult[] }>('POST', '/nfce/import/xml', form)
-      for (const r of results) {
-        if (r.document && r.outcome) show({ outcome: r.outcome, document: r.document })
-        else add({ title: r.fileName, message: r.error?.message ?? 'Não foi possível importar.', failed: true })
+    const xml = selected.filter(isXml), photos = selected.filter((f) => !isXml(f))
+    try {
+      for (const [i, f] of photos.entries()) {
+        progress.value = photos.length > 1 ? `Lendo foto ${i + 1} de ${photos.length}…` : 'Lendo a foto…'
+        await importPhoto(f)
       }
+      progress.value = 'Importando…'
+      if (xml.length) await importXml(xml)
+    } finally {
+      progress.value = ''
     }
   })
+}
+
+async function importPhoto(file: File) {
+  const failed = (message: string) => void add({ title: file.name || 'Foto', message, failed: true })
+  await new Promise((r) => setTimeout(r, 30)) // deixa a tela mostrar o andamento
+  let value: string | null
+  try {
+    const photo = await loadPhoto(file)
+    value = await decodePhoto(photo).finally(() => photo.close())
+  } catch {
+    return failed('Não foi possível abrir esta foto. Use JPG, PNG, HEIC, AVIF ou WebP.')
+  }
+  if (!value) return failed('Nenhum QR Code encontrado. Aproxime o código e evite reflexos, ou digite a chave de acesso.')
+  try {
+    await submit('qr_code', value)
+  } catch (e) {
+    // A recusa de uma foto não interrompe as demais; sem conexão, todas parariam.
+    if (!(e instanceof ApiError) || e.status !== 422) throw e
+    failed(e.message)
+  }
+}
+
+async function importXml(selected: File[]) {
+  // Arquivos grandes demais não são enviados: poderiam fazer o envio inteiro ser recusado.
+  for (const f of selected.filter(isTooLarge)) add({ title: f.name, message: 'O arquivo passa de 2 MB.', failed: true })
+  const valid = selected.filter((f) => !isTooLarge(f))
+  if (platform.native) return queueFiles(valid)
+  for (const group of chunkFiles(valid)) {
+    const form = new FormData()
+    for (const f of group) form.append('files', f, f.name)
+    const { results } = await api<{ results: ImportResult[] }>('POST', '/nfce/import/xml', form)
+    for (const r of results) {
+      if (r.document && r.outcome) show({ outcome: r.outcome, document: r.document })
+      else add({ title: r.fileName, message: r.error?.message ?? 'Não foi possível importar.', failed: true })
+    }
+  }
 }
 
 async function queueFiles(selected: File[]) {
@@ -129,7 +169,18 @@ async function queueFiles(selected: File[]) {
       </div>
       <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
       <UiCard>
-        <QrScanner v-if="method === 'qr'" :busy="state.busy" @read="capture('qr_code', $event)" />
+        <div v-if="method === 'qr'" class="grid grid-cols-1 gap-4">
+          <DropZone
+            label="Foto do QR Code"
+            title="Enviar fotos dos cupons"
+            hint="JPG, PNG, HEIC, AVIF ou WebP. O QR Code precisa aparecer inteiro e nítido."
+            :accept="PHOTO_TYPES"
+            :busy="state.busy"
+            :busy-text="progress || 'Enviando…'"
+            @files="receive"
+          />
+          <QrScanner :busy="state.busy" @read="capture('qr_code', $event)" />
+        </div>
         <form v-else-if="method === 'key'" class="grid grid-cols-1 gap-4" novalidate @submit.prevent="capture('access_key', key)">
           <UiInput
             v-model="key"
@@ -144,10 +195,15 @@ async function queueFiles(selected: File[]) {
         </form>
         <div v-else class="grid grid-cols-1 gap-4">
           <p class="text-sm text-muted">O XML traz a nota completa: itens, tributos e pagamentos. Peça o arquivo ao estabelecimento.</p>
-          <UiButton class="justify-self-start" :busy="state.busy" @click="files?.click()">
-            {{ state.busy ? 'Importando…' : 'Escolher arquivos XML' }}
-          </UiButton>
-          <input ref="files" type="file" accept=".xml,text/xml,application/xml" multiple class="hidden" aria-label="Arquivos XML" @change="importFiles" />
+          <DropZone
+            label="Arquivos XML"
+            title="Enviar arquivos XML"
+            hint="Vários de uma vez, com até 2 MB cada."
+            accept=".xml,text/xml,application/xml"
+            :busy="state.busy"
+            :busy-text="progress || 'Importando…'"
+            @files="receive"
+          />
         </div>
       </UiCard>
       <PendingCard v-if="platform.native" />

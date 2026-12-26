@@ -296,6 +296,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **O que não é gravado:** consumidor, por privacidade; horários, porque vêm sem fuso; forma de pagamento, porque a página nem sempre a informa.
 - **Avisos e cancelamento:** ainda não vimos uma página assim. Qualquer aviso deixa a situação fiscal em aberto e orienta a conferir no site.
 - **QR Code cortado:** quando o leitor comum falha, os marcadores de canto são reconstruídos (`repairQr.ts`). Funciona com até 2 colunas perdidas e depende da correção de erros do próprio código. Vale para fotos e para a câmera do navegador; o leitor nativo do aplicativo não passa por ele.
+- **Formatos de foto:** o navegador abre JPG, PNG, WebP e AVIF. HEIC, padrão do iPhone, usa `libheif-js` (LGPL-3.0) quando o navegador não o conhece; por isso a política de segurança permite WebAssembly (`wasm-unsafe-eval`), mas não `eval`.
 
 ## 19. Riscos
 

@@ -81,3 +81,5 @@ Ainda não recomendado: backup, restauração e revisão de segurança fazem par
 ## Licença
 
 [MIT](LICENSE)
+
+A leitura de fotos HEIC usa a biblioteca [libheif-js](https://github.com/catdad-experiments/libheif-js), sob a LGPL-3.0. Ela é distribuída sem alterações, em um arquivo separado, carregado só quando uma foto precisa dele.
