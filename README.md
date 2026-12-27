@@ -362,6 +362,8 @@ Para ver os registros da API, em `deployments/docker`: `docker compose logs -f a
 - As alterações importantes ficam na auditoria, com autor e horário.
 - Os registros da aplicação não levam senhas, códigos nem o conteúdo das notas.
 
+Encontrou uma falha? Avise em particular, como explica o [SECURITY.md](SECURITY.md), e não em uma issue pública.
+
 Os cupons podem conter dados pessoais. Quem instala o NotaX responde por eles, inclusive perante a LGPD.
 
 ## Limitações
