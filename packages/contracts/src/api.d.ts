@@ -617,7 +617,12 @@ export interface paths {
         get: operations["getNfce"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Apagar uma nota
+         * @description Apaga a nota só no NotaX; nada é enviado à SEFAZ, e ela pode ser capturada de novo. Exige a competência aberta.
+         *     Pacotes já gerados não mudam. A exclusão fica na auditoria.
+         */
+        delete: operations["deleteNfce"];
         options?: never;
         head?: never;
         /**
@@ -3120,6 +3125,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DocumentDetail"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteNfce: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nota apagada */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };

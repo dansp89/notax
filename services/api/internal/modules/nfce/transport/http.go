@@ -126,6 +126,16 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 		}
 		return httpx.WriteJSON(w, http.StatusOK, out)
 	}))
+	handle("DELETE /nfce/documents/{id}", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		if err := s.Delete(r.Context(), a, id); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
+	}))
 	handle("POST /nfce/documents/{id}/retry", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
 		id, err := httpx.PathID(r, "id")
 		if err != nil {

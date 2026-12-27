@@ -390,3 +390,46 @@ func TestPackageStorageFailures(t *testing.T) {
 	})
 	c.expect(500, "INTERNAL_ERROR", c.in(ws, "GET", "/accounting/packages/"+c.packages(ws)[0].(m)["id"].(string)+"/download", nil))
 }
+
+func TestDeleteDocument(t *testing.T) {
+	e := setup(t)
+	c, other := e.register(), e.register()
+	ws, k := c.workspace(), key("13", 1, "1")
+	xml := nfceXML(k, 1, true)
+	c.upload(ws, xml)
+	list := func() []any { return c.expect(200, "", c.in(ws, "GET", "/nfce/documents", nil)).items() }
+	path := "/nfce/documents/" + list()[0].(m)["id"].(string)
+
+	other.expect(404, "NOT_FOUND", other.in(other.workspace(), "DELETE", path, nil))
+	c.expect(204, "", c.in(ws, "DELETE", path, nil))
+	c.expect(404, "NOT_FOUND", c.in(ws, "DELETE", path, nil))
+	if len(list()) != 0 || e.storedFiles() != 0 {
+		t.Fatal("a nota ou o XML continuam guardados")
+	}
+
+	// Pode ser capturada de novo. Com o mês fechado, não é apagada.
+	c.upload(ws, xml)
+	path = "/nfce/documents/" + list()[0].(m)["id"].(string)
+	period := c.periodPath(ws)
+	c.expect(200, "", c.closePeriod(ws, period))
+	c.expect(409, "PERIOD_CLOSED", c.in(ws, "DELETE", path, nil))
+	before, _ := c.unzip(ws, c.packages(ws)[0].(m))
+
+	// Reaberto, a nota sai, mas o pacote entregue e o XML dele ficam.
+	c.expect(200, "", c.in(ws, "POST", period+"/reopen", nil))
+	c.expect(204, "", c.in(ws, "DELETE", path, nil))
+	after, _ := c.unzip(ws, c.packages(ws)[0].(m))
+	if len(list()) != 0 || len(before) != len(after) || e.storedFiles() != 2 {
+		t.Errorf("%d notas, %d arquivos", len(list()), e.storedFiles())
+	}
+	c.expect(200, "", c.upload(ws, xml))
+	deleted := 0
+	for _, x := range c.expect(200, "", c.in(ws, "GET", "/audit-logs?limit=100", nil)).items() {
+		if x.(m)["action"] == "document.deleted" {
+			deleted++
+		}
+	}
+	if len(list()) != 1 || deleted != 2 {
+		t.Errorf("%d notas, %d exclusões na auditoria", len(list()), deleted)
+	}
+}

@@ -272,6 +272,7 @@ func TestDocumentIsolationAndList(t *testing.T) {
 		t.Error("documento compartilhado entre workspaces")
 	}
 	viewer.expect(200, "", viewer.do("GET", "/nfce/documents/"+id, nil, "X-Workspace-Id", ws))
+	viewer.expect(403, "FORBIDDEN", viewer.do("DELETE", "/nfce/documents/"+id, nil, "X-Workspace-Id", ws))
 	viewer.expect(403, "FORBIDDEN", viewer.capture(ws, "access_key", k))
 
 	page := a.expect(200, "", a.do("GET", "/nfce/documents?limit=1&competence=2026-12", nil, "X-Workspace-Id", ws))

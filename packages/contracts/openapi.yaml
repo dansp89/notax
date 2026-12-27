@@ -764,6 +764,19 @@ paths:
           description: Nota atualizada
           content: { application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } } }
         default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [NFC-e]
+      summary: Apagar uma nota
+      description: |
+        Apaga a nota só no NotaX; nada é enviado à SEFAZ, e ela pode ser capturada de novo. Exige a competência aberta.
+        Pacotes já gerados não mudam. A exclusão fica na auditoria.
+      operationId: deleteNfce
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '204': { description: Nota apagada }
+        default: { $ref: '#/components/responses/Error' }
   /nfce/documents/{id}/retry:
     post:
       tags: [NFC-e]

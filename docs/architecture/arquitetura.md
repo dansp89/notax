@@ -241,6 +241,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Revisão:** marca que alguém conferiu a nota; não altera a situação fiscal. Alterar dados ou receber uma fonte melhor desfaz a revisão.
 - **Edição simultânea:** toda alteração exige a `version` lida. Se outra pessoa salvou antes, a API responde 409.
 - **Histórico e auditoria:** guardam o valor anterior e o novo. O conteúdo das observações não é copiado. O histórico da nota é visível a todos os membros; a auditoria do workspace, com IP, só a proprietários e administradores.
+- **Apagar nota:** quem pode revisar também pode apagar, com o mês aberto. A exclusão vale só no NotaX, fica na auditoria e não altera pacotes já entregues: eles guardam a própria cópia, e o XML usado por um pacote é mantido.
 - **Arquivos:** o SHA-256 é conferido a cada download, que fica registrado. Não há URL pública nem temporária.
 - **Busca:** ignora acentos (extensão `unaccent`) e percorre as notas do workspace sem índice de texto. Se o volume crescer, avaliar `pg_trgm`.
 

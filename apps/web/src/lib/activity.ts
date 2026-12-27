@@ -9,6 +9,7 @@ const actions: Record<string, string> = {
   'document.created': 'Capturou uma nota',
   'document.completed': 'Completou uma nota',
   'document.updated': 'Alterou a nota',
+  'document.deleted': 'Apagou uma nota',
   'document.lookup_completed': 'Recebeu os dados da SEFAZ',
   'document.lookup_failed': 'Consultou a SEFAZ, sem resultado',
   'document.file_downloaded': 'Baixou o arquivo original',
