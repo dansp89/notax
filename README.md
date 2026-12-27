@@ -2,15 +2,45 @@
 
 **Suas notas. Sua organização. Seu controle.**
 
-Plataforma open-source para capturar NFC-e, organizá-las por competência e entregá-las à contabilidade. O NotaX organiza evidências fiscais; não apura tributos nem calcula créditos.
+O NotaX lê os cupons fiscais de compra (NFC-e), busca os dados na SEFAZ, organiza tudo por mês e gera um pacote pronto para a contabilidade. É uma plataforma brasileira, de código aberto, que você instala no seu próprio servidor.
 
-> Em desenvolvimento. Já funcionam contas, workspaces e a captura de NFC-e do Amazonas por QR Code e chave de acesso, com busca, revisão, histórico, auditoria, fechamento mensal com pacote para baixar e portal temporário para o contador. O aplicativo Android captura notas mesmo sem conexão; o projeto iOS existe, mas ainda não foi compilado nem testado.
->
-> Pelo QR Code, os itens e valores vêm da SEFAZ automaticamente. Pela chave digitada, a SEFAZ pede o código de uma imagem. Várias fotos podem ser enviadas de uma vez.
+> **Situação do projeto:** em desenvolvimento. Atende por enquanto **somente NFC-e emitidas no Amazonas**. O NotaX organiza documentos: não apura tributos, não calcula créditos e não substitui o documento fiscal.
 
-## Executar localmente
+## Sumário
 
-Requisito: Docker com Compose.
+- [O que ele faz](#o-que-ele-faz)
+- [Instalação](#instalação)
+- [Primeiros passos](#primeiros-passos)
+- [Como usar](#como-usar)
+- [Papéis e permissões](#papéis-e-permissões)
+- [Configuração](#configuração)
+- [Demonstração](#demonstração)
+- [Backup e restauração](#backup-e-restauração)
+- [Produção](#produção)
+- [Aplicativo móvel](#aplicativo-móvel)
+- [Desenvolvimento](#desenvolvimento)
+- [Problemas comuns](#problemas-comuns)
+- [Segurança e privacidade](#segurança-e-privacidade)
+- [Limitações](#limitações)
+- [Contribuir](#contribuir)
+- [Licença](#licença)
+
+## O que ele faz
+
+- **Captura** por câmera, fotos do QR Code (várias de uma vez) ou chave de acesso.
+- **Dados da SEFAZ-AM:** loja, itens, valores, pagamento e protocolo de autorização.
+- **Organização** por mês, com busca, filtros, revisão, observações e histórico de cada nota.
+- **PDF de cada nota** em dois layouts, NotaX e SEFAZ, com rodapé e identificação lateral opcionais.
+- **Fechamento do mês** em um ZIP com os PDFs, o resumo e planilhas CSV.
+- **Portal do contador:** link temporário, protegido por um código enviado por e-mail.
+- **Vários workspaces**, cada um com suas pessoas, papéis e logotipo.
+- **Busca automática de NF-e** (modelo 55) com certificado digital A1, opcional.
+- **Aplicativo Android** que captura mesmo sem conexão.
+- **Tema claro e escuro**, no computador e no celular.
+
+## Instalação
+
+Requisito: [Docker](https://docs.docker.com/get-docker/) com Compose.
 
 ```bash
 scripts/setup-env.sh   # cria deployments/docker/.env com senhas aleatórias
@@ -21,37 +51,194 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build --w
 | Endereço | Conteúdo |
 |---|---|
 | https://localhost:28343 | Aplicação |
-| https://localhost:28343/docs/ | Documentação da API |
-| http://localhost:28325 | E-mails enviados no ambiente de desenvolvimento |
+| https://localhost:28343/docs/ | Documentação interativa da API |
+| http://localhost:28325 | Caixa de testes: os e-mails param aqui e não chegam às pessoas |
 
-No primeiro acesso, a página `/setup` cria a conta inicial, com o papel `develop`. Quem chegar primeiro a cria: conclua esse passo antes de expor a instalação na internet.
+O navegador alerta sobre o certificado local, que é autoassinado. O banco é preparado sozinho quando a API inicia.
 
-O navegador alerta sobre o certificado local, que é autoassinado. As migrations são aplicadas quando a API inicia.
+### Atualizar
 
-Ao atualizar uma instalação anterior, acrescente `APP_SECRET` ao `deployments/docker/.env`, com pelo menos 32 caracteres aleatórios. Instalações novas já o recebem do script.
+Faça um [backup](#backup-e-restauração), baixe a nova versão e repita o comando `docker compose … up -d --build --wait`. As mudanças no banco são aplicadas na inicialização.
 
-Guarde uma cópia do `APP_SECRET`: ele também cifra os certificados digitais da busca automática de NF-e e a senha do servidor de e-mail, que não abrem sem ele.
+Se a instalação for antiga e não tiver `APP_SECRET`, acrescente-o a `deployments/docker/.env`, com pelo menos 32 caracteres aleatórios.
 
-O servidor de e-mail e os textos das mensagens são configurados em **Instalação → E-mail**, com testes de conexão e de envio. As variáveis `SMTP_*` valem enquanto nada for salvo ali. O cadastro público fica em **Instalação → Acesso**.
+## Primeiros passos
+
+1. Abra `/setup` e crie a conta inicial. Ela recebe o papel **develop**, o mais alto da instalação. Quem chegar primeiro cria essa conta: faça isso antes de expor o endereço na internet.
+2. Em **Instalação → Notas → Captura**, ligue a busca dos dados na SEFAZ. **Ela vem desligada**, e sem ela o QR Code apenas identifica a nota, sem itens nem valores.
+3. Em **Instalação → E-mail**, configure o servidor SMTP e use os botões de teste. Sem isso, o contador não recebe o código de acesso.
+4. Em **Instalação → Acesso**, decida se a tela de entrada mostra "Criar conta" e "Esqueci a senha".
+5. Em **Workspaces**, ajuste o nome e o logotipo, e convide as pessoas.
+
+## Como usar
+
+### 1. Capturar
+
+| Forma | O que acontece |
+|---|---|
+| **Câmera** | Aponte para o QR Code do cupom |
+| **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP |
+| **Chave de acesso** | Digite os 44 caracteres e escolha **Consultar na SEFAZ**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita |
+
+Pelo QR Code, os dados chegam em segundo plano, uma nota por vez. Em um lote de fotos, uma falha não interrompe as demais, e as fotos com problema ficam no topo da lista. O limite é de 120 capturas por minuto; acima disso, o lote espera e continua.
+
+### 2. Conferir
+
+Em **Cupons** estão todas as notas. Cada uma tem os itens, o PDF, os dados, a revisão e o histórico. O que a nota não informou pode ser preenchido à mão e fica marcado como manual. Dados vindos da SEFAZ não são editáveis.
+
+### 3. Fechar o mês
+
+Em **Meses**, confira os totais e as pendências e feche. O NotaX gera um ZIP:
+
+```text
+Minha-Empresa_2026-12_2027-01-05_09h30m00.zip
+└── Minha-Empresa/
+    ├── 00_Resumo_2026-12.pdf
+    ├── 01_Notas_Fiscais/
+    │   ├── 2026-12-10_NFCe-1234_Mercado-Exemplo_BRL-57,90.pdf
+    │   └── Layout_SEFAZ/        as mesmas notas, no formato da SEFAZ
+    ├── 02_Planilhas/            documentos, compras, itens, tributos, pendências e histórico
+    └── manifest.json            hash de cada arquivo
+```
+
+O download pode trazer o layout NotaX, o da SEFAZ ou ambos. Um pacote gerado não muda: para corrigir, reabra o mês e feche de novo, o que cria outra versão.
+
+### 4. Entregar ao contador
+
+Baixe o ZIP ou crie um link temporário. O contador abre o link, recebe um código por e-mail e vê somente aquele pacote, sem precisar de conta. O link tem validade, limite de acessos e pode ser revogado. Cada acesso fica registrado.
+
+## Papéis e permissões
+
+Na instalação:
+
+| Papel | Alcance |
+|---|---|
+| **Develop** | Única. Acessa tudo, administra a instalação e é a única que concede superadministrador e usa a demonstração |
+| **Superadministrador** | Acessa todos os workspaces, as contas e a instalação. Não altera a develop nem outro superadministrador |
+
+Em cada workspace:
+
+| Permissão | Proprietário | Administrador | Membro | Leitor |
+|---|:-:|:-:|:-:|:-:|
+| Consultar notas, meses e pacotes | ✓ | ✓ | ✓ | ✓ |
+| Capturar, revisar e apagar notas | ✓ | ✓ | ✓ | |
+| Fechar e reabrir meses | ✓ | ✓ | | |
+| Compartilhar com a contabilidade | ✓ | ✓ | | |
+| Alterar o workspace e ver a auditoria | ✓ | ✓ | | |
+| Definir quem acessa | ✓ | | | |
+
+Uma pessoa pode participar de vários workspaces, com um papel diferente em cada um.
+
+## Configuração
+
+### Pela tela
+
+Em **Instalação**, para a develop e os superadministradores:
+
+| Aba | O que configura |
+|---|---|
+| **Acesso** | Cadastro público, recuperação de senha, sessões e validade dos links e convites |
+| **E-mail** | Servidor SMTP, testes de conexão e envio, e textos das mensagens com prévia |
+| **Notas** | Busca dos dados na SEFAZ e busca automática de NF-e |
+| **Contador** | Validade, limites e códigos do portal |
+| **Retenção** | Por quanto tempo guardar registros |
+| **Demo** | Dados de demonstração, só para a develop |
+
+O texto do rodapé e a identificação lateral dos PDFs são configurados em cada workspace.
+
+### Por variáveis de ambiente
+
+Ficam em `deployments/docker/.env`. O modelo é o `.env.example`.
+
+| Variável | Uso |
+|---|---|
+| `POSTGRES_PASSWORD`, `DRAGONFLY_PASSWORD` | Senhas internas. Só letras e números |
+| `APP_SECRET` | Pelo menos 32 caracteres. Protege os códigos do contador e cifra os certificados digitais e a senha do SMTP |
+| `SITE_ADDRESS`, `APP_URL` | Domínio e endereço público, com `https://` |
+| `BIND_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT` | Onde o proxy escuta. Padrão: `127.0.0.1`, 28380 e 28343 |
+| `MAILPIT_PORT` | Porta da caixa de testes. Padrão: 28325 |
+| `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Servidor de e-mail usado enquanto nada for salvo na tela. `SMTP_TLS` aceita `starttls`, `tls` ou `none` |
+
+**Guarde uma cópia do `APP_SECRET`.** Se ele mudar, será preciso cadastrar de novo os certificados e a senha do SMTP.
 
 ## Demonstração
 
+Cria contas, workspaces, notas, meses e links fictícios, para mostrar ou testar o sistema. A conta develop faz isso em **Instalação → Demo**, ou pelo terminal:
+
 ```bash
-scripts/demo.sh criar      # cria contas, workspaces, notas, meses e links fictícios
+scripts/demo.sh criar      # cria e mostra as contas, com uma senha sorteada
 scripts/demo.sh ver        # mostra se existe e o que contém
 scripts/demo.sh recriar    # apaga e cria de novo, com as datas de hoje
-scripts/demo.sh apagar     # apaga tudo do demo, e só dele
+scripts/demo.sh apagar     # apaga tudo da demonstração, e só dela
 ```
 
-A conta develop também cria, recria e apaga a demonstração em **Instalação → Demo**. Os superadministradores não têm essa opção.
+- `--senha` define a senha das contas, com pelo menos 10 caracteres.
+- Se uma conta real tiver incluído notas em um workspace da demonstração, `apagar` para e avisa. `--forcar` apaga essas notas também.
+- Nada é consultado na SEFAZ, e nenhuma conta fictícia administra a instalação.
 
-`criar` mostra as contas e uma senha sorteada; `--senha` define outra. As contas usam o domínio reservado `demo.notax.example`, nenhuma administra a instalação, e nada é enviado à SEFAZ nem por e-mail. O certificado digital fica de fora, porque um fictício não funciona.
+## Backup e restauração
 
-`apagar` para se uma conta real tiver incluído notas em um workspace do demo; `--forcar` as apaga também. Dados de workspaces reais nunca são apagados.
+São necessárias três partes: o banco, os arquivos e o `.env`, sem o qual os dados cifrados não abrem. Execute em `deployments/docker`:
 
-## Desenvolver
+```bash
+umask 077
+docker compose exec -T postgres pg_dump -U notax -Fc notax > notax.dump
+docker run --rm -v notax_fiscal_files:/data:ro alpine tar -cz -C /data . > notax-arquivos.tar.gz
+cp .env notax.env
+```
 
-Requisito adicional: [Bun](https://bun.sh). O Go roda em contêiner.
+Guarde as três cópias fora do servidor e em local protegido: elas contêm dados fiscais e senhas.
+
+Para restaurar em uma instalação com o mesmo `.env`. **O conteúdo atual do banco é substituído:**
+
+```bash
+docker compose stop api
+docker compose exec -T postgres pg_restore -U notax -d notax --clean --if-exists < notax.dump
+docker run --rm -i -v notax_fiscal_files:/data alpine tar -xz -C /data < notax-arquivos.tar.gz
+docker compose start api
+```
+
+Não há backup automático: agende esses comandos no servidor.
+
+## Produção
+
+O projeto ainda não passou por uma revisão de segurança independente. Se for usá-lo assim mesmo:
+
+1. Aponte um domínio para o servidor e libere as portas 80 e 443.
+2. No `.env`, defina `SITE_ADDRESS=notas.exemplo.com`, `APP_URL=https://notas.exemplo.com`, `BIND_ADDRESS=0.0.0.0`, `HTTP_PORT=80`, `HTTPS_PORT=443` e as variáveis `SMTP_*`. O certificado HTTPS é emitido automaticamente.
+3. Suba **sem** o arquivo de desenvolvimento, que desviaria os e-mails para a caixa de testes:
+
+   ```bash
+   docker compose up -d --build --wait
+   ```
+
+4. Crie logo a conta inicial em `/setup`.
+5. Agende o backup e teste uma restauração.
+
+## Aplicativo móvel
+
+```bash
+scripts/build-android.sh            # APK de desenvolvimento
+scripts/build-android.sh release    # AAB para a loja
+```
+
+Requer Docker e [Bun](https://bun.sh). O resultado fica em `apps/mobile/android/app/build/outputs`. Funciona a partir do Android 8.
+
+- **Servidor:** na primeira abertura, o aplicativo pede o endereço, que precisa usar HTTPS com certificado válido. `NOTAX_SERVER=https://…` na compilação já deixa um endereço definido.
+- **Sem conexão:** as capturas ficam no aparelho e são enviadas quando a conexão volta, com o aplicativo aberto.
+- **Assinatura:** para a loja, defina `NOTAX_KEYSTORE`, `NOTAX_KEYSTORE_PASSWORD`, `NOTAX_KEY_ALIAS` e `NOTAX_KEY_PASSWORD`. Nunca coloque a chave no repositório.
+
+Para testar com o ambiente local em um aparelho ligado por USB:
+
+1. Em `deployments/docker`, extraia o certificado: `docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt notax-ca.crt`
+2. Copie-o para o aparelho e instale-o como certificado de CA nas configurações de segurança. Só a versão de desenvolvimento o aceita.
+3. Execute `adb reverse tcp:28343 tcp:28343` e use o endereço `https://localhost:28343`.
+
+O projeto iOS existe, mas ainda não foi compilado nem testado. Ele exige um Mac com Xcode: rode `bun run --cwd apps/mobile sync` e abra `apps/mobile/ios/App/App.xcodeproj`.
+
+## Desenvolvimento
+
+Requisitos: Docker e [Bun](https://bun.sh). O Go roda em contêiner.
 
 ```bash
 bun install
@@ -61,41 +248,67 @@ scripts/test-api.sh    # testes da API com PostgreSQL e Dragonfly descartáveis
 bun run contracts      # gera os tipos após alterar packages/contracts/openapi.yaml
 ```
 
-## Aplicativo
+`scripts/test-api.sh -run NomeDoTeste` executa só uma parte.
 
-```bash
-scripts/build-android.sh            # APK de desenvolvimento
-scripts/build-android.sh release    # AAB para a loja
-```
-
-O resultado fica em `apps/mobile/android/app/build/outputs`. Na primeira abertura, o aplicativo pede o endereço do servidor, que precisa usar HTTPS com certificado válido. `NOTAX_SERVER=https://…` já deixa um endereço definido.
-
-Para assinar a versão da loja, defina `NOTAX_KEYSTORE`, `NOTAX_KEYSTORE_PASSWORD`, `NOTAX_KEY_ALIAS` e `NOTAX_KEY_PASSWORD`. Nunca coloque a chave no repositório.
-
-Para testar com o ambiente local em um aparelho ligado por USB:
-
-1. Extraia o certificado: `docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt notax-ca.crt`
-2. Copie-o para o aparelho e instale-o como certificado de CA nas configurações de segurança. Só a versão de desenvolvimento o aceita.
-3. Execute `adb reverse tcp:28343 tcp:28343` e use o endereço `https://localhost:28343`.
-
-O iOS exige um Mac com Xcode: `bun run --cwd apps/mobile sync` e depois abra `apps/mobile/ios/App/App.xcodeproj`.
-
-## Estrutura
+| Camada | Tecnologia |
+|---|---|
+| API | Go 1.26, em um monólito modular |
+| Interface | Vue 3, TypeScript e Tailwind CSS 4 |
+| Aplicativo | Capacitor, com as mesmas telas da web |
+| Dados | PostgreSQL 18, com Dragonfly para limites de uso |
+| Entrega | Docker Compose e Caddy |
+| Contrato | OpenAPI, publicado com Scalar |
 
 | Diretório | Conteúdo |
 |---|---|
-| `services/api` | API em Go e migrations |
-| `apps/web` | Interface em Vue 3 |
-| `apps/mobile` | Aplicativo Capacitor, com as mesmas telas |
+| `services/api` | API, regras fiscais e migrations |
+| `apps/web` | Interface |
+| `apps/mobile` | Aplicativo Android e iOS |
 | `packages/contracts` | Contrato OpenAPI e tipos gerados |
 | `packages/ui` | Componentes reutilizáveis |
 | `deployments/docker` | Compose, imagens e proxy |
+| `docs/architecture` | Decisões de arquitetura |
+| `scripts` | Instalação, demonstração, testes e compilação |
 
-Leia também a [arquitetura](docs/architecture/arquitetura.md).
+As decisões técnicas e os motivos de cada uma estão na [arquitetura](docs/architecture/arquitetura.md).
 
-## Produção
+## Problemas comuns
 
-Ainda não recomendado: backup, restauração e revisão de segurança fazem parte das próximas etapas.
+| Sintoma | O que fazer |
+|---|---|
+| A nota fica como "Só identificada" | Confira se a busca na SEFAZ está ligada em **Instalação → Notas → Captura**. Na nota, use **Buscar de novo na SEFAZ** |
+| "Nenhum QR Code encontrado" | Aproxime o código, evite reflexos ou digite a chave de acesso |
+| O e-mail não chega | Veja em **Instalação → E-mail** qual servidor está em uso e envie um teste. No ambiente de desenvolvimento, os e-mails ficam em http://localhost:28325 |
+| A nota é de outro estado | Ainda não é atendida |
+| O aplicativo não encontra o servidor | O endereço precisa usar HTTPS com certificado válido e ser acessível pelo celular |
+| O mês não aceita alterações | Ele está fechado. Reabra-o em **Meses** |
+
+Para ver os registros da API, em `deployments/docker`: `docker compose logs -f api`.
+
+## Segurança e privacidade
+
+- Senhas são guardadas só como hash. Certificados digitais e a senha do SMTP ficam cifrados.
+- Os arquivos fiscais são privados e só saem com autorização.
+- Links e códigos valem por tempo limitado, e o banco guarda apenas o hash do segredo.
+- As alterações importantes ficam na auditoria, com autor e horário.
+- Os registros da aplicação não levam senhas, códigos nem o conteúdo das notas.
+
+Os cupons podem conter dados pessoais. Quem instala o NotaX responde por eles, inclusive perante a LGPD.
+
+## Limitações
+
+- Só NFC-e do Amazonas. A NF-e entra apenas pela busca automática com certificado digital.
+- Pela chave digitada, a SEFAZ-AM exige o código da imagem. O NotaX não contorna essa verificação.
+- A consulta depende do site da SEFAZ-AM, que pode mudar ou ficar fora do ar. As condições de uso automatizado ainda não foram confirmadas com o órgão.
+- A leitura do cupom inteiro por foto não existe: é preciso que o QR Code esteja legível.
+- São no máximo 5.000 notas por fechamento.
+
+## Contribuir
+
+1. Crie um ramo e faça uma mudança por vez.
+2. Acrescente testes e rode `bun run check` e `scripts/test-api.sh`.
+3. Se mudar a API, atualize `packages/contracts/openapi.yaml` e rode `bun run contracts`.
+4. Use somente dados fictícios em testes e exemplos. Nunca inclua notas, certificados ou senhas reais.
 
 ## Licença
 

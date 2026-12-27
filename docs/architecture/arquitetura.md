@@ -1,6 +1,6 @@
 # Arquitetura do NotaX
 
-Status: **aprovada em 26/12/2026** · Etapas 1 a 6 implementadas; no mobile, o iOS ainda não foi compilado
+Status: **aprovada em 26/12/2026** · Etapas 1 a 6 implementadas; no mobile, o iOS ainda não foi compilado · Visão geral e instalação: [README](../../README.md)
 
 ## 1. Escopo do MVP
 
@@ -8,7 +8,7 @@ Status: **aprovada em 26/12/2026** · Etapas 1 a 6 implementadas; no mobile, o i
 - Captura por QR Code, chave de acesso e XML.
 - Fechamento mensal, pacote contábil e portal do contador.
 - NFS-e e outras UFs entram depois, por pontos de extensão. A NF-e entra só pela busca automática (seção 20).
-- Fotografia com OCR fica para depois do MVP. Elas constam no escopo da especificação, mas não no roadmap nem nos critérios de aceitação.
+- A leitura do cupom inteiro por fotografia (OCR) fica para depois do MVP.
 
 ## 2. Consulta na SEFAZ-AM
 
@@ -114,7 +114,7 @@ deployments/docker/
 docs/
 ```
 
-**Diferença em relação à especificação:** `packages/fiscal-core`, `nfce`, `nfe`, `nfse` e `document-reader` não serão criados, pois duplicariam regras que pertencem ao Go. `database/migrations` também não, para manter um só local.
+**Diferença em relação à especificação inicial:** `packages/fiscal-core`, `nfce`, `nfe`, `nfse` e `document-reader` não serão criados, pois duplicariam regras que pertencem ao Go. `database/migrations` também não, para manter um só local.
 
 ## 7. Contratos entre módulos
 
@@ -333,7 +333,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Ligada por workspace:** vem desligada, e só proprietários e administradores a configuram. `nfe.distribution` desliga a busca em toda a instalação.
 - **Limites da SEFAZ:** sem novidades (137, ou `ultNSU` igual a `maxNSU`) ou com consumo indevido (656), espera uma hora, inclusive para "Buscar agora". O NSU só avança depois de o lote ser gravado; repetir um lote não duplica notas.
 - **Filtro:** só entram notas em que a empresa é a destinatária. O mesmo serviço entrega notas em que ela é transportadora ou autorizada.
-- **Ciência da Operação (210210):** sem ela, a SEFAZ costuma entregar só o resumo, que aparece em "Notas sem o XML" e não vira nota. O envio é opcional e vem desligado, por ser uma declaração fiscal em nome da empresa. Não há confirmação, desconhecimento nem recusa da operação.
+- **Ciência da Operação (210210):** sem ela, a SEFAZ costuma entregar só o resumo, que aparece em "Notas só com o resumo" e não vira nota. O envio é opcional e vem desligado, por ser uma declaração fiscal em nome da empresa. Não há confirmação, desconhecimento nem recusa da operação.
 - **Cancelamento:** o evento 110111 marca a nota como cancelada. Ela continua na lista e no pacote, como pendência, mas sai dos totais.
 - **Conexão:** TLS 1.2 com renegociação, exigida pelo servidor. O serviço de eventos usa a raiz ISRG Root YR, incluída no projeto por faltar nas listas comuns; a verificação nunca é desligada.
 - **Não testado:** a troca real com a SEFAZ, que exige um certificado válido. Os testes usam certificado e respostas fictícios, e a assinatura foi conferida com `xmlsec1`.
