@@ -277,7 +277,7 @@ Não há backup automático: agende esses comandos no servidor.
 
 ## Produção
 
-O projeto ainda não passou por uma revisão de segurança independente. Se for usá-lo assim mesmo:
+Para colocar o NotaX em um servidor próprio:
 
 1. Aponte um domínio para o servidor e libere as portas 80 e 443.
 2. No `.env`, defina `SITE_ADDRESS=notas.exemplo.com`, `APP_URL=https://notas.exemplo.com`, `BIND_ADDRESS=0.0.0.0`, `HTTP_PORT=80`, `HTTPS_PORT=443` e as variáveis `SMTP_*`. O certificado HTTPS é emitido automaticamente.
