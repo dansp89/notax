@@ -20,6 +20,7 @@ const (
 	EmailVerificationMinutes = "auth.email_verification_minutes"
 	InviteDays               = "auth.invite_days"
 	SEFAZLookup              = "nfce.sefaz_lookup"
+	NFeDistribution          = "nfe.distribution"
 	SecurityEventsDays       = "retention.security_events_days"
 	FinishedJobsDays         = "retention.finished_jobs_days"
 	IdempotencyHours         = "retention.idempotency_hours"

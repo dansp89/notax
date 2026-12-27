@@ -30,6 +30,8 @@ O navegador alerta sobre o certificado local, que é autoassinado. As migrations
 
 Ao atualizar uma instalação anterior, acrescente `APP_SECRET` ao `deployments/docker/.env`, com pelo menos 32 caracteres aleatórios. Instalações novas já o recebem do script.
 
+Guarde uma cópia do `APP_SECRET`: ele também cifra os certificados digitais da busca automática de NF-e, que não abrem sem ele.
+
 ## Desenvolver
 
 Requisito adicional: [Bun](https://bun.sh). O Go roda em contêiner.

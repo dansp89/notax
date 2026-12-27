@@ -231,7 +231,7 @@ func (s *Service) portalRoutes(handle func(string, http.HandlerFunc)) {
 		if err := s.record(r, a, "package_downloaded", nil); err != nil {
 			return err
 		}
-		httpx.Attachment(w, p.FileName(), "application/zip", p.Size)
+		httpx.Attachment(w, p.FileName, "application/zip", p.Size)
 		_, _ = io.Copy(w, file) // falha aqui significa conexão encerrada pelo cliente
 		return nil
 	}))

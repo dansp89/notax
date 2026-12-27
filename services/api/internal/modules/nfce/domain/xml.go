@@ -114,7 +114,16 @@ func invalidXML(message string) error {
 // ParseXML lê um nfeProc (com protocolo) ou uma NFe isolada. A assinatura
 // digital não é verificada.
 func ParseXML(data []byte) (documents.Identification, documents.Content, error) {
-	id, content, err := parseXML(data)
+	return parse(data, Model)
+}
+
+// ParseNFe faz o mesmo com a nota eletrônica (modelo 55), de leiaute igual.
+func ParseNFe(data []byte) (documents.Identification, documents.Content, error) {
+	return parse(data, ModelNFe)
+}
+
+func parse(data []byte, model string) (documents.Identification, documents.Content, error) {
+	id, content, err := parseXML(data, model)
 	var known *apperr.Error
 	if err != nil && !errors.As(err, &known) {
 		err = invalidXML("O arquivo não segue o formato de uma NFC-e.")
@@ -122,7 +131,7 @@ func ParseXML(data []byte) (documents.Identification, documents.Content, error) 
 	return id, content, err
 }
 
-func parseXML(data []byte) (id documents.Identification, c documents.Content, err error) {
+func parseXML(data []byte, model string) (id documents.Identification, c documents.Content, err error) {
 	root, err := inspect(data)
 	if err != nil {
 		return id, c, err
@@ -154,7 +163,7 @@ func parseXML(data []byte) (id documents.Identification, c documents.Content, er
 	if !ok {
 		return id, c, invalidXML("O arquivo não informa a chave de acesso.")
 	}
-	key, err := ParseAccessKey(rawKey)
+	key, err := parseKey(rawKey, model)
 	if err != nil {
 		return id, c, err
 	}
@@ -173,13 +182,13 @@ func parseXML(data []byte) (id documents.Identification, c documents.Content, er
 		return id, c, err
 	}
 	if inf.Ide.Model != key.Model() || inf.Ide.UF != key.UF() || series != key.Series() || number != key.Number() ||
-		taxID != key.IssuerTaxID() || issueDate[:7] != key.Competence() {
+		(taxID != key.IssuerTaxID() && !key.issuedByTaxOffice()) || issueDate[:7] != key.Competence() {
 		return id, c, apperr.New(apperr.KindUnprocessable, "XML_KEY_MISMATCH", "Os dados do arquivo não correspondem à chave de acesso.")
 	}
 
 	p := &numbers{}
 	total := p.amount(inf.Total.Total)
-	id = documents.Identification{Model: Model, AccessKey: string(key), UF: key.UF(), Series: series, Number: number,
+	id = documents.Identification{Model: model, AccessKey: string(key), UF: key.UF(), Series: series, Number: number,
 		IssuerTaxID: taxID, Competence: key.Competence(), IssueDate: &issueDate, Total: &total, Source: documents.SourceXML}
 	products := p.amount(inf.Total.Products)
 	c = documents.Content{IssuedAt: &issuedAt, Products: &products, Discount: p.optional(inf.Total.Discount, 13, 2),

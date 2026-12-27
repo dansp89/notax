@@ -7,7 +7,7 @@ Status: **aprovada em 26/12/2026** · Etapas 1 a 6 implementadas; no mobile, o i
 - Somente NFC-e (modelo 65) emitida no **Amazonas** (cUF 13).
 - Captura por QR Code, chave de acesso e XML.
 - Fechamento mensal, pacote contábil e portal do contador.
-- NF-e, NFS-e e outras UFs entram depois, por pontos de extensão.
+- NFS-e e outras UFs entram depois, por pontos de extensão. A NF-e entra só pela busca automática (seção 20).
 - Fotografia com OCR fica para depois do MVP. Elas constam no escopo da especificação, mas não no roadmap nem nos critérios de aceitação.
 
 ## 2. Consulta na SEFAZ-AM
@@ -25,7 +25,7 @@ Status: **aprovada em 26/12/2026** · Etapas 1 a 6 implementadas; no mobile, o i
 
 1. **A chave digitada apenas identifica a nota.** O sistema não contorna captcha. O usuário pode abrir a página oficial e conferir a nota por conta própria.
 2. **O QR Code dá acesso à nota.** A página aberta por ele traz emitente, itens, total e protocolo. Não foi confirmado com a SEFAZ-AM se a consulta automatizada é permitida; por isso ela vem desligada.
-3. **O XML é a única origem completa assegurada no MVP.** Não foi encontrada opção pública de download do XML; ele precisa vir do emitente ou de outra origem do usuário.
+3. **O XML é a única origem completa assegurada no MVP.** O download público não existe. A empresa que recebeu a nota pode baixá-la na SEFAZ-AM, no DT-e, com certificado digital; não testado aqui por exigir login. Fora disso, o XML vem do emitente.
 
 O adaptador do AM valida e interpreta o QR Code sem rede. A consulta é uma etapa separada, ligada por quem administra a instalação (`nfce.sefaz_lookup`).
 
@@ -241,6 +241,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Revisão:** marca que alguém conferiu a nota; não altera a situação fiscal. Alterar dados ou receber uma fonte melhor desfaz a revisão.
 - **Edição simultânea:** toda alteração exige a `version` lida. Se outra pessoa salvou antes, a API responde 409.
 - **Histórico e auditoria:** guardam o valor anterior e o novo. O conteúdo das observações não é copiado. O histórico da nota é visível a todos os membros; a auditoria do workspace, com IP, só a proprietários e administradores.
+- **Apagar nota:** quem pode revisar também pode apagar, com o mês aberto. A exclusão vale só no NotaX, fica na auditoria e não altera pacotes já entregues: eles guardam a própria cópia, e o XML usado por um pacote é mantido.
 - **Arquivos:** o SHA-256 é conferido a cada download, que fica registrado. Não há URL pública nem temporária.
 - **Busca:** ignora acentos (extensão `unaccent`) e percorre as notas do workspace sem índice de texto. Se o volume crescer, avaliar `pg_trgm`.
 
@@ -251,7 +252,9 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Conferência:** a API devolve uma `revision` com o resumo. Se alguma nota mudar antes do fechamento, a resposta é 409 e nada é gerado. Pendências exigem confirmação explícita.
 - **Mês fechado:** a edição manual exige reabertura. Capturas continuam aceitas, para nenhuma nota se perder; o pacote entregue não muda, e o mês sinaliza quantas notas chegaram ou mudaram depois.
 - **Imutabilidade:** o banco recusa alterações em pacotes. Cada novo fechamento cria outra versão, e o SHA-256 é conferido a cada download.
-- **Conteúdo:** `resumo.pdf`, CSV de documentos, compras, itens, tributos, pendências e histórico, XML originais e `manifest.json` com o hash de cada arquivo. As observações das notas vão para `documentos.csv`.
+- **Conteúdo:** uma pasta com o nome do workspace, contendo `00_Resumo_AAAA-MM.pdf`, `01_Notas_Fiscais` (um PDF por nota, com data, número, loja e valor no nome), `02_XML_Originais`, `03_Planilhas` (CSV de documentos, compras, itens, tributos, pendências e histórico) e `manifest.json` com o hash de cada arquivo. As observações das notas vão para `documentos.csv`.
+- **Nomes:** o ZIP se chama `workspace_AAAA-MM_data_hora.zip`, no horário de Manaus. Os nomes não têm acentos nem símbolos recusados pelo Windows. Pacotes anteriores ao formato 2 mantêm o conteúdo antigo.
+- **PDF da nota:** cópia para leitura, só com o que a fonte informou. Não imita o DANFE e diz isso no rodapé.
 - **CSV:** ponto e vírgula, vírgula decimal e UTF-8 com BOM. Textos que uma planilha leria como fórmula recebem um apóstrofo.
 - **Tributos:** são somas do que as notas declaram, sempre com o aviso de que não são créditos.
 - **Papéis:** todos consultam e baixam; só proprietários e administradores fecham e reabrem.
@@ -313,7 +316,19 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Gestão de um workspace sem trocar o que está em uso:** a página dele lê e altera os próprios dados; só "Usar este workspace", ou abrir as notas dele, muda a escolha.
 - **Conta de outra pessoa:** a develop corrige nome e e-mail, define a senha e os acessos. Tudo fica na auditoria, o endereço antigo é avisado, e a própria conta develop só muda no perfil.
 
-## 20. Riscos
+## 20. Decisões da busca automática de NF-e
+
+- **O que cobre:** NF-e (modelo 55) emitidas contra o CNPJ do certificado, pelo serviço nacional `NFeDistribuicaoDFe`. NFC-e (modelo 65) não é distribuída por ele, e não foi encontrado serviço equivalente.
+- **Certificado A1:** um por workspace, e cada CNPJ em um só workspace, porque a SEFAZ limita as consultas por empresa. A chave e a cadeia ficam cifradas com AES-256-GCM, com chave derivada do `APP_SECRET` e presa ao workspace. A senha não é guardada, e nenhuma operação devolve o certificado. Trocar o `APP_SECRET` obriga a cadastrar os certificados de novo.
+- **Ligada por workspace:** vem desligada, e só proprietários e administradores a configuram. `nfe.distribution` desliga a busca em toda a instalação.
+- **Limites da SEFAZ:** sem novidades (137, ou `ultNSU` igual a `maxNSU`) ou com consumo indevido (656), espera uma hora, inclusive para "Buscar agora". O NSU só avança depois de o lote ser gravado; repetir um lote não duplica notas.
+- **Filtro:** só entram notas em que a empresa é a destinatária. O mesmo serviço entrega notas em que ela é transportadora ou autorizada.
+- **Ciência da Operação (210210):** sem ela, a SEFAZ costuma entregar só o resumo, que aparece em "Notas sem o XML" e não vira nota. O envio é opcional e vem desligado, por ser uma declaração fiscal em nome da empresa. Não há confirmação, desconhecimento nem recusa da operação.
+- **Cancelamento:** o evento 110111 marca a nota como cancelada. Ela continua na lista e no pacote, como pendência, mas sai dos totais.
+- **Conexão:** TLS 1.2 com renegociação, exigida pelo servidor. O serviço de eventos usa a raiz ISRG Root YR, incluída no projeto por faltar nas listas comuns; a verificação nunca é desligada.
+- **Não testado:** a troca real com a SEFAZ, que exige um certificado válido. Os testes usam certificado e respostas fictícios, e a assinatura foi conferida com `xmlsec1`.
+
+## 21. Riscos
 
 | Risco | Impacto | Tratamento |
 |---|---|---|
@@ -323,7 +338,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 | Dados pessoais nas notas | Alto | Storage privado, logs sem conteúdo e retenção definida |
 | E-mail indisponível impede o acesso do contador | Médio | Nova tentativa e download ZIP pelo usuário |
 
-## 21. Ordem de implementação
+## 22. Ordem de implementação
 
 1. **Fundação:** repositório, Docker, migrations 1 e 2, autenticação e workspaces
 2. **Captura AM:** chave, QR Code, XML, idempotência e migration 3
@@ -333,11 +348,12 @@ A especificação exige estas funções, mas não lista suas rotas:
 6. **Mobile:** câmera, scanner e fila offline
 7. **Publicação:** revisão de segurança, documentação e licença
 
-## 22. Pendências
+## 23. Pendências
 
 - [ ] Compilar e testar o aplicativo no iOS, com um Mac.
 - [ ] Testar o leitor e a lanterna em aparelhos reais.
 - [ ] Testar o QR Code de uma NFC-e real do AM, sem incluí-la no repositório.
+- [ ] Conferir a busca automática com um certificado real.
 - [ ] Confirmar com a SEFAZ-AM as condições de consulta automatizada, antes de abrir uma instalação ao público.
 - [ ] Conferir a página da SEFAZ-AM com notas que tenham desconto, cancelamento ou contingência.
 - [x] Conferir os formatos do QR Code v2 e v3 na NT 2025.001 v1.02.
@@ -347,6 +363,9 @@ A especificação exige estas funções, mas não lista suas rotas:
 
 ## Fontes
 
+- [Serviços da NF-e, Portal Nacional](https://www.nfe.fazenda.gov.br/portal/webServices.aspx)
+- [Download de arquivos XML, SEFAZ-AM](https://www.sefaz.am.gov.br/portfolio-servicos/detalhes/2503)
+- [Certificados raiz da Let's Encrypt](https://letsencrypt.org/certificates/)
 - [Formulário de consulta da SEFAZ-AM](https://sistemas.sefaz.am.gov.br/nfceweb/formConsulta.do)
 - [Fórum ACBr: endereços da NFC-e do Amazonas](https://www.projetoacbr.com.br/forum/topic/40618-nfc-e-40-amazonas/)
 - [Decreto AM 34.459/2014](https://www.legisweb.com.br/legislacao/?id=265724)

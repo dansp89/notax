@@ -46,11 +46,11 @@ type state struct {
 
 // Apply altera um documento. Dados vindos de uma fonte fiscal nunca são editáveis:
 // a pessoa só preenche o que a fonte não informou, e o campo fica marcado como manual.
-func Apply(ctx context.Context, tx pgx.Tx, ws, user identity.ID, model string, id identity.ID, c Changes) (map[string]Change, error) {
+func Apply(ctx context.Context, tx pgx.Tx, ws, user identity.ID, models []string, id identity.ID, c Changes) (map[string]Change, error) {
 	var s state
 	err := tx.QueryRow(ctx, `
 		SELECT version, competence, data_source, processing_status, issue_date::text, total_amount::text, notes, manual_fields
-		FROM fiscal_documents WHERE workspace_id = $1 AND id = $2 AND model = $3 FOR NO KEY UPDATE`, ws, id, model).
+		FROM fiscal_documents WHERE workspace_id = $1 AND id = $2 AND model = ANY($3) FOR NO KEY UPDATE`, ws, id, models).
 		Scan(&s.version, &s.competence, &s.source, &s.status, &s.issueDate, &s.total, &s.notes, &s.manual)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, apperr.NotFound()
@@ -251,9 +251,9 @@ type FileInfo struct {
 	CreatedAt time.Time   `json:"createdAt"`
 }
 
-func Exists(ctx context.Context, q database.Querier, ws identity.ID, model string, id identity.ID) error {
+func Exists(ctx context.Context, q database.Querier, ws identity.ID, models []string, id identity.ID) error {
 	var ok bool
-	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fiscal_documents WHERE workspace_id = $1 AND id = $2 AND model = $3)`, ws, id, model).Scan(&ok); err != nil {
+	if err := q.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM fiscal_documents WHERE workspace_id = $1 AND id = $2 AND model = ANY($3))`, ws, id, models).Scan(&ok); err != nil {
 		return err
 	}
 	if !ok {

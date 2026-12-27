@@ -1,0 +1,31 @@
+/* SweetAlert2 com as cores do NotaX: acompanha o tema claro e o escuro. */
+.swal2-container.swal2-container {
+  --swal2-backdrop: rgb(0 0 0 / 0.55);
+  --swal2-background: var(--surface);
+  --swal2-color: var(--ink);
+  --swal2-border-radius: 1.5rem;
+  --swal2-width: 26rem;
+  --swal2-confirm-button-background-color: var(--brand);
+  --swal2-confirm-button-color: var(--on-brand);
+  --swal2-confirm-button-border-radius: 0.75rem;
+  --swal2-cancel-button-background-color: var(--line);
+  --swal2-cancel-button-color: var(--ink);
+  --swal2-cancel-button-border-radius: 0.75rem;
+  --swal2-validation-message-background: transparent;
+  --swal2-validation-message-color: var(--danger);
+}
+.swal2-popup .swal2-title {
+  font-size: 1.25rem;
+}
+.swal2-popup .swal2-html-container {
+  color: var(--muted);
+  font-size: 1rem;
+}
+.swal2-popup .swal2-actions button {
+  min-height: 2.75rem;
+  font-weight: 600;
+}
+.swal2-popup .swal2-confirm.dialog-danger {
+  background-color: #b4123a;
+  color: #fff;
+}

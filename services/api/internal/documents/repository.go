@@ -168,9 +168,9 @@ type Filter struct {
 	Search     string // emitente, CNPJ/CPF, chave, número ou item
 }
 
-func List(ctx context.Context, q database.Querier, ws identity.ID, model string, f Filter, page httpx.Page) (httpx.List[Summary], error) {
+func List(ctx context.Context, q database.Querier, ws identity.ID, models []string, f Filter, page httpx.Page) (httpx.List[Summary], error) {
 	rows, err := q.Query(ctx, `SELECT `+summaryColumns+fromDocuments+`
-		WHERE d.workspace_id = $1 AND d.model = $2 AND ($3::text = '' OR d.competence = $3)
+		WHERE d.workspace_id = $1 AND d.model = ANY($2) AND ($3::text = '' OR d.competence = $3)
 		  AND ($4::text = '' OR d.id < $4::text)
 		  AND ($6::text = '' OR d.processing_status = $6)
 		  AND ($7::text = '' OR d.number::text = $7
@@ -178,7 +178,7 @@ func List(ctx context.Context, q database.Querier, ws identity.ID, model string,
 		       OR strpos(unaccent(lower(concat_ws(' ', p.trade_name, p.name))), unaccent(lower($7::text))) > 0
 		       OR EXISTS (SELECT 1 FROM fiscal_document_items i WHERE i.workspace_id = d.workspace_id AND i.document_id = d.id
 		                  AND strpos(unaccent(lower(i.description)), unaccent(lower($7::text))) > 0))
-		ORDER BY d.id DESC LIMIT $5`, ws, model, f.Competence, page.Cursor, page.Limit+1, f.Status, f.Search, compact(f.Search))
+		ORDER BY d.id DESC LIMIT $5`, ws, models, f.Competence, page.Cursor, page.Limit+1, f.Status, f.Search, compact(f.Search))
 	if err != nil {
 		return httpx.List[Summary]{}, err
 	}
@@ -200,12 +200,12 @@ func compact(s string) string {
 }
 
 // Get lê tudo em um único instantâneo, para nunca misturar versões do documento.
-func Get(ctx context.Context, tx pgx.Tx, ws identity.ID, model string, id identity.ID) (Detail, error) {
+func Get(ctx context.Context, tx pgx.Tx, ws identity.ID, models []string, id identity.ID) (Detail, error) {
 	var d Detail
 	err := tx.QueryRow(ctx, `SELECT `+summaryColumns+`, d.issued_at, d.products_amount::text, d.discount_amount::text,
 			d.approx_taxes_amount::text, d.change_amount::text, d.authorization_protocol, d.authorized_at,
 			d.version, d.notes, d.reviewed_at, r.name`+
-		fromDocuments+`LEFT JOIN users r ON r.id = d.reviewed_by WHERE d.workspace_id = $1 AND d.id = $2 AND d.model = $3`, ws, id, model).
+		fromDocuments+`LEFT JOIN users r ON r.id = d.reviewed_by WHERE d.workspace_id = $1 AND d.id = $2 AND d.model = ANY($3)`, ws, id, models).
 		Scan(append(d.Summary.dest(), &d.IssuedAt, &d.ProductsAmount, &d.DiscountAmount, &d.ApproxTaxesAmount,
 			&d.ChangeAmount, &d.AuthorizationProtocol, &d.AuthorizedAt,
 			&d.Version, &d.Notes, &d.ReviewedAt, &d.ReviewedByName)...)
@@ -283,4 +283,15 @@ func OriginalFiles(ctx context.Context, tx pgx.Tx, ws, id identity.ID) ([]File, 
 		return nil, err
 	}
 	return pgx.CollectRows(rows, pgx.RowToStructByPos[File])
+}
+
+// Cancel registra o cancelamento comunicado pela SEFAZ. Falso: nada mudou.
+func Cancel(ctx context.Context, tx pgx.Tx, ws identity.ID, accessKey string) (id identity.ID, changed bool, err error) {
+	err = tx.QueryRow(ctx, `
+		UPDATE fiscal_documents SET fiscal_status = 'cancelled', fiscal_status_source = 'sefaz_event', version = version + 1, updated_at = now()
+		WHERE workspace_id = $1 AND access_key = $2 AND fiscal_status <> 'cancelled' RETURNING id`, ws, accessKey).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return id, false, nil
+	}
+	return id, err == nil, err
 }

@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { UiAlert, UiButton } from '@notax/ui'
 import TabBar from '../../components/TabBar.vue'
 import { api, type DocumentDetail } from '../../lib/api'
@@ -10,13 +11,14 @@ import { useAction } from '../../lib/useAction'
 import DocumentContent from './DocumentContent.vue'
 import FilesCard from './FilesCard.vue'
 import HistoryCard from './HistoryCard.vue'
+import { removeDocument } from './removeDocument'
 import ReviewCard from './ReviewCard.vue'
 import SefazLink from './SefazLink.vue'
 import StatusText from './StatusText.vue'
 
 const props = defineProps<{ id: string }>()
 const doc = ref<DocumentDetail>()
-const canRetry = computed(() => workspace.value && workspace.value.role !== 'viewer')
+const canEdit = computed(() => workspace.value && workspace.value.role !== 'viewer')
 type Tab = 'itens' | 'dados' | 'revisao' | 'arquivos' | 'historico'
 const tabs = computed(() => {
   const d = doc.value
@@ -61,6 +63,13 @@ const retry = () =>
     follow()
   })
 
+const router = useRouter()
+async function remove() {
+  if (!doc.value || !(await removeDocument(doc.value))) return
+  gone.abort()
+  await router.replace({ name: 'documents' })
+}
+
 const lookupErrors: Record<string, string> = {
   UNAVAILABLE: 'O site da SEFAZ não respondeu.',
   UNEXPECTED_PAGE: 'A SEFAZ não mostrou esta nota. Ela pode ainda não estar disponível.',
@@ -83,6 +92,7 @@ const lookupErrors: Record<string, string> = {
         <p v-if="doc.reviewedAt" class="text-sm text-muted">Revisada por {{ doc.reviewedByName }} em {{ formatDateTime(doc.reviewedAt) }}.</p>
       </header>
 
+      <UiAlert v-if="doc.fiscalStatus === 'cancelled'" tone="error">Esta nota foi cancelada pelo emitente, segundo a SEFAZ. Ela não entra nos totais da contabilidade.</UiAlert>
       <UiAlert v-if="doc.dataSource === 'sefaz'" tone="success">
         <p>Dados lidos da página da SEFAZ. Ela não informa os tributos de cada item nem substitui o XML.</p>
         <p class="mt-2"><RouterLink :to="{ name: 'capture' }" class="py-1 font-medium text-brand underline">Importar XML</RouterLink></p>
@@ -93,7 +103,7 @@ const lookupErrors: Record<string, string> = {
         <p v-else>
           Esta nota foi identificada, mas {{ doc.dataSource === 'qr_code' ? 'o QR Code' : 'a chave de acesso' }} não informa os itens. Leia o QR Code do cupom ou importe o XML para completá-la.
         </p>
-        <UiButton v-if="doc.lookup && canRetry" variant="secondary" class="mt-3" :busy="state.busy" @click="retry">Buscar de novo na SEFAZ</UiButton>
+        <UiButton v-if="doc.lookup && canEdit" variant="secondary" class="mt-3" :busy="state.busy" @click="retry">Buscar de novo na SEFAZ</UiButton>
         <p class="mt-2"><RouterLink :to="{ name: 'capture' }" class="py-1 font-medium text-brand underline">Capturar de outra forma</RouterLink></p>
         <SefazLink :document="doc" class="mt-1" />
       </UiAlert>
@@ -114,6 +124,7 @@ const lookupErrors: Record<string, string> = {
         <FilesCard v-else-if="t.id === 'arquivos'" :document-id="doc.id" @downloaded="activity++" />
         <HistoryCard v-else :key="activity" :document-id="doc.id" />
       </div>
+      <UiButton v-if="canEdit" variant="danger" class="justify-self-start" :busy="state.busy" @click="remove">Apagar nota</UiButton>
     </template>
   </div>
 </template>

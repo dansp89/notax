@@ -2,6 +2,7 @@
 import { computed, onBeforeUnmount, onDeactivated, reactive, ref } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
 import { api, ApiError, listAll, type Invite, type Member } from '../../lib/api'
+import { confirmAction } from '../../lib/dialog'
 import { formatDateTime, roleHints, roleLabels, roleOptions } from '../../lib/labels'
 import { onShown } from '../../lib/onShown'
 import { loadWorkspaces, session } from '../../lib/session'
@@ -74,14 +75,13 @@ const changeRole = (m: Member, role: string) =>
     if (isMe(m)) await loadWorkspaces()
     await load()
   })
-function remove(m: Member) {
-  const question = isMe(m) ? 'Sair deste workspace?' : `Remover ${m.name} do workspace?`
-  if (!confirm(question)) return
-  return list.run(async () => {
-    await api('DELETE', `${base}/members/${m.id}`)
-    if (isMe(m)) await loadWorkspaces()
-    else await load()
-  })
+async function remove(m: Member) {
+  const me = isMe(m)
+  const question = me
+    ? { title: 'Sair deste workspace?', text: 'Você deixa de ver as notas dele.', confirm: 'Sair', danger: true }
+    : { title: `Remover ${m.name}?`, text: 'A pessoa perde o acesso a este workspace.', confirm: 'Remover', danger: true }
+  if (!(await confirmAction(question, () => api('DELETE', `${base}/members/${m.id}`)))) return
+  return list.run(() => (me ? loadWorkspaces() : load()))
 }
 </script>
 

@@ -488,6 +488,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nfce/sefaz/consultations/challenge": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Iniciar consulta pelo formulário da SEFAZ-AM
+         * @description Retorna a imagem do CAPTCHA e uma sessão válida por cinco minutos. Use o mesmo `sessionId` no envio da chave.
+         */
+        post: operations["startSefazNfceConsultation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfce/sefaz/consultations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enviar chave e CAPTCHA ao formulário da SEFAZ-AM
+         * @description Faz o POST oficial com `txtChaveAcessoNFe`, `txtCodigoImpresso` e `fase=1`, preservando os cookies do desafio. Devolve o corpo e o tipo de conteúdo da resposta da SEFAZ.
+         */
+        post: operations["submitSefazNfceConsultation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/nfce/captures": {
         parameters: {
             query?: never;
@@ -577,7 +617,12 @@ export interface paths {
         get: operations["getNfce"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Apagar uma nota
+         * @description Apaga a nota só no NotaX; nada é enviado à SEFAZ, e ela pode ser capturada de novo. Exige a competência aberta.
+         *     Pacotes já gerados não mudam. A exclusão fica na auditoria.
+         */
+        delete: operations["deleteNfce"];
         options?: never;
         head?: never;
         /**
@@ -805,7 +850,7 @@ export interface paths {
         };
         /**
          * Baixar um pacote
-         * @description ZIP com resumo.pdf, CSV, XML originais e manifest.json. O hash é conferido antes da entrega e o download é auditado.
+         * @description ZIP com uma pasta do workspace: resumo e uma cópia de cada nota em PDF, XML originais, planilhas CSV e manifest.json. O hash é conferido antes da entrega e o download é auditado.
          */
         get: operations["downloadAccountingPackage"];
         put?: never;
@@ -1236,6 +1281,91 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nfe/distribution": {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar a busca automática
+         * @description Todas as operações de NF-e são restritas a proprietários e administradores.
+         */
+        get: operations["getNfeDistribution"];
+        /** Configurar a busca automática */
+        put: operations["setNfeDistribution"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfe/distribution/run": {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Buscar agora
+         * @description A resposta não espera a busca; acompanhe `running`. Antes de `allowedAt`, responde `TOO_EARLY`.
+         */
+        post: operations["runNfeDistribution"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfe/distribution/pending": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar notas sem o XML */
+        get: operations["listNfePending"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfe/certificate": {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Cadastrar o certificado digital A1
+         * @description A chave é guardada cifrada, e a senha não é guardada. Nenhuma operação devolve o certificado.
+         */
+        put: operations["setNfeCertificate"];
+        post?: never;
+        /** Remover o certificado e desligar a busca */
+        delete: operations["deleteNfeCertificate"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1401,7 +1531,7 @@ export interface components {
              */
             fiscalStatus: "unknown" | "authorized" | "cancelled";
             /** @enum {string|null} */
-            fiscalStatusSource: "xml_protocol" | "sefaz_page" | null;
+            fiscalStatusSource: "xml_protocol" | "sefaz_page" | "sefaz_event" | null;
             warnings: ("ITEMS_TOTAL_MISMATCH" | "SEFAZ_NOTICE")[];
             /** @description Campos preenchidos por uma pessoa, não pela nota. */
             manualFields: ("issueDate" | "totalAmount" | "issuerName")[];
@@ -1635,6 +1765,7 @@ export interface components {
                  * @example MISSING_ISSUE_DATE
                  * @example MANUAL_DATA
                  * @example FISCAL_STATUS_UNKNOWN
+                 * @example CANCELLED
                  * @example ITEMS_TOTAL_MISMATCH
                  */
                 code: string;
@@ -1657,6 +1788,8 @@ export interface components {
             createdByName: string | null;
             /** Format: date-time */
             createdAt: string;
+            /** @example Mercado-da-Ana_2026-12_2026-12-26_18h45m05.zip */
+            fileName: string;
         };
         ShareInput: {
             /**
@@ -1731,6 +1864,7 @@ export interface components {
             competence: components["schemas"]["Competence"];
             version: number;
             workspaceName: string;
+            fileName: string;
             /** Format: int64 */
             size: number;
             sha256: string;
@@ -1763,6 +1897,56 @@ export interface components {
             /** Format: int64 */
             size: number;
             sha256: string;
+        };
+        NfeDistributionInput: {
+            enabled: boolean;
+            /** @enum {integer} */
+            intervalHours: 1 | 3 | 6 | 12 | 24;
+            /** @description Registrar a Ciência da Operação em nome da empresa. Sem ela a SEFAZ entrega só o resumo das notas. */
+            acknowledge: boolean;
+        };
+        NfeDistribution: {
+            /** @description Ligada nesta instalação (`nfe.distribution`). */
+            available: boolean;
+            certificate: components["schemas"]["NfeCertificate"] | null;
+            enabled: boolean;
+            intervalHours: number;
+            acknowledge: boolean;
+            running: boolean;
+            /** Format: date-time */
+            nextRunAt: string | null;
+            /**
+             * Format: date-time
+             * @description Antes deste horário a SEFAZ não aceita outra busca.
+             */
+            allowedAt: string | null;
+            /** Format: date-time */
+            lastRunAt: string | null;
+            /** @enum {string|null} */
+            lastStatus: "ok" | "blocked" | "rejected" | "unavailable" | "expired" | "unreadable" | null;
+            lastMessage: string | null;
+            lastImported: number;
+            pendingCount: number;
+        };
+        NfeCertificate: {
+            cnpj: string;
+            holder: string;
+            /** Format: date-time */
+            validFrom: string;
+            /** Format: date-time */
+            validUntil: string;
+        };
+        NfePending: {
+            id: components["schemas"]["Ulid"];
+            accessKey: string;
+            issuerTaxId: string;
+            issuerName: string;
+            /** Format: date */
+            issueDate: string;
+            totalAmount: components["schemas"]["DecimalString"];
+            /** @enum {string} */
+            status: "waiting" | "acknowledged" | "failed";
+            message: string | null;
         };
         PlatformSetting: {
             key: string;
@@ -2735,6 +2919,66 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    startSefazNfceConsultation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Desafio CAPTCHA em data URI */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        sessionId: string;
+                        /** Format: uri */
+                        image: string;
+                        /** @example image/jpeg */
+                        mediaType: string;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    submitSefazNfceConsultation: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    sessionId: string;
+                    accessKey: string;
+                    captcha: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Resposta original do formulário da SEFAZ */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "text/html": string;
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     captureNfce: {
         parameters: {
             query?: never;
@@ -2881,6 +3125,29 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["DocumentDetail"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteNfce: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nota apagada */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -3917,6 +4184,167 @@ export interface operations {
                         items: components["schemas"]["AuditLog"][];
                         nextCursor: components["schemas"]["NextCursor"];
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getNfeDistribution: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Situação da busca automática */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NfeDistribution"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setNfeDistribution: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NfeDistributionInput"];
+            };
+        };
+        responses: {
+            /** @description Situação da busca automática */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NfeDistribution"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    runNfeDistribution: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Situação da busca automática */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NfeDistribution"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listNfePending: {
+        parameters: {
+            query?: {
+                limit?: components["parameters"]["Limit"];
+                /** @description Valor de `nextCursor` da página anterior. */
+                cursor?: components["parameters"]["Cursor"];
+            };
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Notas de que a SEFAZ só entregou o resumo */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["NfePending"][];
+                        nextCursor: components["schemas"]["NextCursor"];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setNfeCertificate: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /**
+                     * Format: binary
+                     * @description Arquivo .pfx ou .p12 de até 64 KB.
+                     */
+                    file: string;
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Situação da busca automática */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NfeDistribution"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteNfeCertificate: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Situação da busca automática */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["NfeDistribution"];
                 };
             };
             default: components["responses"]["Error"];

@@ -13,7 +13,7 @@ defineProps<{ document: DocumentSummary }>()
   >
     <div class="min-w-0">
       <p class="truncate font-medium">{{ issuerLabel(document) }}</p>
-      <p class="text-sm text-muted">Nº {{ document.number }} · {{ document.issueDate ? formatDate(document.issueDate) : formatCompetence(document.competence) }}</p>
+      <p class="text-sm text-muted">{{ document.model === '55' ? 'NF-e' : 'NFC-e' }} nº {{ document.number }} · {{ document.issueDate ? formatDate(document.issueDate) : formatCompetence(document.competence) }}</p>
     </div>
     <div class="shrink-0 text-right">
       <p class="font-medium tabular-nums">{{ document.totalAmount ? formatMoney(document.totalAmount) : 'Sem valor' }}</p>

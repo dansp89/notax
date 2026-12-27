@@ -292,8 +292,31 @@ func (s *Service) importXML(ctx context.Context, a Actor, ufs []string, name str
 	if _, err := adapterFor(domain.AccessKey(id.AccessKey), ufs); err != nil {
 		return res, err
 	}
-	sum := sha256.Sum256(u.Data)
-	file := documents.File{ID: identity.New(), OriginalName: name, MediaType: "application/xml", Size: int64(len(u.Data)), SHA256: sum[:]}
+	return s.store(ctx, a, id, content, name, u.Data, map[string]any{})
+}
+
+// OutcomeOtherRecipient: a nota não é uma compra da empresa, que pode ser só
+// transportadora, por exemplo.
+const OutcomeOtherRecipient = "other_recipient"
+
+// ImportDistributed grava uma NF-e entregue pela SEFAZ à empresa.
+func (s *Service) ImportDistributed(ctx context.Context, a Actor, cnpj string, data []byte) (key, outcome string, err error) {
+	id, content, err := domain.ParseNFe(data)
+	if err != nil {
+		return "", "", err
+	}
+	if !slices.ContainsFunc(content.Parties, func(p documents.Party) bool {
+		return p.Role == documents.RoleRecipient && p.TaxID != nil && *p.TaxID == cnpj
+	}) {
+		return id.AccessKey, OutcomeOtherRecipient, nil
+	}
+	res, err := s.store(ctx, a, id, content, "NFe"+id.AccessKey+".xml", data, map[string]any{"origin": "distribution"})
+	return id.AccessKey, res.Outcome, err
+}
+
+func (s *Service) store(ctx context.Context, a Actor, id documents.Identification, content documents.Content, name string, data []byte, source map[string]any) (res Result, err error) {
+	sum := sha256.Sum256(data)
+	file := documents.File{ID: identity.New(), OriginalName: name, MediaType: "application/xml", Size: int64(len(data)), SHA256: sum[:]}
 	file.StorageKey = a.WorkspaceID.String() + "/" + file.ID.String() + ".xml"
 
 	stored, ready := false, false
@@ -303,7 +326,6 @@ func (s *Service) importXML(ctx context.Context, a Actor, ufs []string, name str
 			return err
 		}
 		outcome := documents.OutcomeDuplicate
-		source := map[string]any{}
 		sameSignature := doc.SignatureDigest != nil && *doc.SignatureDigest == content.SignatureValue
 		switch {
 		case created || doc.DataSource != documents.SourceXML:
@@ -330,7 +352,7 @@ func (s *Service) importXML(ctx context.Context, a Actor, ufs []string, name str
 			if _, err := documents.AddFile(ctx, tx, a.WorkspaceID, a.UserID, doc.ID, file); err != nil {
 				return err
 			}
-			if err := s.files.Put(ctx, file.StorageKey, bytes.NewReader(u.Data)); err != nil {
+			if err := s.files.Put(ctx, file.StorageKey, bytes.NewReader(data)); err != nil {
 				return err
 			}
 			stored = true
@@ -387,7 +409,7 @@ func (s *Service) List(ctx context.Context, a Actor, f documents.Filter, page ht
 	if len(fields) > 0 {
 		return httpx.List[documents.Summary]{}, apperr.Validation(fields)
 	}
-	return documents.List(ctx, s.pool, a.WorkspaceID, domain.Model, f, page)
+	return documents.List(ctx, s.pool, a.WorkspaceID, domain.Models, f, page)
 }
 
 type Detail struct {
@@ -410,13 +432,13 @@ func (s *Service) Get(ctx context.Context, a Actor, id identity.ID) (Detail, err
 }
 
 func detail(ctx context.Context, tx pgx.Tx, ws, id identity.ID) (out Detail, err error) {
-	if out.Detail, err = documents.Get(ctx, tx, ws, domain.Model, id); err != nil {
+	if out.Detail, err = documents.Get(ctx, tx, ws, domain.Models, id); err != nil {
 		return out, err
 	}
 	if out.Lookup, err = documents.GetLookup(ctx, tx, ws, id); err != nil {
 		return out, err
 	}
-	if adapter, ok := uf.For(out.UF); ok {
+	if adapter, ok := uf.For(out.UF); ok && out.Model == domain.Model {
 		page := adapter.LookupPage()
 		out.LookupURL = &page
 		if out.Lookup != nil {

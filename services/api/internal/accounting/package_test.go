@@ -2,12 +2,14 @@ package accounting
 
 import (
 	"bytes"
+	"os"
 	"strings"
 	"testing"
 	"time"
 
 	"notax/api/internal/core/decimal"
 	"notax/api/internal/core/identity"
+	"notax/api/internal/documents"
 )
 
 func TestFormatting(t *testing.T) {
@@ -47,8 +49,67 @@ func TestSummaryPDFManyIssuers(t *testing.T) {
 	for range maxPDFIssuers + 5 {
 		m.Summary.Issuers = append(m.Summary.Issuers, Issuer{Name: &name, TotalAmount: "1.00"})
 	}
-	out, err := summaryPDF(m)
+	out, err := summaryPDF(m, nil)
 	if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) || !bytes.Contains(out, []byte("%%EOF")) {
 		t.Errorf("%d bytes, %v", len(out), err)
+	}
+}
+
+func TestNames(t *testing.T) {
+	at := time.Date(2026, 12, 27, 1, 2, 3, 0, time.UTC)
+	for in, want := range map[string]string{"Família São João": "Familia-Sao-Joao", "../a\\b:*?\"<>|.": "a-b", "😀": "Workspace", "": "Workspace"} {
+		if got := packageName(in, "2026-12", at); got != want+"_2026-12_2026-12-26_21h02m03.zip" {
+			t.Errorf("%q: %s", in, got)
+		}
+	}
+	b := &builder{}
+	if b.unique("a") != "a" || b.unique("A") != "A_2" || b.unique("a") != "a_3" {
+		t.Error("nomes repetidos")
+	}
+}
+
+func sampleNote(items int) documents.Detail {
+	ptr := func(s string) *string { return &s }
+	dec := func(s string) *decimal.Decimal { d := decimal.Decimal(s); return &d }
+	number, at := 122996, time.Date(2026, 9, 12, 21, 34, 0, 0, time.UTC)
+	d := documents.Detail{Summary: documents.Summary{Model: "65", Number: &number, Series: &number, AccessKey: ptr(strings.Repeat("1234", 11)), Competence: "2026-09",
+		IssueDate: ptr("2026-09-12"), IssuerName: ptr("Mercadinho Fictício"), IssuerTaxID: ptr("11222333000181"), TotalAmount: dec("1614.41"), DataSource: "xml",
+		FiscalStatus: "authorized"}, IssuedAt: &at, ProductsAmount: dec("1620.00"), DiscountAmount: dec("5.59"), ApproxTaxesAmount: dec("212.30"), ChangeAmount: dec("0.00"),
+		AuthorizationProtocol: ptr("113260000000001"), AuthorizedAt: &at, Payments: []documents.Payment{{Position: 1, MethodCode: "17", Amount: "1614.41"}},
+		Parties: []documents.Party{{Role: "issuer", Name: ptr("MERCADINHO FICTICIO LTDA"), City: ptr("Manaus"), UF: ptr("AM")}}}
+	for i := range items {
+		d.Items = append(d.Items, documents.Item{Position: i + 1, Code: "7898371002609", Description: strings.Repeat("COPO DESCARTÁVEL 250ML ", 1+i%4), Unit: "UN", Quantity: "2.2500", UnitPrice: "12.4900000000", GrossAmount: "28.10", DiscountAmount: dec("0.10")})
+	}
+	return d
+}
+
+func TestNotePDF(t *testing.T) {
+	for _, d := range []documents.Detail{sampleNote(60), sampleNote(0), {Summary: documents.Summary{Model: "65", Competence: "2026-09"}}} {
+		out, err := notePDF(d, time.Now())
+		if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) {
+			t.Fatal(err)
+		}
+	}
+	if quantity("2.0000") != "2" || quantity("0.3330") != "0,333" || unitPrice("10.0000000000") != "10,00" || unitPrice("3.4567000000") != "3,4567" {
+		t.Error("números")
+	}
+	// Amostras para conferência visual.
+	if dir := os.Getenv("NOTAX_PDF_SAMPLES"); dir != "" {
+		a := sampleNote(60)
+		c := sampleNote(3)
+		c.FiscalStatus = "cancelled"
+		m := manifest{PackageID: identity.New(), Version: 1, Competence: "2026-09", GeneratedAt: time.Now(), GeneratedBy: "Pessoa Teste", Workspace: manifestWorkspace{Name: "Restaurante Fictício"},
+			Summary: Summary{TotalAmount: "1614.41", DocumentCount: 2, CompleteCount: 2, ItemCount: 63, Issuers: []Issuer{{Name: a.IssuerName, TaxID: a.IssuerTaxID, DocumentCount: 2, TotalAmount: "1614.41"}},
+				Taxes: []TaxTotal{{"ICMS", "120.00"}}, Pending: []PendingCount{{PendingCancelled, 1}}}}
+		for name, f := range map[string]func() ([]byte, error){"nota": func() ([]byte, error) { return notePDF(a, time.Now()) }, "cancelada": func() ([]byte, error) { return notePDF(c, time.Now()) },
+			"resumo": func() ([]byte, error) { return summaryPDF(m, []documents.Summary{a.Summary, c.Summary}) }} {
+			out, err := f()
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(dir+"/"+name+".pdf", out, 0o644); err != nil {
+				t.Fatal(err)
+			}
+		}
 	}
 }

@@ -27,6 +27,8 @@ export type SharedDocumentDetail = Schemas['SharedDocumentDetail']
 export type PlatformSetting = Schemas['PlatformSetting']
 export type PlatformUser = Schemas['PlatformUser']
 export type PlatformUserDetail = Schemas['PlatformUserDetail']
+export type NfeDistribution = Schemas['NfeDistribution']
+export type NfePending = Schemas['NfePending']
 export type Invite = Schemas['Invite']
 export type OpenedInvite = Schemas['OpenedInvite']
 export type ImportResult = Schemas['ImportResult']
@@ -88,6 +90,17 @@ async function request(method: string, path: string, body?: unknown, options: Re
 
 export async function api<T = void>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
   return read<T>(await request(method, path, body, options))
+}
+
+/** Resposta textual de um endpoint que não retorna JSON, como HTML da SEFAZ. */
+export async function apiText(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<string> {
+  const res = await request(method, path, body, options)
+  if (!res.ok) return read<string>(res)
+  try {
+    return await res.text()
+  } catch {
+    throw new ApiError(0, 'NETWORK_ERROR', 'Sem conexão com o servidor. Tente novamente.')
+  }
 }
 
 /** Baixa um arquivo privado: a autorização vai na requisição, nunca em uma URL. */

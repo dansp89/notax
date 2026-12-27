@@ -9,7 +9,13 @@ import (
 	"notax/api/internal/core/apperr"
 )
 
-const Model = "65"
+const (
+	Model    = "65"
+	ModelNFe = "55" // só entra pela busca automática
+)
+
+// Models são os documentos listados e revisados como notas.
+var Models = []string{ModelNFe, Model}
 
 // AccessKey é uma chave de acesso de 44 caracteres já validada.
 type AccessKey string
@@ -22,7 +28,9 @@ func invalidKey(message string) error {
 }
 
 // ParseAccessKey aceita espaços entre os grupos, como na impressão do DANFE.
-func ParseAccessKey(s string) (AccessKey, error) {
+func ParseAccessKey(s string) (AccessKey, error) { return parseKey(s, Model) }
+
+func parseKey(s, model string) (AccessKey, error) {
 	s = strings.ToUpper(strings.Join(strings.Fields(s), ""))
 	if len(s) != 44 {
 		return "", invalidKey("A chave de acesso deve ter 44 caracteres.")
@@ -37,10 +45,17 @@ func ParseAccessKey(s string) (AccessKey, error) {
 	if month, _ := strconv.Atoi(s[4:6]); month < 1 || month > 12 {
 		return "", invalidKey("A chave de acesso indica um mês inválido.")
 	}
-	if k.Model() != Model {
+	if k.Model() != model {
 		return "", apperr.New(apperr.KindUnprocessable, "MODEL_NOT_SUPPORTED", "Este documento não é uma NFC-e (modelo 65).")
 	}
 	return k, nil
+}
+
+// issuedByTaxOffice indica a nota avulsa (séries 890 a 899), cuja chave leva o
+// CNPJ da secretaria e não o do emitente.
+func (k AccessKey) issuedByTaxOffice() bool {
+	s := k.Series()
+	return k.Model() == ModelNFe && s >= 890 && s <= 899
 }
 
 // checkDigit aplica módulo 11 com pesos de 2 a 9, da direita para a esquerda.
