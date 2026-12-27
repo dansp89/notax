@@ -109,7 +109,7 @@ func (s *Service) sendAccountAccess(ctx context.Context, raw json.RawMessage) er
 	if err != nil {
 		return err
 	}
-	token, err := s.createTokenFor(ctx, p.UserID, purposeReset, ttl, "")
+	token, err := s.createTokenFor(ctx, p.UserID, purposeReset, ttl, "", nil)
 	if err != nil {
 		return err
 	}

@@ -3,6 +3,7 @@
 package config
 
 import (
+	"crypto/x509"
 	"errors"
 	"fmt"
 	"net/url"
@@ -25,6 +26,8 @@ type Config struct {
 	TrustProxy        bool
 	FilesDir          string
 	SMTP              SMTP
+	// CertificateRoots só é trocado nos testes. Nulo: ICP-Brasil.
+	CertificateRoots *x509.CertPool
 }
 
 func Load() (Config, error) {

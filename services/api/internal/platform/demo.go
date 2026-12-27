@@ -13,16 +13,21 @@ import (
 	"notax/api/internal/infrastructure/httpx"
 )
 
-// demoRoutes são só da develop: nem os superadministradores as usam.
-func (s service) demoRoutes(d *demo.Demo, handle func(string, adminHandler)) {
-	develop := func(h adminHandler) adminHandler {
+// onlyDevelop recusa os superadministradores.
+func onlyDevelop(message string) func(adminHandler) adminHandler {
+	return func(h adminHandler) adminHandler {
 		return func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 			if role := authentication.PrincipalFrom(r.Context()).User.SystemRole; role == nil || *role != authentication.SystemRoleDevelop {
-				return nil, apperr.New(apperr.KindForbidden, "DEVELOP_REQUIRED", "Só a conta develop cria ou apaga a demonstração.")
+				return nil, apperr.New(apperr.KindForbidden, "DEVELOP_REQUIRED", message)
 			}
 			return h(w, r, actor)
 		}
 	}
+}
+
+// demoRoutes são só da develop: nem os superadministradores as usam.
+func (s service) demoRoutes(d *demo.Demo, handle func(string, adminHandler)) {
+	develop := onlyDevelop("Só a conta develop cria ou apaga a demonstração.")
 	// A demonstração já mudou quando o registro é feito: falhar aqui esconderia a senha.
 	record := func(r *http.Request, actor identity.ID, action string, t demo.Totals) {
 		if err := audit.Record(r.Context(), s.pool, audit.Entry{ActorID: actor, Action: action, EntityType: "demo", EntityID: actor, IP: httpx.Info(r.Context()).IP,

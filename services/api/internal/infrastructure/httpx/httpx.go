@@ -11,6 +11,7 @@ import (
 	"mime"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -43,13 +44,14 @@ func NoContent(w http.ResponseWriter) error {
 }
 
 var statuses = map[apperr.Kind]int{
-	apperr.KindInvalid:         http.StatusBadRequest,
-	apperr.KindUnauthenticated: http.StatusUnauthorized,
-	apperr.KindForbidden:       http.StatusForbidden,
-	apperr.KindNotFound:        http.StatusNotFound,
-	apperr.KindConflict:        http.StatusConflict,
-	apperr.KindUnprocessable:   http.StatusUnprocessableEntity,
-	apperr.KindRateLimited:     http.StatusTooManyRequests,
+	apperr.KindInvalid:          http.StatusBadRequest,
+	apperr.KindUnauthenticated:  http.StatusUnauthorized,
+	apperr.KindForbidden:        http.StatusForbidden,
+	apperr.KindNotFound:         http.StatusNotFound,
+	apperr.KindConflict:         http.StatusConflict,
+	apperr.KindUnprocessable:    http.StatusUnprocessableEntity,
+	apperr.KindRateLimited:      http.StatusTooManyRequests,
+	apperr.KindMethodNotAllowed: http.StatusMethodNotAllowed,
 }
 
 type errorBody struct {
@@ -194,6 +196,22 @@ type RequestInfo struct {
 	UserAgent string
 }
 
+// Network identifica a origem nos limites de uso. Em IPv6, cada assinante recebe pelo
+// menos um /64 inteiro: contar endereços isolados não limitaria nada.
+func (i RequestInfo) Network() string { return Network(i.IP) }
+
+func Network(ip string) string {
+	addr, err := netip.ParseAddr(ip)
+	if err != nil {
+		return ip
+	}
+	if addr = addr.Unmap().WithZone(""); addr.Is4() {
+		return addr.String()
+	}
+	p, _ := addr.Prefix(64)
+	return p.String()
+}
+
 type infoKey struct{}
 
 func Info(ctx context.Context) RequestInfo {
@@ -239,6 +257,7 @@ func Middleware(trustProxy bool, next http.Handler) http.Handler {
 		h.Set("X-Request-Id", info.RequestID.String())
 		h.Set("Cache-Control", "no-store")
 		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
 		defer func() {
 			if v := recover(); v != nil {
 				slog.ErrorContext(r.Context(), "panic", "request_id", info.RequestID, "panic", v)

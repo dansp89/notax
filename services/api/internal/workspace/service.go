@@ -18,11 +18,12 @@ import (
 	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/ratelimit"
+	"notax/api/internal/settings"
 )
 
 var (
 	ruleCreate    = ratelimit.Rule{Name: "workspace-create", Limit: 20, Window: time.Hour}
-	ruleAddMember = ratelimit.Rule{Name: "member-add", Limit: 20, Window: time.Hour}
+	ruleAddMember = ratelimit.Rule{Name: "member-add", Limit: 20, Window: time.Hour, Setting: settings.LimitInvites}
 )
 
 type Workspace struct {
@@ -180,9 +181,25 @@ func ownerOnly() error {
 	return apperr.New(apperr.KindForbidden, "OWNER_REQUIRED", "Somente um proprietário pode alterar proprietários.")
 }
 
-// AddMember exige e-mail confirmado: sem isso, alguém poderia cadastrar o e-mail
-// de outra pessoa e receber o acesso destinado a ela.
+// AddMember coloca a pessoa no workspace sem perguntar a ela. Por isso, só quem administra
+// a instalação pode, a não ser que a configuração libere: os demais enviam um convite.
 func (s *Service) AddMember(ctx context.Context, p authentication.Principal, id identity.ID, email, role string) (Member, error) {
+	if _, err := authorization.Require(ctx, s.pool, p.User.ID, id, authorization.MembersManage); err != nil {
+		return Member{}, err
+	}
+	direct, err := settings.Bool(ctx, s.pool, settings.WorkspaceDirectAdd)
+	if err != nil {
+		return Member{}, err
+	}
+	if !direct && p.User.SystemRole == nil {
+		return Member{}, apperr.New(apperr.KindForbidden, "INVITE_REQUIRED", "Envie um convite: a pessoa entra depois de aceitar.")
+	}
+	return s.AddMemberNow(ctx, p, id, email, role)
+}
+
+// AddMemberNow exige e-mail confirmado: sem isso, alguém poderia cadastrar o e-mail
+// de outra pessoa e receber o acesso destinado a ela.
+func (s *Service) AddMemberNow(ctx context.Context, p authentication.Principal, id identity.ID, email, role string) (Member, error) {
 	v := validation.Errors{}
 	email = v.Email("email", email)
 	var m Member
@@ -329,6 +346,19 @@ func (s *Service) RemoveMember(ctx context.Context, p authentication.Principal, 
 		if _, err := tx.Exec(ctx, `DELETE FROM workspace_members WHERE id = $2 AND workspace_id = $1`, ws, m.ID); err != nil {
 			return err
 		}
+		// Os links que a pessoa criou para o contador saem junto com ela.
+		if err := RevokeShares(ctx, tx, p.User.ID, m.UserID, ws); err != nil {
+			return err
+		}
 		return s.auditMember(ctx, tx, p, ws, m, "member.removed")
 	})
+}
+
+// RevokeShares encerra os links do contador criados por uma pessoa em um workspace, ou em
+// todos quando ws é vazio.
+func RevokeShares(ctx context.Context, tx pgx.Tx, actor, creator, ws identity.ID) error {
+	_, err := tx.Exec(ctx, `
+		UPDATE share_links SET revoked_at = now(), revoked_by = $1
+		WHERE created_by = $2 AND ($3::text = '' OR workspace_id = $3) AND revoked_at IS NULL AND expires_at > now()`, actor, creator, ws.String())
+	return err
 }

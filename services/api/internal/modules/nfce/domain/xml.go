@@ -6,9 +6,11 @@ import (
 	"encoding/xml"
 	"errors"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"notax/api/internal/core/apperr"
 	"notax/api/internal/core/decimal"
@@ -22,6 +24,8 @@ const (
 	// Folga sobre o leiaute: impede que um arquivo pequeno gere milhares de registros.
 	maxTaxGroups = 30
 	maxPayments  = 100
+	// Uma nota com 990 itens tem cerca de 70 mil elementos.
+	maxElements = 150_000
 )
 
 type xmlNFe struct {
@@ -111,8 +115,8 @@ func invalidXML(message string) error {
 	return apperr.New(apperr.KindUnprocessable, "INVALID_XML", message)
 }
 
-// ParseXML lê um nfeProc (com protocolo) ou uma NFe isolada. A assinatura
-// digital não é verificada.
+// ParseXML lê um nfeProc (com protocolo) ou uma NFe isolada. A assinatura digital é
+// conferida à parte, por SignedByIssuer.
 func ParseXML(data []byte) (documents.Identification, documents.Content, error) {
 	return parse(data, Model)
 }
@@ -159,6 +163,9 @@ func parseXML(data []byte, model string) (id documents.Identification, c documen
 	}
 
 	inf := &nfe.Inf
+	if err := nfe.checkSizes(prot); err != nil {
+		return id, c, err
+	}
 	rawKey, ok := strings.CutPrefix(inf.ID, "NFe")
 	if !ok {
 		return id, c, invalidXML("O arquivo não informa a chave de acesso.")
@@ -209,11 +216,13 @@ func parseXML(data []byte, model string) (id documents.Identification, c documen
 		return id, c, invalidXML("O arquivo não tem uma lista de itens válida.")
 	}
 	var inTotal []decimal.Decimal
+	positions := make(map[int]bool, len(inf.Items))
 	for _, x := range inf.Items {
 		pos, err := strconv.Atoi(x.Number)
-		if err != nil || pos < 1 || pos > maxItems || x.Product.Description == "" || x.Product.Code == "" || x.Product.Unit == "" {
+		if err != nil || pos < 1 || pos > maxItems || positions[pos] || x.Product.Description == "" || x.Product.Code == "" || x.Product.Unit == "" {
 			return id, c, invalidXML("O arquivo contém um item inválido.")
 		}
+		positions[pos] = true
 		item := documents.Item{Position: pos, Code: x.Product.Code, Description: x.Product.Description,
 			NCM: text(x.Product.NCM), CEST: text(x.Product.CEST), CFOP: text(x.Product.CFOP), Unit: x.Product.Unit,
 			Quantity: p.required(x.Product.Quantity, 11, 4), UnitPrice: p.required(x.Product.UnitPrice, 11, 10),
@@ -268,11 +277,56 @@ func authorization(prot *xmlProtocol, key AccessKey, digest string) (*documents.
 	return &documents.Authorization{Protocol: prot.Protocol, At: &at, Source: documents.StatusSourceXML}, nil
 }
 
-// inspect recusa DTD (e, com ela, qualquer entidade), aninhamento excessivo e
-// conteúdo malformado. O decodificador do Go nunca busca recursos externos.
+// checkSizes recusa textos muito maiores que os do leiaute (entre parênteses). Eles
+// iriam para listas e PDF, onde um nome de megabytes prende o servidor.
+func (n *xmlNFe) checkSizes(prot *xmlProtocol) error {
+	ok := true
+	limit := func(size int, values ...string) {
+		for _, v := range values {
+			ok = ok && (len(v) <= size || utf8.RuneCountInString(v) <= size)
+		}
+	}
+	party := func(p xmlParty, a xmlAddress) {
+		limit(20, p.CNPJ, p.CPF, p.StateRegistration, a.UF) // (14)
+		limit(150, p.Name, a.City)                          // (60)
+	}
+	inf := &n.Inf
+	limit(100, inf.ID, n.Digest)
+	party(inf.Issuer.xmlParty, inf.Issuer.Address)
+	limit(150, inf.Issuer.TradeName)
+	if r := inf.Recipient; r != nil {
+		party(r.xmlParty, r.Address)
+		limit(40, r.Foreign) // (20)
+	}
+	for i := range inf.Items {
+		x := &inf.Items[i].Product
+		limit(150, x.Code)                               // (60)
+		limit(300, x.Description)                        // (120)
+		limit(20, x.GTIN, x.NCM, x.CEST, x.CFOP, x.Unit) // (14)
+		ok = ok && inf.Items[i].Taxes.within(500)
+	}
+	for _, x := range inf.Payment.Items {
+		limit(10, x.Method) // (2)
+	}
+	if prot != nil {
+		limit(100, prot.Protocol, prot.Key, prot.Digest)
+	}
+	if !ok {
+		return invalidXML("O arquivo contém um texto maior que o permitido em uma nota.")
+	}
+	return nil
+}
+
+func (n xmlNode) within(size int) bool {
+	return len(n.XMLName.Local) <= size && len(strings.TrimSpace(n.Text)) <= size &&
+		!slices.ContainsFunc(n.Children, func(c xmlNode) bool { return !c.within(size) })
+}
+
+// inspect recusa DTD (e, com ela, qualquer entidade), aninhamento ou quantidade
+// excessivos e conteúdo malformado, antes que o arquivo vire estruturas na memória. O decodificador do Go nunca busca recursos externos.
 func inspect(data []byte) (root xml.Name, err error) {
 	dec := xml.NewDecoder(bytes.NewReader(data))
-	depth, roots := 0, 0
+	depth, roots, elements, items := 0, 0, 0, 0
 	for {
 		tok, err := dec.Token()
 		if errors.Is(err, io.EOF) {
@@ -294,6 +348,14 @@ func inspect(data []byte) (root xml.Name, err error) {
 			}
 			if depth++; depth > maxDepth {
 				return root, errors.New("aninhamento excessivo")
+			}
+			if elements += 1 + len(t.Attr); elements > maxElements {
+				return root, invalidXML("O arquivo tem mais elementos que o permitido em uma nota.")
+			}
+			if t.Name.Local == "det" {
+				if items++; items > maxItems {
+					return root, invalidXML("O arquivo não tem uma lista de itens válida.")
+				}
 			}
 		case xml.EndElement:
 			depth--

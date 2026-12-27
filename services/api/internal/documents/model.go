@@ -58,12 +58,14 @@ type Content struct {
 	ApproxTaxes    *decimal.Decimal
 	Change         *decimal.Decimal
 	Authorization  *Authorization
-	SignatureValue string // DigestValue declarado; não verificado
-	Parties        []Party
-	Items          []Item
-	Payments       []Payment
-	Warnings       []string
-	Receipt        *Receipt // só na página oficial
+	SignatureValue string // DigestValue declarado
+	// SignatureVerified: a assinatura digital do arquivo é de quem emitiu a nota.
+	SignatureVerified bool
+	Parties           []Party
+	Items             []Item
+	Payments          []Payment
+	Warnings          []string
+	Receipt           *Receipt // só na página oficial
 }
 
 // Receipt é o texto da página oficial, como foi mostrado. Serve ao PDF; os dados
@@ -152,6 +154,7 @@ type Summary struct {
 	ProcessingStatus   string           `json:"processingStatus"`
 	FiscalStatus       string           `json:"fiscalStatus"`
 	FiscalStatusSource *string          `json:"fiscalStatusSource"`
+	SignatureVerified  bool             `json:"signatureVerified"`
 	Warnings           []string         `json:"warnings"`
 	ManualFields       []string         `json:"manualFields"`
 	CreatedAt          time.Time        `json:"createdAt"`

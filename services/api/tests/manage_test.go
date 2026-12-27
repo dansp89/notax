@@ -51,7 +51,8 @@ func TestDevelopManagesUser(t *testing.T) {
 	if msgs := e.mail.sent[old]; !strings.Contains(msgs[len(msgs)-1], "outro endereço") {
 		t.Errorf("endereço antigo não avisado: %q", msgs)
 	}
-	a.expect(200, "", a.do("GET", "/auth/me", nil))
+	a.expect(401, "UNAUTHENTICATED", a.do("GET", "/auth/me", nil)) // o e-mail mudou: é preciso entrar de novo
+	a = a.login(next, password)
 
 	fieldError(t, dev.do("POST", path+"/password", m{"password": "curta"}), "password")
 	dev.expect(200, "", dev.do("POST", path+"/password", m{"password": "senha-definida-1"}))

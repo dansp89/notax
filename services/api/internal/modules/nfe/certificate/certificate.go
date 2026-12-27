@@ -2,19 +2,17 @@
 package certificate
 
 import (
+	"context"
 	"crypto/rsa"
 	"crypto/tls"
 	"crypto/x509"
-	"encoding/asn1"
 	"encoding/json"
 	"errors"
-	"regexp"
 	"strings"
 	"time"
 
-	"software.sslmate.com/src/go-pkcs12"
-
 	"notax/api/internal/core/apperr"
+	"notax/api/internal/core/icpbrasil"
 	"notax/api/internal/core/secret"
 )
 
@@ -34,22 +32,37 @@ func invalid(field, message string) error {
 	return apperr.Validation(map[string]string{field: message})
 }
 
-// Parse abre um arquivo .pfx ou .p12. A senha só é usada aqui.
-func Parse(data []byte, password string, now time.Time) (Certificate, error) {
-	key, leaf, cas, err := pkcs12.DecodeChain(data, password)
-	if errors.Is(err, pkcs12.ErrIncorrectPassword) {
-		return Certificate{}, invalid("password", "A senha do certificado está incorreta.")
-	}
+// Parse abre um arquivo .pfx ou .p12, que precisa ter sido emitido sob roots; nulo
+// significa a ICP-Brasil. A senha só é usada aqui.
+func Parse(ctx context.Context, data []byte, password string, roots *x509.CertPool, now time.Time) (Certificate, error) {
+	content, err := read(ctx, data, password)
 	if err != nil {
-		return Certificate{}, invalid("file", "Não foi possível ler o arquivo. Envie o certificado A1, em .pfx ou .p12.")
+		return Certificate{}, err
+	}
+	unreadable := invalid("file", "Não foi possível ler o arquivo. Envie o certificado A1, em .pfx ou .p12.")
+	switch content.Problem {
+	case "":
+	case problemPassword:
+		return Certificate{}, invalid("password", "A senha do certificado está incorreta.")
+	case problemKeyType:
+		return Certificate{}, invalid("file", "Este tipo de certificado não é aceito pela SEFAZ.")
+	default:
+		return Certificate{}, unreadable
 	}
 	var c Certificate
-	var ok bool
-	if c.Key, ok = key.(*rsa.PrivateKey); !ok {
-		return c, invalid("file", "Este tipo de certificado não é aceito pela SEFAZ.")
+	if c.Key, err = x509.ParsePKCS1PrivateKey(content.Key); err != nil {
+		return Certificate{}, unreadable
+	}
+	var certs []*x509.Certificate
+	for _, raw := range content.Certs {
+		x, err := x509.ParseCertificate(raw)
+		if err != nil {
+			return Certificate{}, unreadable
+		}
+		certs = append(certs, x)
 	}
 	// Alguns programas gravam as autoridades antes do certificado da empresa.
-	for _, x := range append([]*x509.Certificate{leaf}, cas...) {
+	for _, x := range certs {
 		if pub, ok := x.PublicKey.(*rsa.PublicKey); ok && c.Leaf == nil && pub.Equal(&c.Key.PublicKey) {
 			c.Leaf = x
 			c.Chain = append([][]byte{x.Raw}, c.Chain...)
@@ -57,10 +70,11 @@ func Parse(data []byte, password string, now time.Time) (Certificate, error) {
 			c.Chain = append(c.Chain, x.Raw)
 		}
 	}
-	if leaf = c.Leaf; leaf == nil {
+	leaf := c.Leaf
+	if leaf == nil {
 		return c, invalid("file", "A chave do arquivo não corresponde ao certificado.")
 	}
-	if c.CNPJ = cnpj(leaf); c.CNPJ == "" {
+	if c.CNPJ = icpbrasil.CNPJ(leaf); c.CNPJ == "" {
 		return c, invalid("file", "Este certificado não é de empresa. Use o e-CNPJ A1.")
 	}
 	if now.After(leaf.NotAfter) {
@@ -69,49 +83,11 @@ func Parse(data []byte, password string, now time.Time) (Certificate, error) {
 	if now.Before(leaf.NotBefore) {
 		return c, invalid("file", "Este certificado ainda não é válido.")
 	}
+	if !icpbrasil.Trusted(leaf, certs, roots, now) {
+		return c, invalid("file", "Este certificado não foi emitido por uma autoridade da ICP-Brasil.")
+	}
 	c.Holder, _, _ = strings.Cut(leaf.Subject.CommonName, ":")
 	return c, nil
-}
-
-var (
-	oidAltName  = asn1.ObjectIdentifier{2, 5, 29, 17}
-	oidCNPJ     = asn1.ObjectIdentifier{2, 16, 76, 1, 3, 3} // ICP-Brasil
-	cnpjPattern = regexp.MustCompile(`^[A-Z0-9]{12}[0-9]{2}$`)
-)
-
-func cnpj(c *x509.Certificate) string {
-	for _, e := range c.Extensions {
-		if !e.Id.Equal(oidAltName) {
-			continue
-		}
-		var names []asn1.RawValue
-		if _, err := asn1.Unmarshal(e.Value, &names); err != nil {
-			continue
-		}
-		for _, n := range names {
-			var id asn1.ObjectIdentifier
-			if n.Class != asn1.ClassContextSpecific || n.Tag != 0 {
-				continue
-			}
-			rest, err := asn1.Unmarshal(n.Bytes, &id)
-			if err != nil || !id.Equal(oidCNPJ) {
-				continue
-			}
-			var explicit, value asn1.RawValue
-			if _, err := asn1.Unmarshal(rest, &explicit); err != nil {
-				continue
-			}
-			if _, err := asn1.Unmarshal(explicit.Bytes, &value); err == nil && cnpjPattern.Match(value.Bytes) {
-				return string(value.Bytes)
-			}
-		}
-	}
-	// Nos e-CNPJ, o nome é "RAZÃO SOCIAL:CNPJ". O e-CPF tem 11 dígitos e não casa.
-	cn := c.Subject.CommonName
-	if s := cn[strings.LastIndex(cn, ":")+1:]; s != cn && cnpjPattern.MatchString(s) {
-		return s
-	}
-	return ""
 }
 
 func (c Certificate) TLS() tls.Certificate {
@@ -148,6 +124,6 @@ func Open(sealed []byte, key, context string) (c Certificate, err error) {
 	if c.Leaf, err = x509.ParseCertificate(s.Chain[0]); err != nil {
 		return c, errors.New("certificado cifrado inválido")
 	}
-	c.Chain, c.CNPJ = s.Chain, cnpj(c.Leaf)
+	c.Chain, c.CNPJ = s.Chain, icpbrasil.CNPJ(c.Leaf)
 	return c, nil
 }

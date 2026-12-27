@@ -15,6 +15,7 @@ import (
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/photo"
 	"notax/api/internal/infrastructure/ratelimit"
+	"notax/api/internal/quota"
 )
 
 var ruleImage = ratelimit.Rule{Name: "workspace-image", Limit: 30, Window: time.Hour}
@@ -35,6 +36,9 @@ func (s *Service) SetImage(ctx context.Context, p authentication.Principal, id i
 		return Workspace{}, err
 	}
 	if err := s.limiter.Allow(ctx, ruleImage, p.User.ID.String()); err != nil {
+		return Workspace{}, err
+	}
+	if err := quota.Check(ctx, s.pool, p.User.ID); err != nil {
 		return Workspace{}, err
 	}
 	content, err := photo.Normalize(raw)

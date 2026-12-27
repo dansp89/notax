@@ -17,6 +17,7 @@ import (
 	"notax/api/internal/core/identity"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/jobs"
+	"notax/api/internal/quota"
 )
 
 const (
@@ -88,6 +89,9 @@ func (s *Service) requestClosing(ctx context.Context, a Actor, id identity.ID, i
 		return c, out, err
 	}
 	if err := s.limiter.Allow(ctx, ruleClose, a.UserID.String()); err != nil {
+		return c, out, err
+	}
+	if err := quota.Check(ctx, s.pool, a.UserID); err != nil {
 		return c, out, err
 	}
 	err = pgx.BeginTxFunc(ctx, s.pool, consistent, func(tx pgx.Tx) error {

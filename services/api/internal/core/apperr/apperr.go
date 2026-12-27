@@ -13,6 +13,7 @@ const (
 	KindConflict
 	KindUnprocessable
 	KindRateLimited
+	KindMethodNotAllowed
 )
 
 // Error é seguro para exibição ao cliente. Qualquer outro erro é tratado como interno.

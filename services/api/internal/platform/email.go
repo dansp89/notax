@@ -18,21 +18,24 @@ type done struct {
 	OK bool `json:"ok"`
 }
 
+// emailRoutes reserva o servidor à develop: por ele passam os links que trocam a senha
+// de qualquer conta, inclusive a dela. Os textos também servem aos superadministradores.
 func emailRoutes(mail *email.Service, handle func(string, adminHandler)) {
-	handle("GET /platform/email/server", func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
+	develop := onlyDevelop("Só a conta develop configura o servidor de e-mail.")
+	handle("GET /platform/email/server", develop(func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
 		return mail.Server(r.Context())
-	})
-	handle("PUT /platform/email/server", func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+	}))
+	handle("PUT /platform/email/server", develop(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		var in email.ServerInput
 		if err := httpx.DecodeJSON(w, r, &in); err != nil {
 			return nil, err
 		}
 		return mail.SetServer(r.Context(), actor, in)
-	})
-	handle("DELETE /platform/email/server", func(_ http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+	}))
+	handle("DELETE /platform/email/server", develop(func(_ http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		return mail.RemoveServer(r.Context(), actor)
-	})
-	handle("POST /platform/email/test-connection", func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+	}))
+	handle("POST /platform/email/test-connection", develop(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		var in struct {
 			Server *email.ServerInput `json:"server"`
 		}
@@ -40,13 +43,19 @@ func emailRoutes(mail *email.Service, handle func(string, adminHandler)) {
 			return nil, err
 		}
 		return done{true}, mail.TestConnection(r.Context(), actor, in.Server)
-	})
+	}))
 	handle("POST /platform/email/test-message", func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		var in email.Test
 		if err := httpx.DecodeJSON(w, r, &in); err != nil {
 			return nil, err
 		}
-		return done{true}, mail.TestMessage(r.Context(), actor, in)
+		send := func(_ http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+			return done{true}, mail.TestMessage(r.Context(), actor, in)
+		}
+		if in.Server != nil {
+			send = develop(send)
+		}
+		return send(w, r, actor)
 	})
 	templates := func(r *http.Request) (any, error) {
 		items, err := mail.Templates(r.Context())

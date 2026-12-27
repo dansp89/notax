@@ -82,7 +82,9 @@ export const pendingLabel = (code: string) => pendings[code] ?? code
 export const authorizationLabel = (d: DocumentSummary) =>
   d.fiscalStatusSource === 'sefaz_page'
     ? 'Autorizada, segundo a página da SEFAZ.'
-    : 'Autorizada, segundo o protocolo contido na nota. A assinatura digital não foi verificada.'
+    : d.signatureVerified
+      ? 'Autorizada, segundo o protocolo contido na nota. A assinatura digital do emitente foi conferida.'
+      : 'Autorizada, segundo o protocolo contido na nota. A assinatura digital não foi conferida.'
 export const countNotes = (n: number) => (n === 1 ? '1 nota' : `${n.toLocaleString('pt-BR')} notas`)
 
 const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })

@@ -141,6 +141,10 @@ func (d definition) validate(c Content) error {
 		if x.Required && v["body"] == "" && !strings.Contains(c.Body, name) {
 			v["body"] = "Mantenha " + name + " no texto: sem isso, a mensagem não serve."
 		}
+		// Colado a um endereço, o segredo iria para outro site quando alguém clicasse.
+		if x.Required && v["body"] == "" && glued(name).MatchString(c.Body) {
+			v["body"] = "Deixe " + name + " separado por espaços ou em uma linha própria."
+		}
 	}
 	return v.Err()
 }
@@ -149,6 +153,11 @@ var (
 	placeholder = regexp.MustCompile(`\{[^{}\s]+\}`)
 	paragraphs  = regexp.MustCompile(`\n[ \t]*\n\s*`)
 )
+
+func glued(name string) *regexp.Regexp {
+	name = regexp.QuoteMeta(name)
+	return regexp.MustCompile(`\S` + name + `|` + name + `[).,;:!]*[^\s).,;:!]`)
+}
 
 // fill troca as variáveis de uma só vez: um valor que contenha {link} não é trocado de novo.
 func fill(text string, vars Vars, value func(name, v string) string) string {

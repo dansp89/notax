@@ -1,22 +1,56 @@
 {
 	admin off
+	servers {
+		# Quem envia devagar de propósito não segura a conexão. O corpo tem folga para o celular.
+		timeouts {
+			read_header 10s
+			read_body 10m
+			idle 2m
+		}
+	}
 }
 
-{$SITE_ADDRESS} {
+(seguranca) {
 	header {
 		Strict-Transport-Security "max-age=31536000"
 		X-Content-Type-Options nosniff
 		X-Frame-Options DENY
 		Referrer-Policy no-referrer
+		Cross-Origin-Opener-Policy same-origin
+		Cross-Origin-Resource-Policy same-origin
+		Permissions-Policy "camera=(self), clipboard-write=(self), geolocation=(), microphone=(), payment=(), usb=()"
 		-Server
 	}
+}
+
+{$SITE_ADDRESS} {
+	import seguranca
+	# Um pouco acima do limite da API, para que ela explique a recusa.
 	request_body {
-		max_size 25MB
+		max_size 26MiB
 	}
 	handle /api/* {
-		reverse_proxy api:8080
+		reverse_proxy api:8080 {
+			# Só o endereço que o Caddy apurou: o que o visitante escrever aqui é descartado.
+			header_up X-Forwarded-For {client_ip}
+		}
 	}
 	handle {
 		reverse_proxy web:8080
+	}
+	handle_errors {
+		import seguranca
+		header Cache-Control no-store
+		header Content-Security-Policy "default-src 'none'; frame-ancestors 'none'"
+		@api path /api/*
+		handle @api {
+			header Content-Type "application/json; charset=utf-8"
+			@large expression `{err.status_code} == 413`
+			respond @large `{"error":{"code":"BODY_TOO_LARGE","message":"O envio é grande demais. Mande menos arquivos de cada vez."}}` 413
+			respond `{"error":{"code":"UNAVAILABLE","message":"O NotaX não respondeu. Tente de novo em instantes."}}` {err.status_code}
+		}
+		handle {
+			respond "O NotaX não respondeu. Tente de novo em instantes." {err.status_code}
+		}
 	}
 }

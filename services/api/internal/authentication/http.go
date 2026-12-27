@@ -47,6 +47,19 @@ func (s *Service) Require(h httpx.HandlerFunc) http.HandlerFunc {
 	})
 }
 
+// current devolve a sessão de quem chama uma rota pública, ou uma identidade vazia.
+func (s *Service) current(r *http.Request) Principal {
+	token, _ := tokenFrom(r)
+	if token == "" {
+		return Principal{}
+	}
+	p, err := s.Authenticate(r.Context(), token)
+	if err != nil {
+		return Principal{}
+	}
+	return p
+}
+
 type authResponse struct {
 	User      User      `json:"user"`
 	Token     string    `json:"token,omitempty"` // somente mobile
@@ -174,7 +187,7 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
 		if err := httpx.DecodeJSON(w, r, &in); err != nil {
 			return err
 		}
-		if err := s.ConfirmEmailChange(r.Context(), in.Token); err != nil {
+		if err := s.ConfirmEmailChange(r.Context(), s.current(r), in.Token); err != nil {
 			return err
 		}
 		return httpx.NoContent(w)
@@ -263,11 +276,14 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
 		return nil
 	}))
 	handle("POST /auth/email-verification/confirm", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
-		var in tokenInput
+		var in struct {
+			tokenInput
+			Password string `json:"password"`
+		}
 		if err := httpx.DecodeJSON(w, r, &in); err != nil {
 			return err
 		}
-		if err := s.ConfirmEmail(r.Context(), in.Token); err != nil {
+		if err := s.ConfirmEmail(r.Context(), s.current(r), in.Token, in.Password); err != nil {
 			return err
 		}
 		return httpx.NoContent(w)

@@ -111,12 +111,30 @@ func TestLookupCompletesQRCode(t *testing.T) {
 		t.Error("consultou outra vez")
 	}
 
-	// O XML prevalece e substitui os itens.
-	if r := c.upload(ws, strings.Replace(nfceXML(k, 7, true), "12-24T", "12-17T", 1)).result(0); r["outcome"] != "completed" {
+	// Sem a assinatura de quem emitiu, o arquivo não substitui a SEFAZ, mesmo que confira.
+	forged := strings.Replace(nfceXML(k, 7, false), "Mercado Ficticio", "Outra Loja", 1)
+	for _, x := range []string{forged, nfceXML(k, 7, true), strings.Replace(signed(t, nfceXML(k, 7, true)), "Arroz", "Notebook", 1)} {
+		if r := c.upload(ws, x).result(0); errCode(r) != "XML_NOT_SIGNED" {
+			t.Errorf("%v", r)
+		}
+	}
+	// Um arquivo que desmente a SEFAZ no valor, na data ou no protocolo não muda nada.
+	protocol := strings.ReplaceAll(d["authorizationProtocol"].(string), " ", "")
+	same := strings.NewReplacer("12-24T", "12-17T", "<vNF>3.33", "<vNF>1221.78", "113260000000001", protocol).Replace(nfceXML(k, 7, true))
+	for _, change := range [][2]string{{"<vNF>1221.78", "<vNF>3.33"}, {"<dhEmi>2026-12-17", "<dhEmi>2026-12-18"}, {"<nProt>" + protocol, "<nProt>999999999999999"}} {
+		if r := c.upload(ws, signed(t, strings.Replace(same, change[0], change[1], 1))).result(0); errCode(r) != "XML_SEFAZ_MISMATCH" {
+			t.Errorf("%s: %v", change[1], r)
+		}
+	}
+	if now := c.document(ws, id).body; now["version"] != d["version"] || now["dataSource"] != "sefaz" {
+		t.Errorf("%v", now)
+	}
+	// O que confere acrescenta os detalhes.
+	if r := c.upload(ws, signed(t, same)).result(0); r["outcome"] != "completed" {
 		t.Fatalf("%v", r)
 	}
 	d = c.document(ws, id).body
-	if d["dataSource"] != "xml" || d["totalAmount"] != "3.33" || len(d["items"].([]any)) != 1 || d["fiscalStatusSource"] != "xml_protocol" || len(d["payments"].([]any)) != 1 {
+	if d["dataSource"] != "xml" || d["totalAmount"] != "1221.78" || len(d["items"].([]any)) != 1 || d["fiscalStatusSource"] != "xml_protocol" || d["signatureVerified"] != true || len(d["payments"].([]any)) != 1 {
 		t.Errorf("%v", d)
 	}
 }
@@ -145,14 +163,25 @@ func TestLookupFailures(t *testing.T) {
 	if d = c.document(ws, id).body; d["lookup"].(m)["error"] != "MISMATCH" || d["totalAmount"] != nil {
 		t.Errorf("%v", d)
 	}
-	// Se o XML chegar antes, a página não o substitui.
+	// Se o XML chegar antes e conferir, a página não o substitui.
+	same := strings.NewReplacer("12-24T", "12-17T", "<vNF>3.33", "<vNF>1221.78")
 	e.pages.answer(sefazPage(t, k, 7), nil)
 	c.expect(200, "", c.do("POST", path, nil, "X-Workspace-Id", ws))
-	c.upload(ws, nfceXML(k, 7, true))
+	c.upload(ws, signed(t, same.Replace(nfceXML(k, 7, true))))
 	e.lookups(20)
-	if d = c.document(ws, id).body; d["dataSource"] != "xml" || d["totalAmount"] != "3.33" || d["lookup"].(m)["status"] != "done" {
+	if d = c.document(ws, id).body; d["dataSource"] != "xml" || d["totalAmount"] != "1221.78" || d["lookup"].(m)["status"] != "done" {
 		t.Errorf("%v", d)
 	}
+	// Se divergir, vale a página, e o protocolo do arquivo sai junto.
+	k3 := key("13", 10, "1")
+	e.pages.answer(sefazPage(t, k3, 10), nil)
+	forged := doc(c.expect(201, "", c.capture(ws, "qr_code", qrBase+k3+"|3|1")).body)["id"]
+	c.upload(ws, signed(t, strings.Replace(nfceXML(k3, 10, true), "113260000000001", "999999999999999", 1)))
+	e.lookups(20)
+	if d = c.document(ws, forged).body; d["dataSource"] != "sefaz" || d["totalAmount"] != "1221.78" || d["fiscalStatusSource"] != "sefaz_page" || d["authorizationProtocol"] == "999999999999999" {
+		t.Errorf("%v", d)
+	}
+	c.expect(204, "", c.do("DELETE", "/nfce/documents/"+forged.(string), nil, "X-Workspace-Id", ws))
 	// Ninguém de fora do workspace repete a consulta.
 	if r := e.register().do("POST", path, nil, "X-Workspace-Id", ws); r.status == 200 {
 		t.Errorf("%d", r.status)

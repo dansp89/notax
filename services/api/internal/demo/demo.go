@@ -32,6 +32,7 @@ import (
 	"notax/api/internal/infrastructure/storage"
 	"notax/api/internal/modules/nfce/application"
 	"notax/api/internal/modules/nfce/domain"
+	"notax/api/internal/settings"
 	"notax/api/internal/sharing"
 	"notax/api/internal/workspace"
 )
@@ -47,7 +48,7 @@ type Demo struct {
 }
 
 func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, files storage.FileStorage) (*Demo, error) {
-	limiter := ratelimit.New(cache)
+	limiter := ratelimit.New(cache, func(ctx context.Context, key string) (int, error) { return settings.Int(ctx, pool, key) })
 	mail := email.NewService(pool, limiter, nil, cfg) // nunca usado: o demo não envia
 	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, workspace.CreateInitial)
 	if err != nil {
@@ -57,7 +58,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	return &Demo{
 		pool: pool, files: files, auth: auth,
 		workspaces: workspace.NewService(pool, limiter, auth, mail, cfg.AppURL),
-		notes:      application.NewService(pool, limiter, files, nil),
+		notes:      application.NewService(pool, limiter, files, nil, cfg.CertificateRoots),
 		accounting: packages,
 		shares:     sharing.NewService(pool, limiter, mail, packages, cfg.AppURL, cfg.AppSecret),
 	}, nil
@@ -200,7 +201,7 @@ func (b *build) workspace(owner authentication.Principal, name string, logo colo
 
 func (b *build) member(owner authentication.Principal, ws identity.ID, p authentication.Principal, role string) {
 	if b.err == nil {
-		_, err := b.workspaces.AddMember(b.ctx, owner, ws, p.User.Email, role)
+		_, err := b.workspaces.AddMemberNow(b.ctx, owner, ws, p.User.Email, role)
 		b.check(err)
 	}
 }

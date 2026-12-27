@@ -12,6 +12,7 @@ import (
 
 	"notax/api/internal/authorization"
 	"notax/api/internal/core/apperr"
+	"notax/api/internal/core/identity"
 	"notax/api/internal/documents"
 	"notax/api/internal/modules/nfce/domain"
 	"notax/api/internal/modules/nfce/infrastructure/sefaz"
@@ -119,7 +120,7 @@ func readPages(ctx context.Context, adapter uf.Adapter, pages [][]byte, key doma
 	return fail("SEFAZ_UNEXPECTED_PAGE", "A SEFAZ respondeu, mas o NotaX não reconheceu a nota na página. Nada foi gravado.")
 }
 
-// saveConsultation não troca o que já veio do XML nem repete uma leitura da SEFAZ,
+// saveConsultation troca o que veio de um XML sem assinatura conferida ou divergente, e não repete uma leitura da SEFAZ,
 // o que desfaria a revisão.
 func (s *Service) saveConsultation(ctx context.Context, a Actor, id documents.Identification, content documents.Content) (res Result, err error) {
 	err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -129,7 +130,13 @@ func (s *Service) saveConsultation(ctx context.Context, a Actor, id documents.Id
 		}
 		outcome := documents.OutcomeDuplicate
 		source := map[string]any{"origin": "sefaz_form"}
-		if created || (doc.DataSource != documents.SourceXML && doc.DataSource != documents.SourceSEFAZ) {
+		fill := created || (doc.DataSource != documents.SourceXML && doc.DataSource != documents.SourceSEFAZ)
+		if !created && doc.DataSource == documents.SourceXML {
+			if fill, err = prevails(ctx, tx, a.WorkspaceID, doc, id, content); err != nil {
+				return err
+			}
+		}
+		if fill {
 			if err := documents.Fill(ctx, tx, a.WorkspaceID, doc.ID, id, content); err != nil {
 				return err
 			}
@@ -159,4 +166,17 @@ func (s *Service) saveConsultation(ctx context.Context, a Actor, id documents.Id
 		return err
 	})
 	return res, err
+}
+
+// prevails diz se a página da SEFAZ substitui o arquivo já importado. Quando ele é mantido,
+// a autorização vista na página é registrada, se ainda faltava.
+func prevails(ctx context.Context, tx pgx.Tx, ws identity.ID, doc documents.Existing, id documents.Identification, content documents.Content) (bool, error) {
+	if !doc.SignatureVerified {
+		return true, nil
+	}
+	differs, err := documents.Differs(ctx, tx, ws, doc.ID, id, content)
+	if err != nil || differs || content.Authorization == nil {
+		return differs, err
+	}
+	return false, documents.Authorize(ctx, tx, ws, doc.ID, *content.Authorization)
 }

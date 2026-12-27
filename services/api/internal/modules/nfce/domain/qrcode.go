@@ -48,7 +48,11 @@ func ParseQRCode(raw string) (QRCode, error) {
 	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.User != nil || u.Port() != "" || u.Hostname() == "" {
 		return QRCode{}, invalidQR()
 	}
-	parts := strings.Split(u.Query().Get("p"), "|")
+	params := u.Query().Get("p")
+	if strings.ContainsFunc(params, func(r rune) bool { return r < ' ' || r > '~' }) { // o leiaute só usa ASCII
+		return QRCode{}, invalidQR()
+	}
+	parts := strings.Split(params, "|")
 	if len(parts) < 3 {
 		return QRCode{}, invalidQR()
 	}
@@ -56,7 +60,7 @@ func ParseQRCode(raw string) (QRCode, error) {
 	if err != nil {
 		return QRCode{}, err
 	}
-	q := QRCode{Key: key, Version: parts[1], Host: strings.ToLower(u.Hostname()), Params: u.Query().Get("p")}
+	q := QRCode{Key: key, Version: parts[1], Host: strings.ToLower(u.Hostname()), Params: params}
 	online := map[string]int{"2": 5, "3": 3}[q.Version]
 	offline := key.EmissionType() == offlineEmission
 	if online == 0 || (offline && len(parts) != 8) || (!offline && len(parts) != online) {

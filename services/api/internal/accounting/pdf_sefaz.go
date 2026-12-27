@@ -173,6 +173,13 @@ func receiptOf(d documents.Detail) documents.Receipt {
 			line += " " + d.AuthorizedAt.In(manaus).Format("02/01/2006 15:04:05")
 		}
 		general = append(general, line)
+		if d.FiscalStatusSource != nil && *d.FiscalStatusSource == documents.StatusSourceXML {
+			note := "Protocolo lido do arquivo da nota, sem assinatura conferida."
+			if d.SignatureVerified {
+				note = "Protocolo lido do arquivo da nota, com a assinatura do emitente conferida."
+			}
+			general = append(general, note)
+		}
 	}
 	r.Sections = []documents.ReceiptSection{{Title: "Informações gerais da Nota", Lines: general}, {Title: "Chave de acesso", Lines: []string{formatKey(d.AccessKey)}}}
 	return r

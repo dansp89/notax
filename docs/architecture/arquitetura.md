@@ -229,7 +229,12 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Precedência das fontes:** chave < QR Code < XML. Uma captura só acrescenta dados; nunca apaga os de uma fonte melhor.
 - **XML recusado:** com DTD, de homologação, de outro modelo ou com dados que contradizem a chave ou o protocolo.
 - **Divergência de totais:** gera aviso, sem impedir a importação.
-- **Situação fiscal:** `authorized` significa "segundo o protocolo contido no XML". A assinatura digital **não** é verificada, o que é informado na interface.
+- **Assinatura do XML:** conferida na importação: assinatura RSA-SHA1 do leiaute, resumo do `infNFe` na forma canônica, certificado da ICP-Brasil válido na data da emissão e com a mesma raiz de CNPJ do emitente. O resultado fica em `signature_verified`. Um arquivo sem ela é aceito, mas aparece como não conferido. O protocolo da SEFAZ dentro do arquivo não é assinado, então a autorização continua "segundo o arquivo".
+- **XML e SEFAZ:** um arquivo só substitui os dados da SEFAZ com a assinatura conferida (`XML_NOT_SIGNED`) e o mesmo valor, data e protocolo (`XML_SEFAZ_MISMATCH`). Na ordem inversa, a página da SEFAZ substitui o arquivo sem assinatura ou divergente. Um arquivo assinado substitui outro que não é.
+- **Limites do XML:** até 150 mil elementos e 990 itens, conferidos antes de montar as estruturas, e textos com folga sobre o leiaute. Só quatro arquivos são lidos ao mesmo tempo.
+- **Espaço em disco:** `storage.account_gb` limita a soma dos XML e pacotes criados por uma conta, em todos os workspaces. Quem administra a instalação não tem limite.
+- **Limites de uso:** os que dependem do tamanho da instalação ficam em `limits.*`, na aba **Instalação → Limites**, e valem em até cinco segundos. Os que protegem códigos e links são fixos. A listagem de notas também tem teto de buscas simultâneas e de tempo.
+- **Situação fiscal:** `authorized` significa "segundo a página da SEFAZ" ou "segundo o protocolo contido no XML"; a interface, o PDF e o CSV dizem qual e se a assinatura do arquivo foi conferida.
 - **Tributos:** gravados como declarados, com o grupo original em `details`. Grupos desconhecidos são preservados, o que acomoda novos leiautes.
 - **Idempotência:** o registro fica na mesma transação da captura; uma tentativa recusada não consome a chave. No lote, o `id` de cada item faz esse papel. No XML, a chave de acesso e o hash do arquivo.
 - **Arquivos:** gravados antes do COMMIT. Uma falha nesse ponto pode deixar um arquivo sem registro, nunca um registro sem arquivo.
@@ -322,15 +327,19 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Áreas separadas:** o menu tem quatro grupos. Notas e Contabilidade são do workspace em uso, com o nome dele no topo. Gestão (Workspaces e Usuários) e Sistema (Instalação) não dependem dele. Cada página tem abas, e a Instalação tem também subabas; as duas ficam no endereço.
 - **Gestão de um workspace sem trocar o que está em uso:** a página dele lê e altera os próprios dados; só "Usar este workspace", ou abrir as notas dele, muda a escolha.
 - **Conta de outra pessoa:** a develop corrige nome e e-mail, define a senha e os acessos. Tudo fica na auditoria, o endereço antigo é avisado, e a própria conta develop só muda no perfil.
-- **Servidor de e-mail na tela:** develop e super administrador configuram o SMTP em Instalação → E-mail. Sem configuração salva, valem as variáveis `SMTP_*`. A senha é cifrada com chave derivada do `APP_SECRET`, nunca volta pela API e precisa ser informada de novo quando servidor, porta ou usuário mudam, para não ser enviada a outro endereço.
+- **Servidor de e-mail na tela:** só a develop configura o SMTP em Instalação → E-mail, porque por ele passam os links que trocam a senha de qualquer conta. Sem configuração salva, valem as variáveis `SMTP_*`. A senha é cifrada com chave derivada do `APP_SECRET`, nunca volta pela API e precisa ser informada de novo quando servidor, porta ou usuário mudam, para não ser enviada a outro endereço.
 - **Testes de e-mail:** conexão e envio usam o que está na tela, mesmo sem salvar, com limite de 20 a cada 10 minutos.
-- **Modelos de e-mail:** só assunto e texto são editáveis, com variáveis por modelo; o HTML é sempre do sistema. O modelo que leva um link ou código não pode ser salvo sem ele.
+- **Modelos de e-mail:** só assunto e texto são editáveis, com variáveis por modelo; o HTML é sempre do sistema. O modelo que leva um link ou código não pode ser salvo sem ele, nem com o link colado a outro endereço.
+- **Nomes no convite:** o nome da pessoa ou do workspace que contém endereço, e-mail ou telefone é omitido do e-mail, para que o convite não sirva a golpes.
+- **Limites de login:** por rede (em IPv6, o /64), por rede e conta, e por conta. O último não barra uma rede de onde a conta já entrou, para que erros propositais não deixem a pessoa de fora.
 - **Demonstração:** `/server demo` cria e apaga dados fictícios marcados, sem consultar a SEFAZ. Exige que a conta inicial já exista. A mesma operação fica em Instalação → Demo, só para a develop (nem para superadministradores), com registro na auditoria. Uma trava no banco impede que a tela e o terminal a executem ao mesmo tempo.
 
 ## 20. Decisões da busca automática de NF-e
 
 - **O que cobre:** NF-e (modelo 55) emitidas contra o CNPJ do certificado, pelo serviço nacional `NFeDistribuicaoDFe`. NFC-e (modelo 65) não é distribuída por ele, e não foi encontrado serviço equivalente.
 - **Certificado A1:** um por workspace, e cada CNPJ em um só workspace, porque a SEFAZ limita as consultas por empresa. A chave e a cadeia ficam cifradas com AES-256-GCM, com chave derivada do `APP_SECRET` e presa ao workspace. A senha não é guardada, e nenhuma operação devolve o certificado. Trocar o `APP_SECRET` obriga a cadastrar os certificados de novo.
+- **Emissor:** só entram certificados da ICP-Brasil, para que ninguém reserve o CNPJ de outra empresa com um certificado feito em casa. As autoridades ficam em `services/api/internal/core/icpbrasil/icp-brasil.pem`, da lista publicada pelo ITI, e precisam ser atualizadas quando surgir uma raiz nova.
+- **Leitura do arquivo:** ocorre em outro processo, encerrado após 5 segundos. O próprio `.pfx` define quantas vezes a senha é processada, e um arquivo adulterado prenderia um núcleo por tempo indeterminado.
 - **Ligada por workspace:** vem desligada, e só proprietários e administradores a configuram. `nfe.distribution` desliga a busca em toda a instalação.
 - **Limites da SEFAZ:** sem novidades (137, ou `ultNSU` igual a `maxNSU`) ou com consumo indevido (656), espera uma hora, inclusive para "Buscar agora". O NSU só avança depois de o lote ser gravado; repetir um lote não duplica notas.
 - **Filtro:** só entram notas em que a empresa é a destinatária. O mesmo serviço entrega notas em que ela é transportadora ou autorizada.
@@ -370,7 +379,6 @@ A especificação exige estas funções, mas não lista suas rotas:
 - [x] Conferir os formatos do QR Code v2 e v3 na NT 2025.001 v1.02.
 - [ ] Conferir se há versão mais recente da NT 2025.001 e ler o texto oficial da NT Conjunta 2025.001 (CNPJ alfanumérico), cuja regra veio de fontes secundárias.
 - [ ] Testar a importação com um XML real do AM e conferir o leiaute vigente de IBS, CBS e IS.
-- [ ] Verificar a assinatura digital do XML.
 
 ## Fontes
 

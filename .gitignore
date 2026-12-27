@@ -9,3 +9,14 @@ apps/web/public/docs/scalar.js
 .DS_Store
 .idea/
 .vscode/
+
+# Backups, certificados e chaves nunca entram no repositório
+*.dump
+*.tar.gz
+notax*.env
+*.pfx
+*.p12
+*.jks
+*.keystore
+*.key
+notax-ca.crt

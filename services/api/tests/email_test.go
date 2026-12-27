@@ -87,6 +87,8 @@ func TestEmailTemplates(t *testing.T) {
 	original := verification()
 	dev.expect(404, "NOT_FOUND", dev.do("PUT", path+"/outro", m{"subject": "a", "body": "b"}))
 	dev.expect(400, "VALIDATION_FAILED", dev.do("PUT", path+"/email_verification", m{"subject": "a", "body": "sem o endereço"}))
+	// Colado a outro endereço, o link levaria a chave de acesso a outro site.
+	dev.expect(400, "VALIDATION_FAILED", dev.do("PUT", path+"/email_verification", m{"subject": "a", "body": "https://golpe.test/?x={link}"}))
 	r := dev.expect(200, "", dev.do("POST", path+"/email_verification/preview", m{"subject": "Rascunho", "body": "Ainda <sem> endereço"}))
 	if r.str("subject") != "Rascunho" || !strings.Contains(r.str("html"), "Ainda &lt;sem&gt;") {
 		t.Errorf("%v", r.body)

@@ -48,7 +48,7 @@ type App struct {
 }
 
 func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, smtp mailer.Mailer, files storage.FileStorage, pages application.PageFetcher, national nfe.SEFAZ) (*App, error) {
-	limiter := ratelimit.New(cache)
+	limiter := ratelimit.New(cache, func(ctx context.Context, key string) (int, error) { return settings.Int(ctx, pool, key) })
 	mail := email.NewService(pool, limiter, smtp, cfg)
 	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, workspace.CreateInitial)
 	if err != nil {
@@ -60,8 +60,8 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	handlers := auth.JobHandlers()
 	maps.Copy(handlers, workspaces.JobHandlers())
 	maps.Copy(handlers, shares.JobHandlers())
-	notes := application.NewService(pool, limiter, files, pages)
-	distribution := nfe.NewService(pool, limiter, notes, national, cfg.AppSecret)
+	notes := application.NewService(pool, limiter, files, pages, cfg.CertificateRoots)
+	distribution := nfe.NewService(pool, limiter, notes, national, cfg.AppSecret, cfg.CertificateRoots)
 	a := &App{pool: pool, Distribution: distribution, Worker: jobs.NewWorker(pool, handlers), Lookups: jobs.NewWorker(pool, notes.JobHandlers()), Closings: jobs.NewLongWorker(pool, packages.JobHandlers())}
 
 	sample, err := demo.New(ctx, cfg, pool, cache, files)
@@ -84,7 +84,19 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	transport.Routes(notes, handle, auth.Require)
 	nfetransport.Routes(distribution, handle, auth.Require)
 
-	mux.HandleFunc("/", httpx.Handle(func(http.ResponseWriter, *http.Request) error { return apperr.NotFound() }))
+	mux.HandleFunc("/", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
+		var allowed []string
+		for _, method := range []string{"GET", "POST", "PUT", "PATCH", "DELETE"} {
+			if _, pattern := mux.Handler(&http.Request{Method: method, URL: r.URL, Host: r.Host}); pattern != "" && pattern != "/" {
+				allowed = append(allowed, method)
+			}
+		}
+		if len(allowed) == 0 {
+			return apperr.NotFound()
+		}
+		w.Header().Set("Allow", strings.Join(allowed, ", "))
+		return apperr.New(apperr.KindMethodNotAllowed, "METHOD_NOT_ALLOWED", "Este endereço não aceita o método usado.")
+	}))
 	mux.HandleFunc("GET /healthz", httpx.Handle(func(w http.ResponseWriter, _ *http.Request) error { return httpx.NoContent(w) }))
 	mux.HandleFunc("GET /readyz", httpx.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)

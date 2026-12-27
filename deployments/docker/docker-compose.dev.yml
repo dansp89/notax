@@ -2,8 +2,13 @@
 services:
   mailpit:
     image: axllent/mailpit:v1.35.1
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
     ports:
       - "127.0.0.1:${MAILPIT_PORT:-28325}:8025"
+    environment:
+      # Os e-mails trazem links de senha. Usuário: notax
+      MP_UI_AUTH: "notax:${MAILPIT_PASSWORD:?defina MAILPIT_PASSWORD em deployments/docker/.env, como explica o README}"
     networks: [edge]
 
   api:

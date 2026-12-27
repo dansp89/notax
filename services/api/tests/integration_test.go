@@ -79,6 +79,8 @@ func setup(t *testing.T) *env {
 	if _, err := e.pool.Exec(context.Background(), `INSERT INTO users (id, name, email, password_hash, system_role) VALUES ($1, 'Develop', 'develop@notax.test', 'x', 'develop')`, identity.New()); err != nil {
 		t.Fatal(err)
 	}
+	// O padrão é convidar; TestMembersJoinByInvite confere isso.
+	e.exec(`UPDATE system_settings SET value = 'true' WHERE key = 'workspace.direct_add'`)
 	return e
 }
 
@@ -127,7 +129,7 @@ func setupEmpty(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { files.Close() })
-	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", AppSecret: "chave-usada-somente-nos-testes-da-api", TrustProxy: true}, pool, cache, mail, files, pages, national)
+	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", AppSecret: "chave-usada-somente-nos-testes-da-api", TrustProxy: true, CertificateRoots: testRoots()}, pool, cache, mail, files, pages, national)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -404,9 +406,10 @@ func TestPasswordReset(t *testing.T) {
 	confirm := func(token string) response {
 		return anon.do("POST", "/auth/password-reset/confirm", m{"token": token, "password": "nova-senha-forte"})
 	}
-	anon.expect(422, "INVALID_TOKEN", confirm(first))
 	anon.expect(422, "INVALID_TOKEN", confirm(c.mailedToken("confirmar-email")))
-	anon.expect(204, "", confirm(token))
+	// Pedir outro link não inutiliza o primeiro, mas usar um deles encerra os dois.
+	anon.expect(204, "", confirm(first))
+	anon.expect(422, "INVALID_TOKEN", confirm(first))
 	anon.expect(422, "INVALID_TOKEN", confirm(token))
 	c.expect(401, "UNAUTHENTICATED", c.do("GET", "/auth/me", nil))
 	anon.expect(401, "INVALID_CREDENTIALS", anon.do("POST", "/auth/login", m{"email": c.email, "password": password}))

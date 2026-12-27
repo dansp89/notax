@@ -36,12 +36,14 @@ type PendingLookup struct {
 }
 
 // RequestLookup informa se uma nova consulta deve ser agendada. Uma consulta em
-// andamento não é repetida, salvo se tiver ficado para trás.
+// andamento não é repetida, salvo se tiver ficado para trás. Um arquivo importado ainda é
+// consultado enquanto lhe faltar a assinatura conferida ou a autorização.
 func RequestLookup(ctx context.Context, tx pgx.Tx, ws, user, documentID identity.ID, params string) (bool, error) {
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO fiscal_lookups (id, document_id, workspace_id, params, status, requested_by)
 		SELECT $5, id, workspace_id, $3, 'pending', $4 FROM fiscal_documents
-		WHERE workspace_id = $1 AND id = $2 AND data_source IN ('access_key', 'qr_code')
+		WHERE workspace_id = $1 AND id = $2 AND (data_source IN ('access_key', 'qr_code')
+		       OR (data_source = 'xml' AND (NOT signature_verified OR fiscal_status = 'unknown')))
 		ON CONFLICT (document_id) DO UPDATE SET params = EXCLUDED.params, status = 'pending', attempts = 0, error = NULL,
 		       requested_by = EXCLUDED.requested_by, requested_at = now(), finished_at = NULL
 		WHERE fiscal_lookups.status <> 'pending' OR fiscal_lookups.requested_at < now() - interval '1 hour'`,
@@ -97,6 +99,6 @@ func FinishLookup(ctx context.Context, q database.Querier, ws, documentID identi
 func Lock(ctx context.Context, tx pgx.Tx, ws, id identity.ID) (Existing, error) {
 	e := Existing{ID: id}
 	return e, tx.QueryRow(ctx, `
-		SELECT data_source, fiscal_status, signature_digest, manual_fields FROM fiscal_documents
-		WHERE workspace_id = $1 AND id = $2 FOR NO KEY UPDATE`, ws, id).Scan(&e.DataSource, &e.FiscalStatus, &e.SignatureDigest, &e.ManualFields)
+		SELECT data_source, fiscal_status, signature_digest, signature_verified, manual_fields FROM fiscal_documents
+		WHERE workspace_id = $1 AND id = $2 FOR NO KEY UPDATE`, ws, id).Scan(&e.DataSource, &e.FiscalStatus, &e.SignatureDigest, &e.SignatureVerified, &e.ManualFields)
 }

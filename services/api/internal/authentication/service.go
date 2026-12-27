@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -41,10 +42,10 @@ const (
 )
 
 var (
-	ruleRegisterIP   = ratelimit.Rule{Name: "register-ip", Limit: 10, Window: time.Hour}
+	ruleRegisterIP   = ratelimit.Rule{Name: "register-ip", Limit: 10, Window: time.Hour, Setting: settings.LimitRegistrations}
 	ruleLoginIP      = ratelimit.Rule{Name: "login-ip", Limit: 50, Window: 15 * time.Minute}
-	ruleLoginAccount = ratelimit.Rule{Name: "login-account", Limit: 50, Window: 15 * time.Minute}
-	ruleLoginPair    = ratelimit.Rule{Name: "login-pair", Limit: 10, Window: 15 * time.Minute}
+	ruleLoginAccount = ratelimit.Rule{Name: "login-account", Limit: 50, Window: 15 * time.Minute, Setting: settings.LimitLoginAccount}
+	ruleLoginPair    = ratelimit.Rule{Name: "login-pair", Limit: 10, Window: 15 * time.Minute, Setting: settings.LimitLoginFailures}
 	ruleEmailIP      = ratelimit.Rule{Name: "email-ip", Limit: 20, Window: time.Hour}
 	ruleEmailTarget  = ratelimit.Rule{Name: "email-target", Limit: 3, Window: 15 * time.Minute}
 	ruleTokenIP      = ratelimit.Rule{Name: "token-ip", Limit: 30, Window: 15 * time.Minute}
@@ -164,7 +165,7 @@ func (s *Service) createAccount(ctx context.Context, in RegisterInput, setup boo
 	if err := v.Err(); err != nil {
 		return Issued{}, err
 	}
-	if err := s.limiter.Allow(ctx, ruleRegisterIP, info.IP); err != nil {
+	if err := s.limiter.Allow(ctx, ruleRegisterIP, info.Network()); err != nil {
 		return Issued{}, err
 	}
 	done := apperr.New(apperr.KindConflict, "SETUP_DONE", "A instalação já foi concluída. Entre com a sua conta.")
@@ -254,9 +255,22 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Issued, error) {
 	for _, c := range []struct {
 		rule    ratelimit.Rule
 		subject string
-	}{{ruleLoginIP, info.IP}, {ruleLoginPair, info.IP + "|" + in.Email}, {ruleLoginAccount, in.Email}} {
+	}{{ruleLoginIP, info.Network()}, {ruleLoginPair, info.Network() + "|" + in.Email}} {
 		if err := s.limiter.Allow(ctx, c.rule, c.subject); err != nil {
 			return Issued{}, err
+		}
+	}
+	// Este limite soma as tentativas de todos os lugares. Quem já entrou de onde está não
+	// é barrado por ele: errar a senha de alguém não pode deixar a pessoa de fora.
+	if limited := s.limiter.Allow(ctx, ruleLoginAccount, in.Email); limited != nil {
+		if known, err := s.knownNetwork(ctx, in.Email, info.Network()); err != nil {
+			return Issued{}, err
+		} else if !known {
+			var e *apperr.Error
+			if errors.As(limited, &e) { // igual para e-mails sem conta
+				e.Message = "Muitas tentativas de entrar com este e-mail. Aguarde ou redefina a senha para entrar agora."
+			}
+			return Issued{}, limited
 		}
 	}
 
@@ -301,6 +315,21 @@ func (s *Service) Login(ctx context.Context, in LoginInput) (Issued, error) {
 		return err
 	})
 	return out, err
+}
+
+// knownNetwork informa se a pessoa já provou, a partir desta rede, que a conta é dela.
+// Redefinir a senha também conta. O que veio antes de a conta ser reivindicada pela dona
+// do e-mail pode ser de outra pessoa e é ignorado.
+func (s *Service) knownNetwork(ctx context.Context, email, network string) (bool, error) {
+	rows, err := s.pool.Query(ctx, `
+		SELECT DISTINCT e.ip FROM security_events e JOIN users u ON u.id = e.user_id
+		WHERE u.email = $1 AND e.kind IN ('login_succeeded', 'password_reset', 'setup_completed', 'user_registered', 'account_claimed')
+		  AND e.id >= COALESCE((SELECT max(c.id) FROM security_events c WHERE c.user_id = u.id AND c.kind = 'account_claimed'), '')`, email)
+	if err != nil {
+		return false, err
+	}
+	ips, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	return slices.ContainsFunc(ips, func(ip string) bool { return ip != "" && httpx.Network(ip) == network }), err
 }
 
 func (s *Service) issue(ctx context.Context, tx pgx.Tx, u User, client string) (Issued, error) {
@@ -426,7 +455,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) error 
 	if err := v.Err(); err != nil {
 		return err
 	}
-	if err := s.limiter.Allow(ctx, ruleEmailIP, httpx.Info(ctx).IP); err != nil {
+	if err := s.limiter.Allow(ctx, ruleEmailIP, httpx.Info(ctx).Network()); err != nil {
 		return err
 	}
 	if err := s.limiter.Allow(ctx, ruleEmailTarget, "reset|"+email); err != nil {
@@ -444,7 +473,7 @@ func (s *Service) RequestPasswordReset(ctx context.Context, email string) error 
 
 func (s *Service) ConfirmPasswordReset(ctx context.Context, token, password string) error {
 	info := httpx.Info(ctx)
-	if err := s.limiter.Allow(ctx, ruleTokenIP, info.IP); err != nil {
+	if err := s.limiter.Allow(ctx, ruleTokenIP, info.Network()); err != nil {
 		return err
 	}
 	v := validation.Errors{}
@@ -461,9 +490,19 @@ func (s *Service) ConfirmPasswordReset(ctx context.Context, token, password stri
 		if err != nil {
 			return err
 		}
+		var to string
+		var verified bool
+		if err := tx.QueryRow(ctx, `SELECT email, email_verified_at IS NOT NULL FROM users WHERE id = $1 FOR UPDATE`, userID).Scan(&to, &verified); err != nil {
+			return err
+		}
 		// Quem recebeu o link comprovou o controle do e-mail.
 		if _, err := tx.Exec(ctx, `UPDATE users SET password_hash = $2, email_verified_at = COALESCE(email_verified_at, now()), updated_at = now() WHERE id = $1`, userID, hash); err != nil {
 			return err
+		}
+		if verified { // no primeiro acesso não há o que avisar
+			if err := jobs.Enqueue(ctx, tx, jobSecurityNotice, noticePayload{to, noticePassword}); err != nil {
+				return err
+			}
 		}
 		if _, err := tx.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, userID); err != nil {
 			return err
@@ -485,10 +524,29 @@ func (s *Service) RequestEmailVerification(ctx context.Context, p Principal) err
 	return jobs.Enqueue(ctx, s.pool, jobEmailVerification, userPayload{p.User.ID})
 }
 
-func (s *Service) ConfirmEmail(ctx context.Context, token string) error {
+// ConfirmEmail exige também a sessão ou a senha da conta. Só o clique não basta: alguém
+// poderia cadastrar o e-mail de outra pessoa e esperar que ela confirmasse.
+func (s *Service) ConfirmEmail(ctx context.Context, p Principal, token, password string) error {
 	info := httpx.Info(ctx)
-	if err := s.limiter.Allow(ctx, ruleTokenIP, info.IP); err != nil {
+	if err := s.limiter.Allow(ctx, ruleTokenIP, info.Network()); err != nil {
 		return err
+	}
+	var owner identity.ID
+	err := s.pool.QueryRow(ctx, `SELECT user_id FROM user_tokens WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()`,
+		secret.Hash(token), purposeVerify).Scan(&owner)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return invalidToken()
+	}
+	if err != nil {
+		return err
+	}
+	if p.User.ID != owner {
+		if password == "" {
+			return apperr.New(apperr.KindUnprocessable, "PASSWORD_REQUIRED", "Digite a senha da conta para confirmar o e-mail.")
+		}
+		if _, err := s.checkPassword(ctx, owner, "password", password); err != nil {
+			return err
+		}
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 		userID, err := consumeToken(ctx, tx, token, purposeVerify)
@@ -509,22 +567,27 @@ func consumeToken(ctx context.Context, tx pgx.Tx, token, purpose string) (identi
 		WHERE token_hash = $1 AND purpose = $2 AND used_at IS NULL AND expires_at > now()
 		RETURNING user_id`, secret.Hash(token), purpose).Scan(&userID)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return "", apperr.New(apperr.KindUnprocessable, "INVALID_TOKEN", "Este link é inválido ou expirou. Solicite um novo.")
+		return "", invalidToken()
 	}
 	return userID, err
 }
 
-// createToken invalida os anteriores: somente o último link enviado funciona.
-// newEmail só é usado na troca de e-mail.
-func (s *Service) createToken(ctx context.Context, userID identity.ID, purpose, ttlKey, newEmail string) (string, error) {
+func invalidToken() error {
+	return apperr.New(apperr.KindUnprocessable, "INVALID_TOKEN", "Este link é inválido ou expirou. Solicite um novo.")
+}
+
+func (s *Service) createToken(ctx context.Context, userID identity.ID, purpose, ttlKey string) (string, error) {
 	ttl, err := settings.Duration(ctx, s.pool, ttlKey, time.Minute)
 	if err != nil {
 		return "", err
 	}
-	return s.createTokenFor(ctx, userID, purpose, ttl, newEmail)
+	return s.createTokenFor(ctx, userID, purpose, ttl, "", nil)
 }
 
-func (s *Service) createTokenFor(ctx context.Context, userID identity.ID, purpose string, ttl time.Duration, newEmail string) (string, error) {
+// createTokenFor invalida os links anteriores, menos os de senha: qualquer pessoa pode
+// pedi-los e inutilizaria o que a dona da conta acabou de receber. O uso de um deles
+// invalida os demais. newEmail só existe na troca de e-mail. O check opcional roda com a conta bloqueada.
+func (s *Service) createTokenFor(ctx context.Context, userID identity.ID, purpose string, ttl time.Duration, newEmail string, check func(pgx.Tx) error) (string, error) {
 	token, hash, err := secret.New()
 	if err != nil {
 		return "", err
@@ -533,7 +596,12 @@ func (s *Service) createTokenFor(ctx context.Context, userID identity.ID, purpos
 		if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
 			return err
 		}
-		if _, err := tx.Exec(ctx, `UPDATE user_tokens SET used_at = now() WHERE user_id = $1 AND purpose = $2 AND used_at IS NULL`, userID, purpose); err != nil {
+		if check != nil {
+			if err := check(tx); err != nil {
+				return err
+			}
+		}
+		if _, err := tx.Exec(ctx, `UPDATE user_tokens SET used_at = now() WHERE user_id = $1 AND purpose = $2 AND purpose <> $3 AND used_at IS NULL`, userID, purpose, purposeReset); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `INSERT INTO user_tokens (id, user_id, purpose, token_hash, expires_at, new_email) VALUES ($1, $2, $3, $4, now() + $5::interval, NULLIF($6, ''))`,
@@ -562,7 +630,7 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 			if err != nil {
 				return err
 			}
-			token, err := s.createToken(ctx, id, purposeReset, settings.PasswordResetMinutes, "")
+			token, err := s.createToken(ctx, id, purposeReset, settings.PasswordResetMinutes)
 			if err != nil {
 				return err
 			}
@@ -581,7 +649,7 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 			if err != nil {
 				return err
 			}
-			token, err := s.createToken(ctx, p.UserID, purposeVerify, settings.EmailVerificationMinutes, "")
+			token, err := s.createToken(ctx, p.UserID, purposeVerify, settings.EmailVerificationMinutes)
 			if err != nil {
 				return err
 			}

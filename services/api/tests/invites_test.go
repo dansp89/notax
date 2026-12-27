@@ -30,7 +30,7 @@ func TestInvite(t *testing.T) {
 	stranger.expect(404, "NOT_FOUND", stranger.do("GET", ws+"/invites", nil))
 	admin.expect(403, "FORBIDDEN", invite(admin, guest.email, "member"))
 	owner.expect(400, "VALIDATION_FAILED", invite(owner, guest.email, "root"))
-	owner.expect(409, "ACCOUNT_EXISTS", invite(owner, viewer.email, "member"))
+	owner.expect(409, "ALREADY_MEMBER", invite(owner, viewer.email, "member"))
 
 	owner.expect(201, "", invite(owner, guest.email, "viewer"))
 	e.runJobs()
@@ -156,8 +156,8 @@ func TestDevelopCreatesUsers(t *testing.T) {
 	reset := func(token string) response {
 		return b.do("POST", "/auth/password-reset/confirm", m{"token": token, "password": "senha-da-bia-1"})
 	}
-	b.expect(422, "INVALID_TOKEN", reset(first))
 	b.expect(204, "", reset(b.mailedToken("redefinir-senha")))
+	b.expect(422, "INVALID_TOKEN", reset(first))
 	b = b.login(bia, "senha-da-bia-1")
 	if list := b.do("GET", "/workspaces", nil).items(); len(list) != 1 || list[0].(m)["role"] != "owner" {
 		t.Errorf("%v", list)

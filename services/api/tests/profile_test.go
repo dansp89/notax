@@ -105,6 +105,9 @@ func TestChangeEmail(t *testing.T) {
 	anon.expect(422, "INVALID_TOKEN", confirm("falso"))
 	anon.expect(204, "", confirm(token))
 	anon.expect(422, "INVALID_TOKEN", confirm(token))
+	// Confirmado fora da conta, encerra as sessões dela.
+	c.expect(401, "UNAUTHENTICATED", c.do("GET", "/auth/me", nil))
+	c = c.login(next, password)
 	if r := c.do("GET", "/auth/me", nil); r.str("email") != next || r.body["emailVerified"] != true {
 		t.Errorf("%v", r.body)
 	}
@@ -129,6 +132,15 @@ func TestChangeEmail(t *testing.T) {
 	c.email = last
 	c.expect(204, "", c.do("POST", "/auth/me/password", m{"currentPassword": password, "password": "nova-senha-forte"}))
 	anon.expect(422, "INVALID_TOKEN", confirm(c.mailedToken("confirmar-novo-email")))
+
+	// Inclusive a que ainda estava na fila de envio.
+	queued := strings.ToLower(identity.New().String()) + "@exemplo.com"
+	c.expect(202, "", ask(queued, "nova-senha-forte"))
+	c.expect(204, "", c.do("POST", "/auth/me/password", m{"currentPassword": "nova-senha-forte", "password": "outra-senha-forte"}))
+	e.runJobs()
+	if n := len(e.mail.sent[queued]); n != 0 {
+		t.Errorf("%d links enviados depois da troca de senha", n)
+	}
 }
 
 func (c *client) avatar(method string, body []byte) *httptest.ResponseRecorder {

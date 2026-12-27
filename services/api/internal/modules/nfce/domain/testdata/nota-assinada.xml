@@ -1,0 +1,25 @@
+<?xml version="1.0"?>
+<NFe xmlns="http://www.portalfiscal.inf.br/nfe" xmlns:x="urn:teste:x"><infNFe versao="4.00" Id="NFe13261211222333000181650010000000071123456787"><ide><cUF>13</cUF><mod>65</mod><serie>1</serie><nNF>7</nNF><dhEmi>2026-12-24T23:30:00-04:00</dhEmi><tpAmb>1</tpAmb></ide>
+  <emit><CNPJ>11222333000181</CNPJ><xNome>Mercado &amp; Fict&#xED;cio &lt;"AM"&gt;</xNome><enderEmit><xMun>Manaus</xMun><UF>AM</UF></enderEmit></emit><!-- comentário --><det nItem="1"><prod><cProd>1</cProd><cEAN/><xProd><![CDATA[Arroz & feijão]]></xProd><uCom>KG</uCom><qCom>1.0000</qCom><vUnCom>3.33</vUnCom><vProd>3.33</vProd><indTot>1</indTot></prod><imposto x:b="2" a="1 &quot;&amp;&quot;" x:a="3"><vTotTrib>0.10</vTotTrib></imposto></det><total><ICMSTot><vProd>3.33</vProd><vNF>3.33</vNF></ICMSTot></total><pag><detPag><tPag>17</tPag><vPag>3.33</vPag></detPag></pag></infNFe><Signature xmlns="http://www.w3.org/2000/09/xmldsig#"><SignedInfo><CanonicalizationMethod Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/><SignatureMethod Algorithm="http://www.w3.org/2000/09/xmldsig#rsa-sha1"/><Reference URI="#NFe13261211222333000181650010000000071123456787"><Transforms><Transform Algorithm="http://www.w3.org/2000/09/xmldsig#enveloped-signature"/><Transform Algorithm="http://www.w3.org/TR/2001/REC-xml-c14n-20010315"/></Transforms><DigestMethod Algorithm="http://www.w3.org/2000/09/xmldsig#sha1"/><DigestValue>ZL0+V2oyJsRy+Q/8Dj7C80vML14=</DigestValue></Reference></SignedInfo><SignatureValue>AJU/iFTO7DQcFfPCVKiaoe/XhNq06zL5iK7wwgDMtar0HBAQUuts/2hkIb7HyWwI
+PaZRzcKNQNPOkhRVg7ULCT3xHqLUq9vIfzC5M7XVI/TXCf5u3pdErYtVbfuLwRKK
+QmYnrjBeO4B5wkZ2z5uojri9fg1WDB/z/3zcsm5Hn22mtW4QIIFAZOqYk4hmlN6N
+cw18RAh4jbcWOMaS3THUIAjv6ArhJcFRE10CZyu/SjxwRkq/Mk7qOAeNI1npurcp
+e4tPduk/EeuoOL098/4Ecq62di+Eqi6lhhctwzA6zsfIfS1AU27UqpjUZ8BFMLW9
+7tBP42a11vKhZF9evVtuzg==</SignatureValue><KeyInfo><X509Data><X509Certificate>MIIDEjCCAfqgAwIBAgIUXVaGdGGLUUCngTgBm2z95fUe6DEwDQYJKoZIhvcNAQEL
+BQAwFjEUMBIGA1UEAwwLQUMgREUgVEVTVEUwIBcNMjYxMjI3MTgxMTQ5WhgPMjEy
+NjEyMDMxODExNDlaMCoxKDAmBgNVBAMMH01FUkNBRE8gRklDVElDSU86MTEyMjIz
+MzMwMDAxODEwggEiMA0GCSqGSIb3DQEBAQUAA4IBDwAwggEKAoIBAQDTyChuJfAl
+N09ZPnrfWAPukq1KGle9mMehnMljld0ZLFhryPqy9eWhcmjCCJKF4ndQXVotWW2T
+p4JNtM6HJVBYUuRZUkmoclUmu7aV2JgMAB6gzS36wS0ttaq0BM0Q5qlBrRF499HH
+8IXhwmjSAejs5SGUDlXKjXuFxPVVc3+JPafQRkLBcz+4cBLhDqHWRaPtcSHiL4OF
++ERhswf4wBKPRKWai7JaOspXS0Prw4gmidsui3E3LoRHzN4RKKEAGsSLBx7wsHU4
+bEmF2zTjvCdquYOPVvTJSNunlBhFFvVJnQ//tHUywD7rQN6jp1UpamZNu3vIQzo5
+eL1EmKmP6PCLAgMBAAGjQjBAMB0GA1UdDgQWBBSrWNWUYhdI0Y0XtusakX1dyJbg
+2zAfBgNVHSMEGDAWgBS+5fUxPSSFsiGMiF7B+CutwkalSTANBgkqhkiG9w0BAQsF
+AAOCAQEAYOlk1fQgSEPKkRewx2MpTTMygBBV2tC5TD2PITTKQuglpvh+uoFlIF2P
+t3barpFUUlp7Nea0ba45VHntgrAZd2XzzLwC9pCIwx3Zv8Irky+tJxrh3vROTTwe
+5z5Sb58Z2O+NGOePLgDpFz6KFySwlHgal5h37HR/1tDTpnOk/W9Aod97QgjT4YCW
+4sm94jdFSKixlkmEq0yR570v8SMZGJRxGDbO0V9R3WsU54xIHZezJnevwcUCACVs
+8FfECgxBdlRiOUBqlW1Q4jNmysQDJHr2UhZZrHa3TCa5zJx0sAOX40n5hpq0/FYQ
+arWQnNSsKLQa6V/OTnqtU4j+u9RWRw==
+</X509Certificate></X509Data></KeyInfo></Signature></NFe>

@@ -126,9 +126,35 @@ func pfx(t *testing.T, cnpj string, until time.Time) []byte {
 	explicit, _ := asn1.Marshal(asn1.RawValue{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: value})
 	san, _ := asn1.Marshal([]asn1.RawValue{{Class: asn1.ClassContextSpecific, Tag: 0, IsCompound: true, Bytes: append(oid, explicit...)}})
 	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "EMPRESA FICTICIA LTDA:" + cnpj},
-		NotBefore: time.Now().Add(-48 * time.Hour), NotAfter: until,
+		NotBefore: time.Date(2020, 1, 2, 0, 0, 0, 0, time.UTC), NotAfter: until,
 		ExtraExtensions: []pkix.Extension{{Id: asn1.ObjectIdentifier{2, 5, 29, 17}, Value: san}}}
+	return sign(t, tpl, testCA())
+}
+
+// testCA faz o papel da ICP-Brasil.
+var testCA = sync.OnceValue(func() *x509.Certificate {
+	tpl := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "AC FICTICIA"}, IsCA: true, BasicConstraintsValid: true,
+		NotBefore: time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC), NotAfter: time.Now().Add(72 * time.Hour)}
 	der, err := x509.CreateCertificate(rand.Reader, tpl, tpl, &testKey().PublicKey, testKey())
+	if err != nil {
+		panic(err)
+	}
+	ca, err := x509.ParseCertificate(der)
+	if err != nil {
+		panic(err)
+	}
+	return ca
+})
+
+func testRoots() *x509.CertPool {
+	p := x509.NewCertPool()
+	p.AddCert(testCA())
+	return p
+}
+
+func sign(t *testing.T, tpl, issuer *x509.Certificate) []byte {
+	t.Helper()
+	der, err := x509.CreateCertificate(rand.Reader, tpl, issuer, &testKey().PublicKey, testKey())
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -194,6 +220,11 @@ func TestCertificate(t *testing.T) {
 		fields(c.certificate(ws, pfx(t, company, time.Now().Add(-time.Hour)), "segredo-do-pfx"))["file"] == nil ||
 		fields(c.certificate(ws, pfx(t, "12345678901", time.Now().Add(time.Hour)), "segredo-do-pfx"))["file"] == nil {
 		t.Error("aceitou certificado inválido")
+	}
+	// Feito em casa, com o CNPJ de outra empresa: não reserva o CNPJ dela.
+	fake := &x509.Certificate{SerialNumber: big.NewInt(1), Subject: pkix.Name{CommonName: "EMPRESA FICTICIA LTDA:" + company}, NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().Add(time.Hour)}
+	if fields(c.certificate(ws, sign(t, fake, fake), "segredo-do-pfx"))["file"] == nil || e.count(`SELECT count(*) FROM nfe_certificates`) != 0 {
+		t.Error("aceitou certificado autoassinado")
 	}
 	on := m{"enabled": true, "intervalHours": 6, "acknowledge": false}
 	c.expect(422, "CERTIFICATE_REQUIRED", c.do("PUT", "/nfe/distribution", on, "X-Workspace-Id", ws))

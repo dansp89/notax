@@ -206,7 +206,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirmar o novo e-mail */
+        /**
+         * Confirmar o novo e-mail
+         * @description Encerra as outras sessões da conta.
+         */
         post: operations["confirmEmailChange"];
         delete?: never;
         options?: never;
@@ -314,7 +317,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Confirmar o e-mail */
+        /**
+         * Confirmar o e-mail
+         * @description Exige a sessão da conta ou a senha dela. Sem nenhuma das duas, responde `PASSWORD_REQUIRED` e o link continua valendo.
+         */
         post: operations["confirmEmail"];
         delete?: never;
         options?: never;
@@ -401,7 +407,9 @@ export interface paths {
         put?: never;
         /**
          * Adicionar membro
-         * @description Quem adiciona e quem é adicionado precisam ter o e-mail confirmado.
+         * @description Coloca a pessoa no workspace na hora. Só quem administra a instalação pode, a não ser que `workspace.direct_add` esteja
+         *     ligada: os demais recebem `INVITE_REQUIRED` e devem enviar um convite. Quem adiciona e quem é adicionado precisam ter o
+         *     e-mail confirmado.
          */
         post: operations["addMember"];
         delete?: never;
@@ -423,7 +431,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Remover um membro ou sair do workspace */
+        /**
+         * Remover um membro ou sair do workspace
+         * @description Os links do contador criados por essa pessoa deixam de valer.
+         */
         delete: operations["removeMember"];
         options?: never;
         head?: never;
@@ -444,8 +455,8 @@ export interface paths {
         get: operations["listInvites"];
         put?: never;
         /**
-         * Convidar quem ainda não tem conta
-         * @description Envia um link por e-mail. Repetir o convite troca o papel e invalida o link anterior.
+         * Convidar uma pessoa
+         * @description Envia um link por e-mail, a quem já tem conta ou não. Repetir o convite troca o papel e invalida o link anterior.
          */
         post: operations["createInvite"];
         delete?: never;
@@ -1247,16 +1258,19 @@ export interface paths {
         };
         /**
          * Consultar o servidor de e-mail
-         * @description A senha nunca é devolvida.
+         * @description Só para a develop. A senha nunca é devolvida.
          */
         get: operations["getEmailServer"];
         /**
          * Configurar o servidor de e-mail
-         * @description Sem password, a senha guardada é mantida, desde que servidor, porta e usuário não mudem.
+         * @description Só para a develop. Sem password, a senha guardada é mantida, desde que servidor, porta e usuário não mudem.
          */
         put: operations["updateEmailServer"];
         post?: never;
-        /** Voltar às variáveis de ambiente */
+        /**
+         * Voltar às variáveis de ambiente
+         * @description Só para a develop.
+         */
         delete: operations["deleteEmailServer"];
         options?: never;
         head?: never;
@@ -1274,7 +1288,7 @@ export interface paths {
         put?: never;
         /**
          * Testar a conexão
-         * @description Conecta e autentica, sem enviar nada nem gravar. Sem server, testa o que está em uso.
+         * @description Só para a develop. Conecta e autentica, sem enviar nada nem gravar. Sem server, testa o que está em uso.
          */
         post: operations["testEmailConnection"];
         delete?: never;
@@ -1294,7 +1308,7 @@ export interface paths {
         put?: never;
         /**
          * Enviar uma mensagem de teste
-         * @description Usa dados de exemplo e não grava nada. Sem template, envia uma mensagem simples.
+         * @description Usa dados de exemplo e não grava nada. Sem template, envia uma mensagem simples. Só a develop informa server.
          */
         post: operations["sendTestEmail"];
         delete?: never;
@@ -1765,12 +1779,14 @@ export interface components {
             /** @enum {string} */
             processingStatus: "identified" | "retrieved" | "reviewed" | "failed";
             /**
-             * @description Situação declarada pela fonte. A assinatura digital do XML não é verificada.
+             * @description Situação declarada pela fonte.
              * @enum {string}
              */
             fiscalStatus: "unknown" | "authorized" | "cancelled";
             /** @enum {string|null} */
             fiscalStatusSource: "xml_protocol" | "sefaz_page" | "sefaz_event" | null;
+            /** @description Os dados vieram de um arquivo com a assinatura digital do emitente conferida. */
+            signatureVerified: boolean;
             warnings: ("ITEMS_TOTAL_MISMATCH" | "SEFAZ_NOTICE")[];
             /** @description Campos preenchidos por uma pessoa, não pela nota. */
             manualFields: ("issueDate" | "totalAmount" | "issuerName")[];
@@ -2820,6 +2836,8 @@ export interface operations {
             content: {
                 "application/json": {
                     token: string;
+                    /** @description Dispensada quando a pessoa já entrou na conta. */
+                    password?: string;
                 };
             };
         };

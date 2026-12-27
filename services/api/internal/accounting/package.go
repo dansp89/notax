@@ -609,7 +609,7 @@ func taxID(id *string) string {
 
 var (
 	sourceLabels  = map[string]string{"access_key": "Chave de acesso", "qr_code": "QR Code", "sefaz": "Consulta à SEFAZ", "xml": "Arquivo da nota"}
-	fiscalLabels  = map[string]string{"unknown": "Não comprovada", "authorized": "Autorizada", "sefaz_page": "Autorizada segundo a SEFAZ", "cancelled": "Cancelada"}
+	fiscalLabels  = map[string]string{"unknown": "Não comprovada", "authorized": "Autorizada segundo o arquivo, sem assinatura conferida", "authorized_signed": "Autorizada segundo o arquivo, com assinatura conferida", "sefaz_page": "Autorizada segundo a SEFAZ", "cancelled": "Cancelada"}
 	taxLabels     = map[string]string{"IBS_UF": "IBS estadual", "IBS_MUN": "IBS municipal"}
 	paymentLabels = map[string]string{"01": "Dinheiro", "02": "Cheque", "03": "Cartão de crédito", "04": "Cartão de débito", "05": "Crédito loja",
 		"10": "Vale alimentação", "11": "Vale refeição", "12": "Vale presente", "13": "Vale combustível", "15": "Boleto", "16": "Depósito", "17": "Pix",
@@ -636,6 +636,9 @@ func label(m map[string]string, k string) string {
 func fiscalLabel(d documents.Summary) string {
 	if d.FiscalStatusSource != nil && *d.FiscalStatusSource == documents.StatusSourceSEFAZ {
 		return *d.FiscalStatusSource
+	}
+	if d.FiscalStatus == documents.FiscalAuthorized && d.SignatureVerified {
+		return "authorized_signed"
 	}
 	return d.FiscalStatus
 }

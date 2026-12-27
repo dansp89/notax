@@ -3,6 +3,7 @@ package domain
 import (
 	"errors"
 	"fmt"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -168,10 +169,12 @@ func TestParseXMLVariations(t *testing.T) {
 		"aninhamento":          {edit("Sacola", strings.Repeat("<a>", 100)+strings.Repeat("</a>", 100)), "INVALID_XML"},
 		"duas raízes":          {valid + "<a/>", "INVALID_XML"}, "homologação": {edit("<tpAmb>1", "<tpAmb>2"), "NOT_PRODUCTION"},
 		"valor negativo": {edit("<vNF>10.10", "<vNF>-10.10"), "INVALID_XML"}, "número diferente": {edit("<nNF>123", "<nNF>124"), "XML_KEY_MISMATCH"},
-		"emitente diferente": {edit("<emit><CNPJ>11222333000181", "<emit><CNPJ>11222333000182"), "XML_KEY_MISMATCH"},
-		"mês diferente":      {edit("<dhEmi>2026-12", "<dhEmi>2026-11"), "XML_KEY_MISMATCH"},
-		"protocolo alheio":   {edit("<chNFe>"+key, "<chNFe>"+publishedKey), "XML_PROTOCOL_MISMATCH"},
-		"digest divergente":  {edit("<digVal>abc=", "<digVal>xyz="), "XML_PROTOCOL_MISMATCH"},
+		"emitente diferente":       {edit("<emit><CNPJ>11222333000181", "<emit><CNPJ>11222333000182"), "XML_KEY_MISMATCH"},
+		"mês diferente":            {edit("<dhEmi>2026-12", "<dhEmi>2026-11"), "XML_KEY_MISMATCH"},
+		"protocolo alheio":         {edit("<chNFe>"+key, "<chNFe>"+publishedKey), "XML_PROTOCOL_MISMATCH"},
+		"nome gigante":             {edit("Sacola", strings.Repeat("a", 301)), "INVALID_XML"},
+		"texto gigante no tributo": {edit("<a>1</a>", "<a>"+strings.Repeat("1", 501)+"</a>"), "INVALID_XML"},
+		"digest divergente":        {edit("<digVal>abc=", "<digVal>xyz="), "XML_PROTOCOL_MISMATCH"},
 	} {
 		if _, _, err := ParseXML([]byte(x[0])); code(err) != x[1] {
 			t.Errorf("%s: %v", name, err)
@@ -201,7 +204,13 @@ func TestParseXMLWorstCase(t *testing.T) {
 		"atributos":          strings.Replace(valid, "<NOVO>", "<NOVO "+strings.Repeat(`a="" `, size/5)+">", 1),
 	} {
 		start := time.Now()
+		var before, after runtime.MemStats
+		runtime.ReadMemStats(&before)
 		_, c, err := ParseXML([]byte(x))
+		runtime.ReadMemStats(&after)
+		if used := (after.TotalAlloc - before.TotalAlloc) >> 20; used > 150 {
+			t.Errorf("%s: %d MB alocados", name, used)
+		}
 		if err == nil && (len(c.Items[0].Taxes) > 3*maxTaxGroups || len(c.Payments) > maxPayments) {
 			t.Errorf("%s: registros demais", name)
 		}

@@ -21,7 +21,9 @@ type Existing struct {
 	DataSource      string
 	FiscalStatus    string
 	SignatureDigest *string
-	ManualFields    []string
+	// SignatureVerified: o conteúdo atual veio de um arquivo com assinatura conferida.
+	SignatureVerified bool
+	ManualFields      []string
 }
 
 // CreateIfAbsent cria o documento ou bloqueia e devolve o existente. A unicidade
@@ -47,9 +49,9 @@ func CreateIfAbsent(ctx context.Context, tx pgx.Tx, ws, user identity.ID, d Iden
 		return e, false, err
 	}
 	err = tx.QueryRow(ctx, `
-		SELECT id, data_source, fiscal_status, signature_digest, manual_fields FROM fiscal_documents
+		SELECT id, data_source, fiscal_status, signature_digest, signature_verified, manual_fields FROM fiscal_documents
 		WHERE workspace_id = $1 AND access_key = $2 FOR NO KEY UPDATE`, ws, d.AccessKey).
-		Scan(&e.ID, &e.DataSource, &e.FiscalStatus, &e.SignatureDigest, &e.ManualFields)
+		Scan(&e.ID, &e.DataSource, &e.FiscalStatus, &e.SignatureDigest, &e.SignatureVerified, &e.ManualFields)
 	return e, false, err
 }
 
@@ -73,6 +75,20 @@ func Authorize(ctx context.Context, tx pgx.Tx, ws, id identity.ID, a Authorizati
 	return err
 }
 
+// Differs compara uma leitura com o que já foi gravado da mesma nota: valor, data e
+// protocolo. O que um dos lados não informa não conta como diferença.
+func Differs(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification, c Content) (differs bool, err error) {
+	protocol := ""
+	if c.Authorization != nil {
+		protocol = c.Authorization.Protocol
+	}
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(total_amount <> $3::numeric, false) OR COALESCE(issue_date <> $4::text::date, false)
+		       OR COALESCE(regexp_replace(authorization_protocol, '\D', '', 'g') <> NULLIF(regexp_replace($5::text, '\D', '', 'g'), ''), false)
+		FROM fiscal_documents WHERE workspace_id = $1 AND id = $2`, ws, id, d.Total, d.IssueDate, protocol).Scan(&differs)
+	return differs, err
+}
+
 // Fill grava o conteúdo da fonte no lugar do que havia. Os dados manuais são
 // substituídos, e a revisão anterior perde a validade.
 func Fill(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification, c Content) error {
@@ -88,11 +104,14 @@ func Fill(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification, 
 		UPDATE fiscal_documents SET issue_date = $3::text::date, issued_at = $4, competence = $5, total_amount = $6,
 		       products_amount = $7, discount_amount = $8, approx_taxes_amount = $9, change_amount = $10,
 		       signature_digest = NULLIF($11::text, ''), warnings = $12, issuer_tax_id = $13,
-		       data_source = $14, receipt = $15, processing_status = 'retrieved', manual_fields = '[]',
+		       data_source = $14, receipt = $15, signature_verified = $16, processing_status = 'retrieved', manual_fields = '[]',
 		       reviewed_at = NULL, reviewed_by = NULL, version = version + 1, updated_at = now()
 		WHERE workspace_id = $1 AND id = $2`,
 		ws, id, d.IssueDate, c.IssuedAt, d.Competence, d.Total, c.Products, c.Discount, c.ApproxTaxes, c.Change,
-		c.SignatureValue, warnings, d.IssuerTaxID, d.Source, c.Receipt)
+		c.SignatureValue, warnings, d.IssuerTaxID, d.Source, c.Receipt, c.SignatureVerified)
+	// O protocolo de um arquivo substituído não vale mais.
+	b.Queue(`UPDATE fiscal_documents SET fiscal_status = 'unknown', fiscal_status_source = NULL, authorization_protocol = NULL, authorized_at = NULL
+		WHERE workspace_id = $1 AND id = $2 AND fiscal_status_source = 'xml_protocol'`, ws, id)
 	b.Queue(`DELETE FROM fiscal_parties WHERE workspace_id = $1 AND document_id = $2`, ws, id)
 	b.Queue(`DELETE FROM fiscal_document_items WHERE workspace_id = $1 AND document_id = $2`, ws, id) // e seus tributos
 	b.Queue(`DELETE FROM fiscal_payments WHERE workspace_id = $1 AND document_id = $2`, ws, id)
@@ -145,7 +164,7 @@ func RecordCapture(ctx context.Context, tx pgx.Tx, ws, user, documentID identity
 const summaryColumns = `
 	d.id, d.model, d.access_key, d.uf, d.series, d.number, d.issuer_tax_id, COALESCE(p.trade_name, p.name),
 	d.issue_date::text, d.competence, d.total_amount::text, d.data_source, d.processing_status,
-	d.fiscal_status, d.fiscal_status_source, d.warnings, d.manual_fields, d.created_at`
+	d.fiscal_status, d.fiscal_status_source, d.signature_verified, d.warnings, d.manual_fields, d.created_at`
 
 const fromDocuments = `
 	FROM fiscal_documents d LEFT JOIN fiscal_parties p ON p.document_id = d.id AND p.role = 'issuer' `
@@ -153,7 +172,7 @@ const fromDocuments = `
 func (s *Summary) dest() []any {
 	return []any{&s.ID, &s.Model, &s.AccessKey, &s.UF, &s.Series, &s.Number, &s.IssuerTaxID, &s.IssuerName,
 		&s.IssueDate, &s.Competence, &s.TotalAmount, &s.DataSource, &s.ProcessingStatus,
-		&s.FiscalStatus, &s.FiscalStatusSource, &s.Warnings, &s.ManualFields, &s.CreatedAt}
+		&s.FiscalStatus, &s.FiscalStatusSource, &s.SignatureVerified, &s.Warnings, &s.ManualFields, &s.CreatedAt}
 }
 
 func GetSummary(ctx context.Context, q database.Querier, ws, id identity.ID) (Summary, error) {

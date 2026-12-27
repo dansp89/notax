@@ -139,7 +139,11 @@ func (s *Service) applyPage(ctx context.Context, ws, docID identity.ID, p docume
 			return err
 		}
 		if doc.DataSource == documents.SourceXML { // o XML chegou durante a consulta
-			return documents.FinishLookup(ctx, tx, ws, docID, documents.LookupDone, "")
+			if replace, err := prevails(ctx, tx, ws, doc, id, content); err != nil {
+				return err
+			} else if !replace {
+				return documents.FinishLookup(ctx, tx, ws, docID, documents.LookupDone, "")
+			}
 		}
 		if err := documents.Fill(ctx, tx, ws, docID, id, content); err != nil {
 			return err

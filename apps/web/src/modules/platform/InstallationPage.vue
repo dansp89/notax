@@ -11,6 +11,7 @@ const EmailTemplatesCard = defineAsyncComponent(() => import('./EmailTemplatesCa
 const DemoCard = defineAsyncComponent(() => import('./DemoCard.vue'))
 
 defineProps<{ tab?: string; sub?: string }>()
+const isDevelop = session.user?.systemRole === 'develop'
 const panel = (id: string, label: string, title: string, keys: readonly string[]): Panel => ({ id, label, cards: [{ is: PlatformSettingsCard, props: { title, keys } }] })
 const panels: Panel[] = [
   {
@@ -19,6 +20,7 @@ const panels: Panel[] = [
     panels: [
       panel('cadastro', 'Cadastro e entrada', 'O que aparece na tela de entrada', groups.entry),
       panel('sessoes', 'Sessões', 'Por quanto tempo a pessoa continua conectada', groups.sessions),
+      panel('pessoas', 'Workspaces', 'Entrada de pessoas nos workspaces', groups.people),
       panel('links', 'Links e convites', 'Validade dos links enviados por e-mail', groups.links),
     ],
   },
@@ -26,14 +28,15 @@ const panels: Panel[] = [
     id: 'email',
     label: 'E-mail',
     panels: [
-      { id: 'servidor', label: 'Servidor (SMTP)', cards: [{ is: EmailServerCard }] },
+      // Por ele passam os links de senha de todos: só a develop o altera.
+      ...(isDevelop ? [{ id: 'servidor', label: 'Servidor (SMTP)', cards: [{ is: EmailServerCard }] }] : []),
       { id: 'modelos', label: 'Modelos', cards: [{ is: EmailTemplatesCard }] },
     ],
   },
   {
     id: 'notas',
     label: 'Notas',
-    panels: [panel('captura', 'Captura', 'Captura de notas', groups.capture), panel('busca', 'Busca automática', 'Busca automática de NF-e', groups.distribution)],
+    panels: [panel('captura', 'Captura', 'Captura de notas', groups.capture), panel('busca', 'Busca automática', 'Busca automática de NF-e', groups.distribution), panel('espaco', 'Espaço', 'Espaço em disco', groups.storage)],
   },
   {
     id: 'contador',
@@ -44,9 +47,14 @@ const panels: Panel[] = [
       panel('portal', 'Sessão', 'Sessão no portal do contador', groups.shareSessions),
     ],
   },
+  {
+    id: 'limites',
+    label: 'Limites',
+    panels: [panel('contas', 'Contas', 'Limites de entrada e cadastro', groups.limitsAccess), panel('uso', 'Uso', 'Limites de uso por pessoa', groups.limitsUse)],
+  },
   panel('retencao', 'Retenção', 'Por quanto tempo guardar', groups.retention),
   // Nem os superadministradores criam ou apagam o demo.
-  ...(session.user?.systemRole === 'develop' ? [{ id: 'demo', label: 'Demo', cards: [{ is: DemoCard }] }] : []),
+  ...(isDevelop ? [{ id: 'demo', label: 'Demo', cards: [{ is: DemoCard }] }] : []),
 ]
 </script>
 

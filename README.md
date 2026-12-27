@@ -127,7 +127,7 @@ docker compose -f docker-compose.yml -f docker-compose.dev.yml up -d --build --w
 |---|---|
 | https://localhost:28343 | Aplicação |
 | https://localhost:28343/docs/ | Documentação interativa da API |
-| http://localhost:28325 | Caixa de testes: os e-mails param aqui e não chegam às pessoas |
+| http://localhost:28325 | Caixa de testes: os e-mails param aqui e não chegam às pessoas. Usuário `notax`; a senha é a `MAILPIT_PASSWORD` do `.env` |
 
 O navegador alerta sobre o certificado local, que é autoassinado. O banco é preparado sozinho quando a API inicia.
 
@@ -135,7 +135,11 @@ O navegador alerta sobre o certificado local, que é autoassinado. O banco é pr
 
 Faça um [backup](#backup-e-restauração), baixe a nova versão e repita o comando `docker compose … up -d --build --wait`. As mudanças no banco são aplicadas na inicialização.
 
-Se a instalação for antiga e não tiver `APP_SECRET`, acrescente-o a `deployments/docker/.env`, com pelo menos 32 caracteres aleatórios.
+Se a instalação for antiga e não tiver `APP_SECRET`, acrescente-o a `deployments/docker/.env`, com pelo menos 32 caracteres aleatórios. O ambiente de desenvolvimento também exige a senha da caixa de testes:
+
+```bash
+echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docker
+```
 
 ## Primeiros passos
 
@@ -155,7 +159,7 @@ Se a instalação for antiga e não tiver `APP_SECRET`, acrescente-o a `deployme
 | **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP |
 | **Chave de acesso** | Digite os 44 caracteres e escolha **Consultar na SEFAZ**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita |
 
-Pelo QR Code, os dados chegam em segundo plano, uma nota por vez. Em um lote de fotos, uma falha não interrompe as demais, e as fotos com problema ficam no topo da lista. O limite é de 120 capturas por minuto; acima disso, o lote espera e continua.
+Pelo QR Code, os dados chegam em segundo plano, uma nota por vez. Em um lote de fotos, uma falha não interrompe as demais, e as fotos com problema ficam no topo da lista. O limite inicial é de 120 capturas por minuto; acima disso, o lote espera e continua.
 
 ### 2. Conferir
 
@@ -214,9 +218,10 @@ Em **Instalação**, para a develop e os superadministradores:
 
 | Aba | O que configura |
 |---|---|
-| **Acesso** | Cadastro público, recuperação de senha, sessões e validade dos links e convites |
-| **E-mail** | Servidor SMTP, testes de conexão e envio, e textos das mensagens com prévia |
-| **Notas** | Busca dos dados na SEFAZ e busca automática de NF-e |
+| **Acesso** | Cadastro público, recuperação de senha, sessões, entrada em workspaces e validade dos links e convites |
+| **E-mail** | Servidor SMTP e teste de conexão, só para a develop; textos das mensagens com prévia |
+| **Notas** | Busca dos dados na SEFAZ, busca automática de NF-e e espaço dos arquivos de cada conta |
+| **Limites** | Tentativas de entrada, cadastros, convites, capturas, buscas, fechamentos e downloads |
 | **Contador** | Validade, limites e códigos do portal |
 | **Retenção** | Por quanto tempo guardar registros |
 | **Demo** | Dados de demonstração, só para a develop |
@@ -233,7 +238,8 @@ Ficam em `deployments/docker/.env`. O modelo é o `.env.example`.
 | `APP_SECRET` | Pelo menos 32 caracteres. Protege os códigos do contador e cifra os certificados digitais e a senha do SMTP |
 | `SITE_ADDRESS`, `APP_URL` | Domínio e endereço público, com `https://` |
 | `BIND_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT` | Onde o proxy escuta. Padrão: `127.0.0.1`, 28380 e 28343 |
-| `MAILPIT_PORT` | Porta da caixa de testes. Padrão: 28325 |
+| `MAILPIT_PORT`, `MAILPIT_PASSWORD` | Porta e senha da caixa de testes. Porta padrão: 28325 |
+| `API_MEMORY`, `API_GOMEMLIMIT` | Memória máxima da API e a partir de quanto ela a libera. Padrão: `1536m` e `1200MiB`. Mude as duas juntas |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Servidor de e-mail usado enquanto nada for salvo na tela. `SMTP_TLS` aceita `starttls`, `tls` ou `none` |
 
 **Guarde uma cópia do `APP_SECRET`.** Se ele mudar, será preciso cadastrar de novo os certificados e a senha do SMTP.
@@ -259,19 +265,21 @@ São necessárias três partes: o banco, os arquivos e o `.env`, sem o qual os d
 
 ```bash
 umask 077
-docker compose exec -T postgres pg_dump -U notax -Fc notax > notax.dump
-docker run --rm -v notax_fiscal_files:/data:ro alpine tar -cz -C /data . > notax-arquivos.tar.gz
-cp .env notax.env
+destino=~/notax-backup/$(date +%F-%H%M) && mkdir -p "$destino"
+docker compose exec -T postgres pg_dump -U notax -Fc notax > "$destino/notax.dump"
+docker run --rm -v notax_fiscal_files:/data:ro alpine tar -cz -C /data . > "$destino/notax-arquivos.tar.gz"
+cp .env "$destino/notax.env"
 ```
 
-Guarde as três cópias fora do servidor e em local protegido: elas contêm dados fiscais e senhas.
+Os arquivos ficam fora da pasta do projeto, para não irem parar em um commit. Guarde as três cópias fora do servidor e em local protegido: elas contêm dados fiscais e senhas.
 
 Para restaurar em uma instalação com o mesmo `.env`. **O conteúdo atual do banco é substituído:**
 
 ```bash
+origem=~/notax-backup/AAAA-MM-DD-HHMM   # a pasta do backup
 docker compose stop api
-docker compose exec -T postgres pg_restore -U notax -d notax --clean --if-exists < notax.dump
-docker run --rm -i -v notax_fiscal_files:/data alpine tar -xz -C /data < notax-arquivos.tar.gz
+docker compose exec -T postgres pg_restore -U notax -d notax --clean --if-exists < "$origem/notax.dump"
+docker run --rm -i -v notax_fiscal_files:/data alpine tar -xz -C /data < "$origem/notax-arquivos.tar.gz"
 docker compose start api
 ```
 
@@ -279,18 +287,23 @@ Não há backup automático: agende esses comandos no servidor.
 
 ## Produção
 
-Para colocar o NotaX em um servidor próprio:
+Para colocar o NotaX em um servidor próprio, **crie a conta inicial antes de abri-lo à internet**. Quem chegar primeiro a `/setup` fica com o papel mais alto.
 
-1. Aponte um domínio para o servidor e libere as portas 80 e 443.
-2. No `.env`, defina `SITE_ADDRESS=notas.exemplo.com`, `APP_URL=https://notas.exemplo.com`, `BIND_ADDRESS=0.0.0.0`, `HTTP_PORT=80`, `HTTPS_PORT=443` e as variáveis `SMTP_*`. O certificado HTTPS é emitido automaticamente.
-3. Suba **sem** o arquivo de desenvolvimento, que desviaria os e-mails para a caixa de testes:
+1. No servidor, execute `scripts/setup-env.sh` e preencha as variáveis `SMTP_*` do `.env`. Não mude as de endereço ainda: o padrão só aceita acessos do próprio servidor.
+2. Suba, em `deployments/docker`, **sem** o arquivo de desenvolvimento, que desviaria os e-mails para a caixa de testes:
 
    ```bash
    docker compose up -d --build --wait
    ```
 
-4. Crie logo a conta inicial em `/setup`.
-5. Agende o backup e teste uma restauração.
+3. No seu computador, abra um túnel com `ssh -L 28343:localhost:28343 usuario@servidor`, acesse https://localhost:28343/setup e crie a conta.
+4. Em **Instalação → Acesso**, desligue "Criar conta" se só convidados devem entrar. Em instalações novas, ela vem ligada.
+5. Aponte um domínio para o servidor e libere as portas 80 e 443.
+6. No `.env`, defina `SITE_ADDRESS=notas.exemplo.com`, `APP_URL=https://notas.exemplo.com`, `BIND_ADDRESS=0.0.0.0`, `HTTP_PORT=80` e `HTTPS_PORT=443`, e repita o comando do passo 2. O certificado HTTPS é emitido automaticamente.
+7. Agende o backup e teste uma restauração.
+8. Ajuste, em **Instalação**, o espaço por conta e os limites de uso.
+
+Se houver outro proxy ou CDN na frente, todas as pessoas parecerão vir do mesmo endereço e dividirão os limites. Informe os endereços dele em [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies), no `proxy.Caddyfile`.
 
 ## Aplicativo móvel
 
@@ -310,6 +323,7 @@ Para testar com o ambiente local em um aparelho ligado por USB:
 1. Em `deployments/docker`, extraia o certificado: `docker compose cp proxy:/data/caddy/pki/authorities/local/root.crt notax-ca.crt`
 2. Copie-o para o aparelho e instale-o como certificado de CA nas configurações de segurança. Só a versão de desenvolvimento o aceita.
 3. Execute `adb reverse tcp:28343 tcp:28343` e use o endereço `https://localhost:28343`.
+4. Ao terminar os testes, remova o certificado do aparelho.
 
 O projeto iOS existe, mas ainda não foi compilado nem testado. Ele exige um Mac com Xcode: rode `bun run --cwd apps/mobile sync` e abra `apps/mobile/ios/App/App.xcodeproj`.
 

@@ -51,15 +51,15 @@ func (p *page) rich(left, width, size, height float64, c rgb, room func(float64)
 			// Um trecho maior que a linha é cortado em pedaços.
 			for rest := p.tr(word); rest != ""; {
 				p.font(style(s.bold), size, c)
-				if x > left && x+p.GetStringWidth(strings.TrimRight(rest, " ")) > left+width {
+				if visible := strings.TrimRight(rest, " "); x > left && p.fitting(visible, left+width-x) < len(visible) {
 					p.SetY(y + height)
 					room(height)
 					x, y = left, p.GetY()
 					p.font(style(s.bold), size, c) // a troca de página muda a fonte
 				}
 				n := len(rest)
-				for n > 1 && p.GetStringWidth(strings.TrimRight(rest[:n], " ")) > width {
-					n--
+				if visible := strings.TrimRight(rest, " "); p.fitting(visible, width) < len(visible) {
+					n = max(p.fitting(visible, width), 1)
 				}
 				p.Text(x, y+height*0.5+size*0.12, rest[:n])
 				x += p.GetStringWidth(rest[:n])

@@ -85,13 +85,18 @@ const (
 	pageMargin   = 15.0
 	contentWidth = 210 - 2*pageMargin
 	pageBottom   = 297 - 18.0
+	maxText      = 10_000
 )
 
 // cp1252 é a codificação das fontes padrão do PDF, suficiente para o português. O que
-// não existe nela vira um ponto.
+// não existe nela vira um ponto. Nenhum texto legítimo passa de maxText; o que passar é
+// cortado, para que uma nota adulterada não gere milhares de páginas.
 func cp1252(s string) string {
-	out := make([]byte, 0, len(s))
+	out := make([]byte, 0, min(len(s), maxText))
 	for _, r := range s {
+		if len(out) == maxText {
+			break
+		}
 		c, ok := charmap.Windows1252.EncodeRune(r)
 		if !ok {
 			c = '.'
@@ -156,10 +161,19 @@ func (p *page) fill(c rgb) { p.SetFillColor(c[0], c[1], c[2]) }
 // fit traduz e corta o texto para caber na largura.
 func (p *page) fit(s string, width float64) string {
 	s = p.tr(s)
-	for p.GetStringWidth(s) > width-2 && len(s) > 1 {
-		s = s[:len(s)-1] // cp1252: um byte por caractere
+	return s[:max(p.fitting(s, width-2), min(len(s), 1))]
+}
+
+// fitting diz quantos caracteres já traduzidos cabem na largura. Para no primeiro que
+// não cabe: o custo não depende do tamanho do texto.
+func (p *page) fitting(s string, width float64) int {
+	used := 0.0
+	for i := range len(s) { // cp1252: um byte por caractere
+		if used += p.GetStringWidth(s[i : i+1]); used > width+1e-6 {
+			return i
+		}
 	}
-	return s
+	return len(s)
 }
 
 func (p *page) text(style string, size, height float64, c rgb, s string) {

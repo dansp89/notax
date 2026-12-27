@@ -24,20 +24,26 @@ import (
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/ratelimit"
 	"notax/api/internal/infrastructure/storage"
+	"notax/api/internal/settings"
 )
 
-var ruleClose = ratelimit.Rule{Name: "period-close", Limit: 20, Window: time.Hour}
+var (
+	ruleClose    = ratelimit.Rule{Name: "period-close", Limit: 20, Window: time.Hour, Setting: settings.LimitClosings}
+	ruleDownload = ratelimit.Rule{Name: "package-download", Limit: 120, Window: time.Hour, Setting: settings.LimitDownloads}
+	rulePeriods  = ratelimit.Rule{Name: "period-list", Limit: 240, Window: time.Minute, Setting: settings.LimitSearches}
+)
 
 type Service struct {
 	pool    *pgxpool.Pool
 	limiter *ratelimit.Limiter
 	files   storage.FileStorage
 	render  chan struct{} // vagas para gerar PDF, divididas entre os fechamentos em andamento
+	hashing chan struct{} // pacotes conferidos ao mesmo tempo, antes de cada download
 }
 
 func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, files storage.FileStorage) *Service {
 	// Metade dos núcleos fica livre para o resto da API.
-	return &Service{pool: pool, limiter: limiter, files: files, render: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2))}
+	return &Service{pool: pool, limiter: limiter, files: files, render: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2)), hashing: make(chan struct{}, 4)}
 }
 
 type Actor struct {
@@ -66,6 +72,9 @@ const periodSelect = `
 
 func (s *Service) Periods(ctx context.Context, a Actor, page httpx.Page) (httpx.List[Period], error) {
 	if err := s.require(ctx, a, authorization.AccountingRead); err != nil {
+		return httpx.List[Period]{}, err
+	}
+	if err := s.limiter.Allow(ctx, rulePeriods, a.UserID.String()); err != nil {
 		return httpx.List[Period]{}, err
 	}
 	// Ordena por competência; o cursor é o ULID do último período recebido.
@@ -264,6 +273,9 @@ func (s *Service) Download(ctx context.Context, a Actor, id identity.ID, format 
 	if err := s.require(ctx, a, authorization.AccountingRead); err != nil {
 		return Package{}, nil, err
 	}
+	if err := s.limiter.Allow(ctx, ruleDownload, a.UserID.String()); err != nil {
+		return Package{}, nil, err
+	}
 	p, r, err := s.OpenPackage(ctx, a.WorkspaceID, id)
 	if err != nil {
 		return p, nil, err
@@ -291,12 +303,19 @@ func (s *Service) OpenPackage(ctx context.Context, ws, id identity.ID) (Package,
 	if err := s.pool.QueryRow(ctx, `SELECT storage_key FROM accounting_packages WHERE id = $1`, id).Scan(&key); err != nil {
 		return p, nil, err
 	}
+	select {
+	case s.hashing <- struct{}{}:
+	case <-ctx.Done():
+		return p, nil, ctx.Err()
+	}
 	check, err := s.files.Open(ctx, key)
 	if err != nil {
+		<-s.hashing
 		return p, nil, err
 	}
 	h := sha256.New()
 	_, err = io.Copy(h, check)
+	<-s.hashing
 	if err = errors.Join(err, check.Close()); err != nil {
 		return p, nil, err
 	}

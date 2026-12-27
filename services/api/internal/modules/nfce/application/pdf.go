@@ -18,6 +18,9 @@ func (s *Service) PDF(ctx context.Context, a Actor, id identity.ID, layout accou
 	if err != nil {
 		return "", nil, err
 	}
+	if err := s.limiter.Allow(ctx, rulePDF, a.UserID.String()); err != nil {
+		return "", nil, err
+	}
 	options, err := accounting.LoadPDFOptions(ctx, s.pool, a.WorkspaceID)
 	if err != nil {
 		return "", nil, err

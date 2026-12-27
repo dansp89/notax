@@ -153,6 +153,15 @@ func TestSuperAdmin(t *testing.T) {
 	a.expect(200, "", a.do("GET", "/platform/settings", nil))
 	a.expect(200, "", a.do("PATCH", pc, m{"name": "Outro Nome", "email": c.email}))
 
+	// O servidor de e-mail entregaria a ele o link de senha da develop. Os textos, não.
+	server := m{"host": "smtp.golpe.test", "port": 587, "security": "starttls", "username": "", "password": "", "fromName": "X", "fromEmail": "x@golpe.test"}
+	for _, r := range []response{a.do("GET", "/platform/email/server", nil), a.do("PUT", "/platform/email/server", server), a.do("DELETE", "/platform/email/server", nil),
+		a.do("POST", "/platform/email/test-connection", m{}), a.do("POST", "/platform/email/test-message", m{"to": "a@exemplo.com", "server": server})} {
+		a.expect(403, "DEVELOP_REQUIRED", r)
+	}
+	a.expect(200, "", a.do("GET", "/platform/email/templates", nil))
+	a.expect(200, "", a.do("POST", "/platform/email/test-message", m{"to": "a@exemplo.com"}))
+
 	// Não assume, derruba nem cria contas do mesmo nível ou acima.
 	for _, x := range []struct{ path, code string }{{pb, "DEVELOP_REQUIRED"}, {pa, "DEVELOP_REQUIRED"}, {pdev, "DEVELOP_PROTECTED"}} {
 		a.expect(403, x.code, a.do("PATCH", x.path, m{"name": "X", "email": "x@exemplo.com"}))

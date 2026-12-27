@@ -6,11 +6,15 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/asn1"
+	"errors"
 	"math/big"
 	"testing"
 	"time"
 
 	"software.sslmate.com/src/go-pkcs12"
+
+	"notax/api/internal/core/apperr"
 )
 
 func issue(t *testing.T, name string) (*rsa.PrivateKey, *x509.Certificate) {
@@ -40,11 +44,62 @@ func TestParseFormatsAndOrder(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			c, err := Parse(data, "senha", time.Now())
+			roots := x509.NewCertPool()
+			roots.AddCert(leaf)
+			c, err := Parse(t.Context(), data, "senha", roots, time.Now())
 			if err != nil || c.CNPJ != "99888777000166" || c.Holder != "EMPRESA FICTICIA" || !bytes.Equal(c.Chain[0], leaf.Raw) || len(c.Chain) != 2 {
 				t.Errorf("%s: %v %+v", name, err, c.CNPJ)
 			}
 		}
+	}
+}
+
+// A senha seria processada 2^62 vezes, o que levaria milhares de anos.
+func TestParseGivesUpOnEndlessFile(t *testing.T) {
+	t.Parallel()
+	type algorithm struct{ ID asn1.ObjectIdentifier }
+	type digest struct {
+		Algorithm algorithm
+		Digest    []byte
+	}
+	type mac struct {
+		Digest     digest
+		Salt       []byte
+		Iterations int
+	}
+	type content struct {
+		Type asn1.ObjectIdentifier
+		Data []byte `asn1:"tag:0,explicit"`
+	}
+	file, err := asn1.Marshal(struct {
+		Version int
+		Safe    content
+		Mac     mac
+	}{3, content{asn1.ObjectIdentifier{1, 2, 840, 113549, 1, 7, 1}, []byte{0x30, 0}},
+		mac{digest{algorithm{asn1.ObjectIdentifier{1, 3, 14, 3, 2, 26}}, make([]byte, 20)}, []byte("sal"), 1 << 62}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	start := time.Now()
+	_, err = Parse(t.Context(), file, "senha", nil, start)
+	var e *apperr.Error
+	if took := time.Since(start); !errors.As(err, &e) || e.Fields["file"] == "" || took < readerTimeout/2 || took > readerTimeout+20*time.Second {
+		t.Errorf("%v em %s", err, took)
+	}
+	if len(readers) != 0 {
+		t.Error("vaga não devolvida")
+	}
+}
+
+func TestOnlyICPBrasilByDefault(t *testing.T) {
+	key, leaf := issue(t, "EMPRESA FICTICIA:99888777000166")
+	data, err := pkcs12.Modern.Encode(key, leaf, nil, "senha")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var e *apperr.Error
+	if _, err := Parse(t.Context(), data, "senha", nil, time.Now()); !errors.As(err, &e) || e.Fields["file"] == "" {
+		t.Errorf("aceitou um certificado autoassinado: %v", err)
 	}
 }
 

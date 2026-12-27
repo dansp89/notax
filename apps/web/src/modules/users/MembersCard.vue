@@ -36,15 +36,15 @@ const load = async (tries = 5) => {
 }
 onShown(() => list.run(() => load()))
 
-/** Quem já tem conta entra na hora; os demais recebem um convite por e-mail. */
+/** A API diz quando a pessoa pode entrar na hora; nos demais casos, ela recebe um convite. */
 async function addOrInvite(body: { email: string; role: string }) {
   try {
     const m = await api<Member>('POST', `${base}/members`, body)
     return `${m.name} já pode acessar este workspace.`
   } catch (e) {
-    if (!(e instanceof ApiError) || e.code !== 'USER_NOT_AVAILABLE') throw e
+    if (!(e instanceof ApiError) || !['INVITE_REQUIRED', 'USER_NOT_AVAILABLE'].includes(e.code)) throw e
     const i = await api<Invite>('POST', `${base}/invites`, body)
-    return `Convite enviado para ${i.email}. A pessoa cria a conta pelo link e já entra neste workspace.`
+    return `Convite enviado para ${i.email}. A pessoa entra neste workspace depois de aceitar pelo link.`
   }
 }
 const submit = () => {
@@ -81,8 +81,8 @@ const { roleOf, setRole } = useRoles(
 async function remove(m: Member) {
   const me = isMe(m)
   const question = me
-    ? { title: 'Sair deste workspace?', text: 'Você deixa de ver as notas dele.', confirm: 'Sair', danger: true }
-    : { title: `Remover ${m.name}?`, text: 'A pessoa perde o acesso a este workspace.', confirm: 'Remover', danger: true }
+    ? { title: 'Sair deste workspace?', text: 'Você deixa de ver as notas dele, e os links que você criou para o contador deixam de valer.', confirm: 'Sair', danger: true }
+    : { title: `Remover ${m.name}?`, text: 'A pessoa perde o acesso a este workspace, e os links que ela criou para o contador deixam de valer.', confirm: 'Remover', danger: true }
   if (!(await confirmAction(question, () => api('DELETE', `${base}/members/${m.id}`)))) return
   return list.run(() => (me ? loadWorkspaces() : load()))
 }
@@ -93,7 +93,7 @@ async function remove(m: Member) {
     <UiAlert v-if="done" tone="success">{{ done }}</UiAlert>
     <UiCard v-if="adding" title="Adicionar pessoa">
       <form class="grid items-start gap-4 sm:grid-cols-2" novalidate @submit.prevent="submit">
-        <UiInput v-model="form.email" label="E-mail da pessoa" type="email" autocomplete="off" hint="Sem conta no NotaX? Ela recebe um convite." :error="add.state.fields.email" />
+        <UiInput v-model="form.email" label="E-mail da pessoa" type="email" autocomplete="off" hint="Ela recebe um convite, mesmo que ainda não tenha conta." :error="add.state.fields.email" />
         <div>
           <UiCombobox v-model="form.role" label="Papel" :options="roleOptions" />
           <p class="mt-1.5 text-sm text-muted">{{ roleHints[form.role as Member['role']] }}</p>

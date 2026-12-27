@@ -4,7 +4,9 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/jackc/pgx/v5"
 
@@ -60,7 +62,7 @@ func (s *Service) Invites(ctx context.Context, p authentication.Principal, ws id
 	return httpx.NewList(items, page, func(i Invite) identity.ID { return i.ID }), err
 }
 
-// Invite chama quem ainda não tem conta. Repetir o convite troca o papel e envia
+// Invite chama alguém para o workspace, com ou sem conta. Repetir o convite troca o papel e envia
 // outro link; o anterior deixa de valer.
 func (s *Service) Invite(ctx context.Context, p authentication.Principal, ws identity.ID, email, role string) (Invite, error) {
 	v := validation.Errors{}
@@ -98,11 +100,11 @@ func (s *Service) Invite(ctx context.Context, p authentication.Principal, ws ide
 			return err
 		}
 		var exists bool
-		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users WHERE email = $1 AND email_verified_at IS NOT NULL)`, email).Scan(&exists); err != nil {
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM users u JOIN workspace_members m ON m.user_id = u.id WHERE u.email = $1 AND m.workspace_id = $2)`, email, ws).Scan(&exists); err != nil {
 			return err
 		}
 		if exists {
-			return apperr.New(apperr.KindConflict, "ACCOUNT_EXISTS", "Esta pessoa já tem conta. Adicione-a como membro.")
+			return apperr.New(apperr.KindConflict, "ALREADY_MEMBER", "Esta pessoa já é membro do workspace.")
 		}
 		if _, err := tx.Exec(ctx, `
 			INSERT INTO workspace_invites (id, workspace_id, email, role_id, invited_by) VALUES ($1, $2, $3, $4, $5)
@@ -188,8 +190,34 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 		if err != nil {
 			return err
 		}
-		return s.mail.Send(ctx, to, email.Invite, email.Vars{"convidador": inviter, "workspace": name, "link": s.appURL + "/convite#token=" + token})
+		return s.mail.Send(ctx, to, email.Invite, email.Vars{"convidador": mailName(inviter, "Uma pessoa"), "workspace": mailName(name, "sem nome"), "link": s.appURL + "/convite#token=" + token})
 	}}
+}
+
+// O convite vai a quem não conhece a instalação: um endereço ou telefone no lugar do
+// nome serviria a golpes, enviados em nome dela. A lista é do que pode aparecer: letras
+// latinas, até seis algarismos e a pontuação comum de nomes, com o ponto só no fim das
+// palavras.
+func mailName(name, fallback string) string {
+	runes := []rune(strings.NewReplacer("S/A", "SA", "s/a", "sa").Replace(name))
+	digits := 0
+	for i, r := range runes {
+		switch {
+		case r == ' ', strings.ContainsRune("'’&,()-–", r):
+		case r == '.':
+			if i+1 < len(runes) && runes[i+1] != ' ' {
+				return fallback
+			}
+		case r >= '0' && r <= '9':
+			digits++
+		case r >= 0xFF00 || !unicode.Is(unicode.Latin, r): // inclui as letras de largura dupla
+			return fallback
+		}
+	}
+	if len(runes) > 80 || digits > 6 || strings.Contains(strings.ToLower(name), "www") {
+		return fallback
+	}
+	return name
 }
 
 type OpenedInvite struct {
@@ -230,7 +258,7 @@ func findInvite(ctx context.Context, q database.Querier, token string) (OpenedIn
 }
 
 func (s *Service) OpenInvite(ctx context.Context, token string) (OpenedInvite, error) {
-	if err := s.limiter.Allow(ctx, ruleInviteToken, httpx.Info(ctx).IP); err != nil {
+	if err := s.limiter.Allow(ctx, ruleInviteToken, httpx.Info(ctx).Network()); err != nil {
 		return OpenedInvite{}, err
 	}
 	return findInvite(ctx, s.pool, token)

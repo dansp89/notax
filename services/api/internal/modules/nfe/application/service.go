@@ -4,6 +4,7 @@ package application
 
 import (
 	"context"
+	"crypto/x509"
 	"errors"
 	"slices"
 	"time"
@@ -45,10 +46,11 @@ type Service struct {
 	importer Importer
 	sefaz    SEFAZ
 	secret   string
+	roots    *x509.CertPool
 }
 
-func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, importer Importer, s SEFAZ, secret string) *Service {
-	return &Service{pool, limiter, importer, s, secret}
+func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, importer Importer, s SEFAZ, secret string, roots *x509.CertPool) *Service {
+	return &Service{pool, limiter, importer, s, secret, roots}
 }
 
 type Certificate struct {
@@ -123,7 +125,7 @@ func (s *Service) AuthorizeCertificate(ctx context.Context, a notes.Actor) error
 }
 
 func (s *Service) SetCertificate(ctx context.Context, a notes.Actor, file []byte, password string) (Distribution, error) {
-	c, err := certificate.Parse(file, password, time.Now())
+	c, err := certificate.Parse(ctx, file, password, s.roots, time.Now())
 	if err != nil {
 		return Distribution{}, err
 	}

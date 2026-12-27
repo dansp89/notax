@@ -181,7 +181,7 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
           </UiCard>
           <UiCard :title="user.suspendedAt ? 'Conta suspensa' : 'Suspender conta'">
             <p class="mb-4 text-sm text-muted">
-              {{ user.suspendedAt ? `Suspensa em ${formatDateTime(user.suspendedAt)}. A pessoa não consegue entrar.` : 'Encerra as sessões na hora e impede a entrada. Os dados continuam guardados.' }}
+              {{ user.suspendedAt ? `Suspensa em ${formatDateTime(user.suspendedAt)}. A pessoa não consegue entrar.` : 'Encerra as sessões e os links que a pessoa criou para o contador, e impede a entrada. Os dados continuam guardados.' }}
             </p>
             <UiButton v-if="user.suspendedAt" :busy="security.state.busy" @click="act('reactivate', 'Conta reativada.')">Reativar conta</UiButton>
             <UiButton v-else-if="!suspending" variant="danger" @click="suspending = true">Suspender conta</UiButton>

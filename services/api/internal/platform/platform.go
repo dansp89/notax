@@ -9,6 +9,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -84,7 +85,11 @@ func Routes(pool *pgxpool.Pool, auth *authentication.Service, mail *email.Servic
 			return nil, err
 		}
 		q := r.URL.Query()
-		return s.users(r.Context(), page, strings.TrimSpace(q.Get("q")), q.Get("status"))
+		search := strings.TrimSpace(q.Get("q"))
+		if len(search) > 200 || !utf8.ValidString(search) || strings.ContainsRune(search, 0) {
+			return nil, apperr.Validation(map[string]string{"q": "Use um texto de até 200 caracteres."})
+		}
+		return s.users(r.Context(), page, search, q.Get("status"))
 	}))
 	handle("POST /platform/users", admin(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		var in newUser
@@ -111,6 +116,9 @@ func Routes(pool *pgxpool.Pool, auth *authentication.Service, mail *email.Servic
 		}
 		return s.manage(r.Context(), actor, id, func(tx pgx.Tx, _ User) (string, map[string]any, error) {
 			emailChanged, err := s.auth.UpdateAccount(r.Context(), tx, id, in)
+			if err == nil && emailChanged && id != actor {
+				_, err = tx.Exec(r.Context(), `UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, id)
+			}
 			return "user.updated", map[string]any{"emailChanged": emailChanged}, err
 		})
 	}))
@@ -267,6 +275,9 @@ func (s service) suspend(ctx context.Context, actor, id identity.ID, suspended b
 				if _, err := tx.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND revoked_at IS NULL`, id); err != nil {
 					return err
 				}
+				if err := workspace.RevokeShares(ctx, tx, actor, id, ""); err != nil {
+					return err
+				}
 			}
 			if _, err := tx.Exec(ctx, `UPDATE users SET suspended_at = CASE WHEN $2 THEN now() END, updated_at = now() WHERE id = $1`, id, suspended); err != nil {
 				return err
@@ -279,6 +290,14 @@ func (s service) suspend(ctx context.Context, actor, id identity.ID, suspended b
 		return err
 	})
 	return out, err
+}
+
+// lockUser impede que o papel da conta mude entre a conferência e a alteração.
+func lockUser(ctx context.Context, tx pgx.Tx, id identity.ID) (User, error) {
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, id); err != nil {
+		return User{}, err
+	}
+	return getUser(ctx, tx, id)
 }
 
 func getUser(ctx context.Context, tx pgx.Tx, id identity.ID) (User, error) {
@@ -304,6 +323,11 @@ type newUser struct {
 
 func (s service) create(ctx context.Context, actor identity.ID, in newUser) (User, error) {
 	var out User
+	if in.WorkspaceID != "" {
+		if _, err := identity.Parse(in.WorkspaceID); err != nil {
+			return out, apperr.Validation(map[string]string{"workspaceId": "Workspace não encontrado."})
+		}
+	}
 	account := authentication.NewAccount{Name: in.Name, Email: in.Email, Password: in.Password}
 	_, err := s.auth.CreateAccount(ctx, account, func(tx pgx.Tx, u authentication.User) (err error) {
 		if in.WorkspaceID == "" {
@@ -327,7 +351,7 @@ func (s service) create(ctx context.Context, actor identity.ID, in newUser) (Use
 func (s service) sendAccessLink(ctx context.Context, actor, id identity.ID) (User, error) {
 	var out User
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) (err error) {
-		if out, err = getUser(ctx, tx, id); err != nil {
+		if out, err = lockUser(ctx, tx, id); err != nil {
 			return err
 		}
 		if err := protect(ctx, tx, actor, out.SystemRole); err != nil {
@@ -382,7 +406,7 @@ func (s service) user(ctx context.Context, id identity.ID) (UserDetail, error) {
 func (s service) manage(ctx context.Context, actor, id identity.ID, change func(tx pgx.Tx, u User) (action string, meta map[string]any, err error)) (User, error) {
 	var out User
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		u, err := getUser(ctx, tx, id)
+		u, err := lockUser(ctx, tx, id)
 		if err != nil {
 			return err
 		}

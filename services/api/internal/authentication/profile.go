@@ -1,6 +1,7 @@
 package authentication
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -125,7 +126,13 @@ func revokeTokens(ctx context.Context, tx pgx.Tx, userID identity.ID) error {
 type emailChangePayload struct {
 	UserID identity.ID `json:"userId"`
 	Email  string      `json:"email"`
+	// Account muda com a senha e o e-mail: o pedido feito antes da troca não vale mais.
+	Account []byte `json:"account"`
 }
+
+var errStaleRequest = errors.New("a conta mudou depois do pedido")
+
+func accountState(passwordHash, email string) []byte { return secret.Hash(passwordHash + "|" + email) }
 
 type noticePayload struct {
 	Email  string `json:"email"`
@@ -146,7 +153,8 @@ func (s *Service) RequestEmailChange(ctx context.Context, p Principal, email, pa
 	if err := v.Err(); err != nil {
 		return err
 	}
-	if _, err := s.checkPassword(ctx, p.User.ID, "password", password); err != nil {
+	checked, err := s.checkPassword(ctx, p.User.ID, "password", password)
+	if err != nil {
 		return err
 	}
 	if err := s.limiter.Allow(ctx, ruleEmailTarget, "change|"+email); err != nil {
@@ -160,16 +168,17 @@ func (s *Service) RequestEmailChange(ctx context.Context, p Principal, email, pa
 		return emailTaken()
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		if err := jobs.Enqueue(ctx, tx, jobEmailChange, emailChangePayload{p.User.ID, email}); err != nil {
+		if err := jobs.Enqueue(ctx, tx, jobEmailChange, emailChangePayload{p.User.ID, email, accountState(checked, p.User.Email)}); err != nil {
 			return err
 		}
 		return audit.SecurityEvent(ctx, tx, p.User.ID, "email_change_requested", httpx.Info(ctx).IP)
 	})
 }
 
-func (s *Service) ConfirmEmailChange(ctx context.Context, token string) error {
+// ConfirmEmailChange encerra as outras sessões; a que abriu o link, se for da conta, continua.
+func (s *Service) ConfirmEmailChange(ctx context.Context, p Principal, token string) error {
 	info := httpx.Info(ctx)
-	if err := s.limiter.Allow(ctx, ruleTokenIP, info.IP); err != nil {
+	if err := s.limiter.Allow(ctx, ruleTokenIP, info.Network()); err != nil {
 		return err
 	}
 	return pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
@@ -189,6 +198,9 @@ func (s *Service) ConfirmEmailChange(ctx context.Context, token string) error {
 			return emailTaken()
 		}
 		if err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `UPDATE user_sessions SET revoked_at = now() WHERE user_id = $1 AND id::text <> $2 AND revoked_at IS NULL`, userID, p.SessionID.String()); err != nil {
 			return err
 		}
 		if err := revokeTokens(ctx, tx, userID); err != nil {
@@ -235,7 +247,23 @@ func (s *Service) sendEmailChange(ctx context.Context, raw json.RawMessage) erro
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return err
 	}
-	token, err := s.createToken(ctx, p.UserID, purposeEmailChange, settings.EmailVerificationMinutes, p.Email)
+	ttl, err := settings.Duration(ctx, s.pool, settings.EmailVerificationMinutes, time.Minute)
+	if err != nil {
+		return err
+	}
+	token, err := s.createTokenFor(ctx, p.UserID, purposeEmailChange, ttl, p.Email, func(tx pgx.Tx) error {
+		var hash, current string
+		if err := tx.QueryRow(ctx, `SELECT password_hash, email FROM users WHERE id = $1`, p.UserID).Scan(&hash, &current); err != nil {
+			return err
+		}
+		if !bytes.Equal(accountState(hash, current), p.Account) {
+			return errStaleRequest
+		}
+		return nil
+	})
+	if errors.Is(err, errStaleRequest) || errors.Is(err, pgx.ErrNoRows) {
+		return nil
+	}
 	if err != nil {
 		return err
 	}

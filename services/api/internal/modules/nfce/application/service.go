@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/sha256"
+	"crypto/x509"
 	"errors"
 	"log/slog"
 	"regexp"
@@ -28,18 +29,23 @@ import (
 	"notax/api/internal/infrastructure/storage"
 	"notax/api/internal/modules/nfce/domain"
 	"notax/api/internal/modules/nfce/infrastructure/uf"
+	"notax/api/internal/quota"
 	"notax/api/internal/settings"
 )
 
 const (
 	MaxBatch    = 50
 	MaxFileSize = 2 << 20
+
+	listTimeout = 10 * time.Second
 )
 
 var (
-	ruleCapture = ratelimit.Rule{Name: "nfce-capture", Limit: 120, Window: time.Minute}
-	ruleImport  = ratelimit.Rule{Name: "nfce-import", Limit: 30, Window: time.Minute}
-	ruleLookup  = ratelimit.Rule{Name: "nfce-lookup", Limit: 10, Window: time.Minute}
+	ruleCapture = ratelimit.Rule{Name: "nfce-capture", Limit: 120, Window: time.Minute, Setting: settings.LimitCaptures}
+	ruleImport  = ratelimit.Rule{Name: "nfce-import", Limit: 30, Window: time.Minute, Setting: settings.LimitImports}
+	rulePDF     = ratelimit.Rule{Name: "nfce-pdf", Limit: 120, Window: time.Minute}
+	ruleLookup  = ratelimit.Rule{Name: "nfce-lookup", Limit: 10, Window: time.Minute, Setting: settings.LimitLookups}
+	ruleList    = ratelimit.Rule{Name: "nfce-list", Limit: 240, Window: time.Minute, Setting: settings.LimitSearches}
 )
 
 type Service struct {
@@ -47,10 +53,14 @@ type Service struct {
 	limiter *ratelimit.Limiter
 	files   storage.FileStorage
 	pages   PageFetcher
+	parsing chan struct{} // limita quantos arquivos são lidos ao mesmo tempo
+	lists   *ratelimit.Gate
+	roots   *x509.CertPool // autoridades das assinaturas; nulo: ICP-Brasil
 }
 
-func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, files storage.FileStorage, pages PageFetcher) *Service {
-	return &Service{pool: pool, limiter: limiter, files: files, pages: pages}
+func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, files storage.FileStorage, pages PageFetcher, roots *x509.CertPool) *Service {
+	return &Service{pool: pool, limiter: limiter, files: files, pages: pages, parsing: make(chan struct{}, 4),
+		lists: ratelimit.NewGate(6, 2), roots: roots}
 }
 
 // Actor identifica quem opera e em qual workspace.
@@ -270,7 +280,10 @@ func (s *Service) AuthorizeImport(ctx context.Context, a Actor) ([]string, error
 	if err != nil {
 		return nil, err
 	}
-	return ufs, s.limiter.Allow(ctx, ruleImport, a.UserID.String())
+	if err := s.limiter.Allow(ctx, ruleImport, a.UserID.String()); err != nil {
+		return nil, err
+	}
+	return ufs, quota.Check(ctx, s.pool, a.UserID)
 }
 
 // ImportXML é naturalmente idempotente: a chave de acesso identifica o documento
@@ -290,7 +303,16 @@ func (s *Service) importXML(ctx context.Context, a Actor, ufs []string, name str
 	if u.Err != nil {
 		return res, u.Err
 	}
+	select {
+	case s.parsing <- struct{}{}:
+	case <-ctx.Done():
+		return res, ctx.Err()
+	}
 	id, content, err := domain.ParseXML(u.Data)
+	if err == nil {
+		content.SignatureVerified = domain.SignedByIssuer(u.Data, id.IssuerTaxID, *content.IssuedAt, s.roots)
+	}
+	<-s.parsing
 	if err != nil {
 		return res, err
 	}
@@ -315,6 +337,7 @@ func (s *Service) ImportDistributed(ctx context.Context, a Actor, cnpj string, d
 	}) {
 		return id.AccessKey, OutcomeOtherRecipient, nil
 	}
+	content.SignatureVerified = domain.SignedByIssuer(data, id.IssuerTaxID, *content.IssuedAt, s.roots)
 	res, err := s.store(ctx, a, id, content, "NFe"+id.AccessKey+".xml", data, map[string]any{"origin": "distribution"})
 	return id.AccessKey, res.Outcome, err
 }
@@ -333,7 +356,18 @@ func (s *Service) store(ctx context.Context, a Actor, id documents.Identificatio
 		outcome := documents.OutcomeDuplicate
 		sameSignature := doc.SignatureDigest != nil && *doc.SignatureDigest == content.SignatureValue
 		switch {
-		case created || doc.DataSource != documents.SourceXML:
+		// Um arquivo com a assinatura conferida também substitui outro sem ela.
+		case created || doc.DataSource != documents.SourceXML || (content.SignatureVerified && !doc.SignatureVerified):
+			if !created && doc.DataSource == documents.SourceSEFAZ {
+				if !content.SignatureVerified {
+					return apperr.New(apperr.KindUnprocessable, "XML_NOT_SIGNED", "Esta nota já tem os dados da SEFAZ, e o arquivo não traz a assinatura digital válida de quem a emitiu. Nada foi alterado.")
+				}
+				if differs, err := documents.Differs(ctx, tx, a.WorkspaceID, doc.ID, id, content); err != nil {
+					return err
+				} else if differs {
+					return apperr.New(apperr.KindUnprocessable, "XML_SEFAZ_MISMATCH", "O valor, a data ou o protocolo do arquivo não é o que a SEFAZ informou para esta nota. Nada foi alterado.")
+				}
+			}
 			if err := documents.Fill(ctx, tx, a.WorkspaceID, doc.ID, id, content); err != nil {
 				return err
 			}
@@ -414,7 +448,24 @@ func (s *Service) List(ctx context.Context, a Actor, f documents.Filter, page ht
 	if len(fields) > 0 {
 		return httpx.List[documents.Summary]{}, apperr.Validation(fields)
 	}
-	return documents.List(ctx, s.pool, a.WorkspaceID, domain.Models, f, page)
+	if err := s.limiter.Allow(ctx, ruleList, a.UserID.String()); err != nil {
+		return httpx.List[documents.Summary]{}, err
+	}
+	// A busca percorre as notas do workspace: poucas de cada vez, e nenhuma sem fim.
+	limited, cancel := context.WithTimeout(ctx, listTimeout)
+	defer cancel()
+	leave, err := s.lists.Enter(limited, a.UserID.String())
+	if err == nil {
+		defer leave()
+		var out httpx.List[documents.Summary]
+		if out, err = documents.List(limited, s.pool, a.WorkspaceID, domain.Models, f, page); err == nil {
+			return out, nil
+		}
+	}
+	if limited.Err() != nil && ctx.Err() == nil {
+		err = apperr.New(apperr.KindUnprocessable, "SEARCH_TIMEOUT", "A busca demorou demais. Escolha um mês ou use um texto mais específico.")
+	}
+	return httpx.List[documents.Summary]{}, err
 }
 
 type Detail struct {

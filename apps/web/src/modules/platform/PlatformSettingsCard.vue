@@ -13,7 +13,7 @@ const form = reactive<Record<string, string | boolean>>({})
 const { state, run } = useAction()
 
 function show(list: PlatformSetting[]) {
-  items.value = list.filter((s) => props.keys.includes(s.key))
+  items.value = list.filter((s) => props.keys.includes(s.key)).sort((a, b) => props.keys.indexOf(a.key) - props.keys.indexOf(b.key))
   for (const s of items.value) form[s.key] = typeof s.value === 'boolean' ? s.value : String(s.value)
 }
 onMounted(() => run(async () => show((await api<{ items: PlatformSetting[] }>('GET', '/platform/settings')).items)))

@@ -11,6 +11,7 @@ export default {
   plugins: {
     // As telas ocupam a tela toda e reservam o espaço das barras por conta própria.
     SystemBars: { insetsHandling: 'css', initialViewportFitValueHint: 'cover' },
-    CapacitorSQLite: { androidIsEncryption: false, iosIsEncryption: false },
+    // As notas guardadas no aparelho não vão para o backup do iCloud.
+    CapacitorSQLite: { androidIsEncryption: false, iosIsEncryption: false, iosDatabaseLocation: 'Library/CapacitorDatabase', iosExcludeFromBackup: true },
   },
 } satisfies CapacitorConfig

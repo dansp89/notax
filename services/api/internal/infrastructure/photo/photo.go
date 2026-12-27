@@ -41,6 +41,10 @@ func Normalize(raw []byte) ([]byte, error) {
 	if err != nil || size.Width < 1 || size.Height < 1 || size.Width > maxSide || size.Height > maxSide {
 		return nil, invalid()
 	}
+	// Cada varredura de um JPEG percorre a imagem inteira, e cabem milhares em 2 MB.
+	if bytes.Count(raw, []byte{0xFF, 0xDA}) > 100 && format == "jpeg" {
+		return nil, invalid()
+	}
 	img, _, err := image.Decode(bytes.NewReader(raw))
 	if err != nil {
 		return nil, invalid()

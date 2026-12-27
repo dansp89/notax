@@ -144,3 +144,36 @@ func TestNotePDF(t *testing.T) {
 		}
 	}
 }
+
+// Notas gravadas antes do limite na importação podem ter textos enormes.
+func TestPDFWithHugeTexts(t *testing.T) {
+	huge := strings.Repeat("a", 2<<20)
+	d := sampleNote(1)
+	d.IssuerName = &huge
+	d.Items[0].Code, d.Items[0].Unit = huge, huge
+	start := time.Now()
+	for _, f := range []func(documents.Detail, PDFOptions, time.Time) ([]byte, error){NotePDF, SEFAZPDF} {
+		if _, err := f(d, PDFOptions{}, time.Now()); err != nil {
+			t.Error(err)
+		}
+	}
+	if took := time.Since(start); took > 5*time.Second {
+		t.Errorf("levou %s", took)
+	}
+}
+
+func TestFitKeepsWhatFits(t *testing.T) {
+	p := newPage("a", "b", nil, time.Now())
+	p.font("", 8, ink)
+	for _, s := range []string{"", "i", "Mercado Fictício", strings.Repeat("W", 200), strings.Repeat("ação ", 50)} {
+		for _, width := range []float64{1, 10, 33.3, 115} {
+			want := p.tr(s)
+			for p.GetStringWidth(want) > width-2 && len(want) > 1 {
+				want = want[:len(want)-1]
+			}
+			if got := p.fit(s, width); got != want {
+				t.Errorf("%q em %v: %q, esperado %q", s, width, got, want)
+			}
+		}
+	}
+}

@@ -57,7 +57,7 @@ type Opened struct {
 // OpenLink troca o segredo por uma sessão pendente, que só permite pedir e
 // informar o código.
 func (s *Service) OpenLink(ctx context.Context, token, current string) (Opened, error) {
-	if err := s.limiter.Allow(ctx, ruleOpenIP, httpx.Info(ctx).IP); err != nil {
+	if err := s.limiter.Allow(ctx, ruleOpenIP, httpx.Info(ctx).Network()); err != nil {
 		return Opened{}, err
 	}
 	maxFailed, err := settings.Int(ctx, s.pool, settings.ShareMaxFailedCodes)
@@ -222,7 +222,7 @@ func (s *Service) Verify(ctx context.Context, a Access, code string) (token stri
 	if !codePattern.MatchString(code) {
 		return "", expires, apperr.Validation(map[string]string{"code": "Informe os 6 dígitos do código."})
 	}
-	if err := s.limiter.Allow(ctx, ruleVerifyIP, httpx.Info(ctx).IP); err != nil {
+	if err := s.limiter.Allow(ctx, ruleVerifyIP, httpx.Info(ctx).Network()); err != nil {
 		return "", expires, err
 	}
 	var values [3]int
