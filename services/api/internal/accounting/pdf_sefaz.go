@@ -55,7 +55,7 @@ type slip struct {
 // que a cópia é do NotaX: o arquivo não é um documento emitido pela SEFAZ.
 func SEFAZPDF(d documents.Detail, o PDFOptions, at time.Time) ([]byte, error) {
 	r := receiptOf(d)
-	p := &slip{page: newPage("NFC-e "+integer(d.Number)+" "+issuerName(d.Summary), o.footer("Cópia gerada pelo NotaX com os dados da nota, no formato da consulta da SEFAZ-AM. Não substitui o XML."), o.side(d), at)}
+	p := &slip{page: newPage("NFC-e "+integer(d.Number)+" "+issuerName(d.Summary), o.footer("Cópia gerada pelo NotaX com os dados da nota, no formato da consulta da SEFAZ-AM. Não substitui o documento fiscal."), o.side(d), at)}
 	p.SetAutoPageBreak(false, 0)
 	p.SetXY(pageMargin, pageMargin)
 	p.font("", 8, slipInk)

@@ -21,8 +21,10 @@ import (
 	"notax/api/internal/accounting"
 	"notax/api/internal/audit"
 	"notax/api/internal/authentication"
+	"notax/api/internal/core/apperr"
 	"notax/api/internal/core/identity"
 	"notax/api/internal/core/secret"
+	"notax/api/internal/core/validation"
 	"notax/api/internal/documents"
 	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/config"
@@ -61,19 +63,59 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	}, nil
 }
 
-type Account struct{ Email, About string }
-
-type Created struct {
-	Password string
-	Accounts []Account
-	ShareURL string
-	Totals   Totals
+type Account struct {
+	Email string `json:"email"`
+	About string `json:"about"`
 }
 
-var ErrExists = errors.New("o demo já existe; use recriar para começar de novo")
+// Created traz a senha e o link do contador, que não são mostrados de novo.
+type Created struct {
+	Password string    `json:"password"`
+	Accounts []Account `json:"accounts"`
+	ShareURL string    `json:"shareUrl"`
+	Totals   Totals    `json:"totals"`
+}
 
-// Create popula o demo. Se algo falhar, desfaz o que já tinha criado.
+var ErrExists = apperr.New(apperr.KindConflict, "DEMO_EXISTS", "A demonstração já existe. Recrie para começar de novo.")
+
+// Create popula o demo. Sem senha, sorteia uma.
 func (d *Demo) Create(ctx context.Context, password string) (out Created, err error) {
+	if err := validPassword(password); err != nil {
+		return out, err
+	}
+	err = d.exclusive(ctx, func() error {
+		out, err = d.create(ctx, password)
+		return err
+	})
+	return out, err
+}
+
+// Recreate apaga o demo, se houver, e cria outro com as datas de hoje.
+func (d *Demo) Recreate(ctx context.Context, password string, force bool) (out Created, err error) {
+	if err := validPassword(password); err != nil { // antes de apagar
+		return out, err
+	}
+	err = d.exclusive(ctx, func() error {
+		if _, err := d.remove(ctx, force); err != nil {
+			return err
+		}
+		out, err = d.create(ctx, password)
+		return err
+	})
+	return out, err
+}
+
+func validPassword(password string) error {
+	if password == "" {
+		return nil
+	}
+	v := validation.Errors{}
+	v.Password("password", password)
+	return v.Err()
+}
+
+// create desfaz o que já tinha criado, se algo falhar.
+func (d *Demo) create(ctx context.Context, password string) (out Created, err error) {
 	t, err := d.Status(ctx)
 	if err != nil {
 		return out, err
@@ -87,11 +129,11 @@ func (d *Demo) Create(ctx context.Context, password string) (out Created, err er
 		return out, err
 	}
 	if required {
-		return out, errors.New("crie antes a conta inicial, em /setup")
+		return out, apperr.New(apperr.KindConflict, "SETUP_REQUIRED", "Crie antes a conta inicial, em /setup.")
 	}
 	defer func() {
 		if err != nil {
-			if _, undo := d.Remove(context.WithoutCancel(ctx), true); undo != nil {
+			if _, undo := d.remove(context.WithoutCancel(ctx), true); undo != nil {
 				err = errors.Join(err, undo)
 			}
 		}

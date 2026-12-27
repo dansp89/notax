@@ -7,7 +7,7 @@ test('descreve alterações e capturas', () => {
     notes: ['Valor total: vazio → R$ 10,50', 'Marcou como revisada'],
   })
   expect(describeActivity('capture.completed', { replacedManualFields: ['issuerName'] }, 'xml')).toEqual({
-    title: 'Completou a nota por XML',
+    title: 'Completou a nota por arquivo',
     notes: ['Substituiu dados manuais: emitente'],
   })
   expect(describeActivity('period.closed', { competence: '2026-12', packageVersion: 2 })).toEqual({ title: 'Fechou o mês dezembro de 2026', notes: ['Versão 2'] })

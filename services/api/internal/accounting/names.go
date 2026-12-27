@@ -15,8 +15,7 @@ import (
 const (
 	notesFolder  = "01_Notas_Fiscais/"
 	sefazFolder  = "Layout_SEFAZ/" // as mesmas notas, no outro desenho
-	xmlFolder    = "02_XML_Originais/"
-	sheetsFolder = "03_Planilhas/"
+	sheetsFolder = "02_Planilhas/"
 )
 
 // slug gera um nome seguro para arquivos em qualquer sistema: sem acentos,
@@ -83,9 +82,7 @@ func NoteName(d documents.Summary) string {
 	switch {
 	case d.FiscalStatus == documents.FiscalCancelled:
 		parts = append(parts, "CANCELADA")
-	case d.DataSource == documents.SourceSEFAZ:
-		parts = append(parts, "consulta-SEFAZ")
-	case d.DataSource != documents.SourceXML:
+	case !d.HasContent():
 		parts = append(parts, "incompleta")
 	}
 	return strings.Join(parts, "_")

@@ -125,3 +125,68 @@ func TestDemo(t *testing.T) {
 		t.Errorf("sobrou algo do demo.\nantes:\n%s\ndepois:\n%s", before, after)
 	}
 }
+
+func TestDemoAdmin(t *testing.T) {
+	e := setupEmpty(t)
+	dev, a := e.develop(), e.verified()
+	super := a.expect(200, "", a.do("GET", "/auth/me", nil)).str("id")
+	denied := func(code string) {
+		t.Helper()
+		a.expect(403, code, a.do("GET", "/platform/demo", nil))
+		a.expect(403, code, a.do("POST", "/platform/demo", m{}))
+		a.expect(403, code, a.do("DELETE", "/platform/demo", nil))
+	}
+	denied("FORBIDDEN")
+	dev.expect(200, "", dev.do("PUT", "/platform/users/"+super+"/super-admin", m{"enabled": true}))
+	denied("DEVELOP_REQUIRED")
+	anon := e.client()
+	anon.expect(401, "UNAUTHENTICATED", anon.do("POST", "/platform/demo", m{}))
+
+	users := func() float64 {
+		t.Helper()
+		return dev.expect(200, "", dev.do("GET", "/platform/demo", nil)).body["users"].(float64)
+	}
+	dev.expect(400, "VALIDATION_FAILED", dev.do("POST", "/platform/demo", m{"password": "curta"}))
+	if users() != 0 {
+		t.Error("a senha recusada criou contas")
+	}
+
+	// Dois pedidos juntos: um cria, e o outro não desfaz o que o primeiro fez.
+	got := make(chan response, 2)
+	for range 2 {
+		go func() { got <- dev.do("POST", "/platform/demo", m{"password": "demo-senha-123"}) }()
+	}
+	first, second := <-got, <-got
+	if first.status > second.status {
+		first, second = second, first
+	}
+	if first.status != 200 || second.status != 409 || users() == 0 {
+		t.Fatalf("%d e %d, %v contas", first.status, second.status, users())
+	}
+	login := func(password string, status int) {
+		t.Helper()
+		x := e.client()
+		if r := x.do("POST", "/auth/login", m{"email": "leitor@" + demo.Domain, "password": password}); r.status != status {
+			t.Errorf("entrar: %d, esperado %d", r.status, status)
+		}
+	}
+	login("demo-senha-123", 200)
+	dev.expect(409, "DEMO_EXISTS", dev.do("POST", "/platform/demo", m{}))
+	dev.expect(400, "VALIDATION_FAILED", dev.do("POST", "/platform/demo", m{"password": "curta", "replace": true}))
+	login("demo-senha-123", 200) // a recusa não apagou nada
+
+	e.exec(`UPDATE fiscal_documents SET created_by = (SELECT id FROM users WHERE email = $1) WHERE id = (SELECT max(id) FROM fiscal_documents)`, a.email)
+	dev.expect(409, "DEMO_HAS_REAL_NOTES", dev.do("DELETE", "/platform/demo", nil))
+	dev.expect(409, "DEMO_HAS_REAL_NOTES", dev.do("POST", "/platform/demo", m{"replace": true}))
+	r := dev.expect(200, "", dev.do("POST", "/platform/demo", m{"replace": true, "force": true}))
+	login("demo-senha-123", 401)
+	login(r.str("password"), 200)
+	dev.expect(200, "", dev.do("DELETE", "/platform/demo", nil))
+	dev.expect(200, "", dev.do("DELETE", "/platform/demo", nil)) // sem demo, nada a fazer
+	if users() != 0 || e.count(`SELECT count(*) FROM fiscal_documents`) != 0 {
+		t.Error("sobrou algo do demo")
+	}
+	if n := e.count(`SELECT count(*) FROM audit_logs WHERE action LIKE 'demo.%'`); n != 3 {
+		t.Errorf("%d registros na auditoria", n)
+	}
+}

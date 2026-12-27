@@ -4,9 +4,9 @@
 
 Plataforma open-source para capturar NFC-e, organizá-las por competência e entregá-las à contabilidade. O NotaX organiza evidências fiscais; não apura tributos nem calcula créditos.
 
-> Em desenvolvimento. Já funcionam contas, workspaces e a captura de NFC-e do Amazonas por QR Code, chave de acesso e XML, com busca, revisão, histórico, auditoria, fechamento mensal com pacote para baixar e portal temporário para o contador. O aplicativo Android captura notas mesmo sem conexão; o projeto iOS existe, mas ainda não foi compilado nem testado.
+> Em desenvolvimento. Já funcionam contas, workspaces e a captura de NFC-e do Amazonas por QR Code e chave de acesso, com busca, revisão, histórico, auditoria, fechamento mensal com pacote para baixar e portal temporário para o contador. O aplicativo Android captura notas mesmo sem conexão; o projeto iOS existe, mas ainda não foi compilado nem testado.
 >
-> O QR Code e a chave identificam a nota, mas não trazem os itens. Para ter a nota completa, importe o XML.
+> Pelo QR Code, os itens e valores vêm da SEFAZ automaticamente. Pela chave digitada, a SEFAZ pede o código de uma imagem. Várias fotos podem ser enviadas de uma vez.
 
 ## Executar localmente
 
@@ -42,6 +42,8 @@ scripts/demo.sh ver        # mostra se existe e o que contém
 scripts/demo.sh recriar    # apaga e cria de novo, com as datas de hoje
 scripts/demo.sh apagar     # apaga tudo do demo, e só dele
 ```
+
+A conta develop também cria, recria e apaga a demonstração em **Instalação → Demo**. Os superadministradores não têm essa opção.
 
 `criar` mostra as contas e uma senha sorteada; `--senha` define outra. As contas usam o domínio reservado `demo.notax.example`, nenhuma administra a instalação, e nada é enviado à SEFAZ nem por e-mail. O certificado digital fica de fora, porque um fictício não funciona.
 

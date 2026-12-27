@@ -222,7 +222,7 @@ func (c counts) describe() string {
 	total := 0
 	var parts []string
 	for _, x := range []struct{ kind, label string }{
-		{kindImported, "notas com XML"}, {kindSummary, "resumos de notas"}, {kindKnown, "notas que já estavam aqui"}, {kindOther, "notas de outros compradores"},
+		{kindImported, "notas completas"}, {kindSummary, "resumos de notas"}, {kindKnown, "notas que já estavam aqui"}, {kindOther, "notas de outros compradores"},
 		{kindCancelled, "cancelamentos"}, {kindIgnored, "avisos sem nota"}, {kindUnreadable, "documentos ilegíveis"},
 	} {
 		if n := c[x.kind]; n > 0 {

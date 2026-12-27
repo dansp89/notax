@@ -809,7 +809,7 @@ paths:
     get:
       tags: [NFC-e]
       summary: Gerar o PDF da nota
-      description: Cópia para leitura, igual à do pacote do mês. Não substitui o XML nem o DANFE.
+      description: Cópia para leitura, igual à do pacote do mês. Não substitui o documento fiscal.
       operationId: getNfcePdf
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -1047,7 +1047,7 @@ paths:
       tags: [Contabilidade]
       summary: Baixar um pacote
       description: |
-        ZIP com uma pasta do workspace: resumo e uma cópia de cada nota em PDF, XML originais, planilhas CSV e manifest.json. O hash é conferido antes da entrega e o download é auditado.
+        ZIP com uma pasta do workspace: resumo e uma cópia de cada nota em PDF, planilhas CSV e manifest.json. O hash é conferido antes da entrega e o download é auditado.
       operationId: downloadAccountingPackage
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -1341,6 +1341,49 @@ paths:
                 required: [items]
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/PlatformSetting' } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/demo:
+    get:
+      tags: [Plataforma]
+      summary: Consultar a demonstração
+      description: Só para a conta develop. Sem demonstração, todos os totais são zero.
+      operationId: getDemo
+      responses:
+        '200':
+          description: O que a demonstração contém
+          content: { application/json: { schema: { $ref: '#/components/schemas/DemoTotals' } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [Plataforma]
+      summary: Criar a demonstração
+      description: Só para a conta develop. Cria contas, workspaces, notas e pacotes fictícios. Pode levar alguns segundos.
+      operationId: createDemo
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                password: { type: string, minLength: 10, writeOnly: true, description: Senha das contas do demo. Vazia, uma é sorteada. }
+                replace: { type: boolean, description: Apaga a demonstração existente antes de criar. }
+                force: { type: boolean, description: 'Com replace: apaga também as notas que contas reais incluíram nela.' }
+      responses:
+        '200':
+          description: Demonstração criada. A senha e o link não são mostrados de novo.
+          content: { application/json: { schema: { $ref: '#/components/schemas/DemoCreated' } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Plataforma]
+      summary: Apagar a demonstração
+      description: Só para a conta develop. Apaga tudo da demonstração, e só dela.
+      operationId: deleteDemo
+      parameters:
+        - { name: force, in: query, schema: { type: boolean }, description: Apaga também as notas que contas reais incluíram nela. }
+      responses:
+        '200':
+          description: O que restou, normalmente nada
+          content: { application/json: { schema: { $ref: '#/components/schemas/DemoTotals' } } }
         default: { $ref: '#/components/responses/Error' }
   /platform/email/server:
     get:
@@ -2078,7 +2121,7 @@ components:
       properties:
         competence: { $ref: '#/components/schemas/Competence' }
         documentCount: { type: integer }
-        completeCount: { type: integer, description: Notas com XML. }
+        completeCount: { type: integer, description: 'Notas com os dados completos, vindos da SEFAZ ou de um arquivo.' }
         reviewedCount: { type: integer }
         withoutTotalCount: { type: integer, description: Notas sem valor, fora do total. }
         itemCount: { type: integer }
@@ -2110,7 +2153,7 @@ components:
             type: object
             required: [code, documentCount]
             properties:
-              code: { type: string, examples: [MISSING_XML, MISSING_TOTAL, MISSING_ISSUE_DATE, MANUAL_DATA, FISCAL_STATUS_UNKNOWN, CANCELLED, ITEMS_TOTAL_MISMATCH] }
+              code: { type: string, examples: [MISSING_DATA, MISSING_TOTAL, MISSING_ISSUE_DATE, MANUAL_DATA, FISCAL_STATUS_UNKNOWN, CANCELLED, ITEMS_TOTAL_MISMATCH] }
               documentCount: { type: integer }
     FiscalPeriodReview:
       allOf:
@@ -2283,6 +2326,25 @@ components:
         value: { type: [integer, boolean] }
         min: { type: [integer, 'null'], description: Nulo em valores booleanos. }
         max: { type: [integer, 'null'] }
+    DemoTotals:
+      type: object
+      required: [users, workspaces, notes, packages, realNotes]
+      properties:
+        users: { type: integer }
+        workspaces: { type: integer }
+        notes: { type: integer }
+        packages: { type: integer }
+        realNotes: { type: integer, description: Notas incluídas por contas reais. }
+    DemoCreated:
+      type: object
+      required: [password, accounts, shareUrl, totals]
+      properties:
+        password: { type: string }
+        accounts:
+          type: array
+          items: { type: object, required: [email, about], properties: { email: { type: string }, about: { type: string } } }
+        shareUrl: { type: string, description: Link do portal do contador. }
+        totals: { $ref: '#/components/schemas/DemoTotals' }
     EmailServer:
       type: object
       required: [source, host, port, security, username, passwordSet, fromName, fromEmail, updatedAt]

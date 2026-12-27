@@ -58,7 +58,7 @@ onMounted(() => {
         <span class="grid size-14 shrink-0 place-items-center rounded-2xl bg-on-brand/15"><AppIcon name="scan" class="!size-8" /></span>
         <span>
           <span class="block text-lg font-bold">Capturar nota</span>
-          <span class="block text-sm">QR Code, chave ou XML</span>
+          <span class="block text-sm">QR Code ou chave de acesso</span>
         </span>
       </RouterLink>
       <ListGroup v-if="pending.length">

@@ -252,7 +252,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Conferência:** a API devolve uma `revision` com o resumo. Se alguma nota mudar antes do fechamento, a resposta é 409 e nada é gerado. Pendências exigem confirmação explícita.
 - **Mês fechado:** a edição manual exige reabertura. Capturas continuam aceitas, para nenhuma nota se perder; o pacote entregue não muda, e o mês sinaliza quantas notas chegaram ou mudaram depois.
 - **Imutabilidade:** o banco recusa alterações em pacotes. Cada novo fechamento cria outra versão, e o SHA-256 é conferido a cada download.
-- **Conteúdo:** uma pasta com o nome do workspace, contendo `00_Resumo_AAAA-MM.pdf`, `01_Notas_Fiscais` (um PDF por nota, com data, número, loja e valor no nome; a subpasta `Layout_SEFAZ` traz as mesmas NFC-e no formato da consulta da SEFAZ), `02_XML_Originais`, `03_Planilhas` (CSV de documentos, compras, itens, tributos, pendências e histórico) e `manifest.json` com o hash de cada arquivo. As observações das notas vão para `documentos.csv`.
+- **Conteúdo:** uma pasta com o nome do workspace, contendo `00_Resumo_AAAA-MM.pdf`, `01_Notas_Fiscais` (um PDF por nota, com data, número, loja e valor no nome; a subpasta `Layout_SEFAZ` traz as mesmas NFC-e no formato da consulta da SEFAZ), `02_Planilhas` (CSV de documentos, compras, itens, tributos, pendências e histórico) e `manifest.json` com o hash de cada arquivo. As observações das notas vão para `documentos.csv`.
 - **Nomes:** o ZIP se chama `workspace_AAAA-MM_data_hora.zip`, no horário de Manaus. Os nomes não têm acentos nem símbolos recusados pelo Windows. Pacotes anteriores ao formato 2 mantêm o conteúdo antigo.
 - **PDF da nota:** cópia para leitura, só com o que a fonte informou. Não imita o DANFE e diz isso no rodapé.
 - **CSV:** ponto e vírgula, vírgula decimal e UTF-8 com BOM. Textos que uma planilha leria como fórmula recebem um apóstrofo.
@@ -295,6 +295,8 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Separada da captura:** a nota é salva na hora, e a busca entra na fila na mesma transação. Uma fila própria evita que a lentidão da SEFAZ atrase os e-mails. São até 8 tentativas em cerca de 20 minutos; depois, a pessoa pode repetir.
 - **Automática só com QR Code:** pela chave, a SEFAZ exige um código de imagem, que a pessoa digita em Capturar. A sessão vale cinco minutos e um envio, e fica na memória da API. A nota passa pelas mesmas conferências da página do QR Code.
 - **Uma consulta por nota:** ler de novo o QR Code de uma nota completa não gera outra.
+- **Sem XML na interface:** a contabilidade não o usa. As telas não o pedem nem o mostram, e o ZIP não o traz. Uma nota conta como completa quando tem os dados, venham da SEFAZ ou de um arquivo. A API ainda importa XML, e a busca de NF-e depende dele.
+- **Lote de fotos:** lidas no aparelho, uma por vez. Uma falha não interrompe as demais, e o limite de capturas por minuto só faz o lote esperar.
 - **Precedência:** chave < QR Code < página da SEFAZ < XML. O XML substitui todos os dados da página.
 - **Conferência:** chave, CNPJ, número, série, mês e ambiente precisam bater, e a quantidade de itens lidos precisa ser a declarada. Se algo falhar, nada é gravado.
 - **Formato do ZIP:** ao baixar, a pessoa escolhe os PDF do NotaX, os da SEFAZ ou ambos (`?format=`). O pacote guardado é sempre o completo; a cópia parcial é feita na hora, com o `manifest.json` refeito. O link do contador entrega o completo.
@@ -322,7 +324,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Servidor de e-mail na tela:** develop e super administrador configuram o SMTP em Instalação → E-mail. Sem configuração salva, valem as variáveis `SMTP_*`. A senha é cifrada com chave derivada do `APP_SECRET`, nunca volta pela API e precisa ser informada de novo quando servidor, porta ou usuário mudam, para não ser enviada a outro endereço.
 - **Testes de e-mail:** conexão e envio usam o que está na tela, mesmo sem salvar, com limite de 20 a cada 10 minutos.
 - **Modelos de e-mail:** só assunto e texto são editáveis, com variáveis por modelo; o HTML é sempre do sistema. O modelo que leva um link ou código não pode ser salvo sem ele.
-- **Demonstração:** `/server demo` cria e apaga dados fictícios marcados, sem consultar a SEFAZ. Exige que a conta inicial já exista.
+- **Demonstração:** `/server demo` cria e apaga dados fictícios marcados, sem consultar a SEFAZ. Exige que a conta inicial já exista. A mesma operação fica em Instalação → Demo, só para a develop (nem para superadministradores), com registro na auditoria. Uma trava no banco impede que a tela e o terminal a executem ao mesmo tempo.
 
 ## 20. Decisões da busca automática de NF-e
 

@@ -30,7 +30,7 @@ const expired = computed(() => !!data.value?.certificate && new Date(data.value.
 const changed = computed(
   () => !!data.value && (form.enabled !== data.value.enabled || Number(form.intervalHours) !== data.value.intervalHours || form.acknowledge !== data.value.acknowledge),
 )
-const pendingLabels = { waiting: 'Só o resumo', acknowledged: 'Aguardando o XML', failed: 'Ciência recusada' }
+const pendingLabels = { waiting: 'Só o resumo', acknowledged: 'Aguardando a nota', failed: 'Ciência recusada' }
 
 let timer: ReturnType<typeof setTimeout> | undefined
 const stop = () => clearTimeout(timer)
@@ -83,7 +83,7 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
       <UiAlert v-if="!data.available" tone="error">A busca automática está desligada nesta instalação. Quem administra pode ligá-la em Instalação, na aba Notas.</UiAlert>
       <UiAlert>
         Busca na SEFAZ as notas eletrônicas (NF-e) que os fornecedores emitem para o CNPJ da empresa. Cupons (NFC-e) não vêm por aqui: a SEFAZ não oferece essa busca.
-        Para eles, leia o QR Code ou importe o XML em <RouterLink :to="{ name: 'capture' }" class="font-medium text-brand underline">Capturar</RouterLink>.
+        Para eles, leia o QR Code ou digite a chave em <RouterLink :to="{ name: 'capture' }" class="font-medium text-brand underline">Capturar</RouterLink>.
       </UiAlert>
 
       <UiCard title="Certificado digital">
@@ -149,7 +149,7 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
           <label class="flex min-h-11 cursor-pointer items-start gap-3">
             <input v-model="form.acknowledge" type="checkbox" class="mt-0.5 size-5 shrink-0 accent-brand" />
             <span>
-              Registrar a Ciência da Operação para receber o XML
+              Registrar a Ciência da Operação para receber a nota completa
               <span class="block text-sm text-muted">
                 Declara à SEFAZ, em nome da empresa, que ela sabe da nota. Sem isso, a SEFAZ costuma entregar só o resumo. Não confirma a compra, mas a empresa pode
                 precisar confirmar ou recusar a operação depois. Consulte a contabilidade antes de ligar.
@@ -166,7 +166,7 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
           <p v-if="data.running">Buscando notas na SEFAZ…</p>
           <template v-else>
             <template v-if="data.lastRunAt">
-              <p>Última busca em {{ formatDateTime(data.lastRunAt) }}<template v-if="data.lastStatus === 'ok'">: {{ data.lastImported ? `${countNotes(data.lastImported)} com XML` : 'nenhum XML novo' }}</template>.</p>
+              <p>Última busca em {{ formatDateTime(data.lastRunAt) }}<template v-if="data.lastStatus === 'ok'">: {{ data.lastImported ? `${countNotes(data.lastImported)} completas` : 'nenhuma nota nova' }}</template>.</p>
               <UiAlert v-if="data.lastMessage" :tone="data.lastStatus === 'ok' ? undefined : 'error'">{{ data.lastMessage }}</UiAlert>
             </template>
             <p v-else>Nenhuma busca feita ainda. A primeira traz as notas dos últimos 90 dias.</p>
@@ -178,7 +178,7 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
         </div>
       </UiCard>
 
-      <ListSection v-if="pending.length" title="Notas sem o XML" :count="data.pendingCount">
+      <ListSection v-if="pending.length" title="Notas só com o resumo" :count="data.pendingCount">
         <li v-for="p in pending" :key="p.id" class="flex items-center justify-between gap-4 px-4 py-3">
           <div class="min-w-0">
             <p class="truncate font-medium">{{ p.issuerName }}</p>

@@ -7,7 +7,7 @@ import type { PendingCapture } from '../../lib/platform'
 import { session } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 
-const labels = { qr_code: 'QR Code', access_key: 'Chave digitada', xml: 'XML' }
+const labels = { qr_code: 'QR Code', access_key: 'Chave digitada', xml: 'Arquivo da nota' }
 const confirming = ref('')
 const { state, run } = useAction()
 const title = (c: PendingCapture) => c.name || labels[c.type]

@@ -11,6 +11,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"notax/api/internal/core/apperr"
 	"notax/api/internal/demo"
 	"notax/api/internal/infrastructure/config"
 	"notax/api/internal/infrastructure/database"
@@ -40,9 +41,6 @@ func runDemo(args []string) error {
 	case "criar", "apagar", "recriar", "ver":
 	default:
 		return errors.New(demoUsage)
-	}
-	if *password != "" && len([]rune(*password)) < 10 {
-		return errors.New("a senha precisa ter pelo menos 10 caracteres")
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -80,24 +78,27 @@ func runDemo(args []string) error {
 		fmt.Println("O demo existe:", describe(t))
 		return nil
 	}
-	if command != "criar" {
+	if command == "apagar" {
 		t, err := d.Remove(ctx, *force)
 		if err != nil {
-			return err
+			return explainDemo(err)
 		}
-		if t.Users > 0 {
-			fmt.Println("Demo apagado:", describe(t))
-		} else if command == "apagar" {
+		if t.Users == 0 {
 			fmt.Println("Não havia demo para apagar.")
-		}
-		if command == "apagar" {
 			return nil
 		}
+		fmt.Println("Demo apagado:", describe(t))
+		return nil
 	}
 	fmt.Println("Criando o demo...")
-	out, err := d.Create(ctx, *password)
+	var out demo.Created
+	if command == "recriar" {
+		out, err = d.Recreate(ctx, *password, *force)
+	} else {
+		out, err = d.Create(ctx, *password)
+	}
 	if err != nil {
-		return err
+		return explainDemo(err)
 	}
 	fmt.Printf("Pronto: %s.\n\nEntre em %s/entrar com a senha %s\n", describe(out.Totals), cfg.AppURL, out.Password)
 	for _, a := range out.Accounts {
@@ -105,6 +106,22 @@ func runDemo(args []string) error {
 	}
 	fmt.Printf("\nPortal do contador (o código vai para o e-mail contador@%s):\n  %s\n\nA senha e o link não são mostrados de novo.\n", demo.Domain, out.ShareURL)
 	return nil
+}
+
+// explainDemo troca o código do erro pela mensagem, com a opção que resolve.
+func explainDemo(err error) error {
+	e, ok := errors.AsType[*apperr.Error](err)
+	if !ok {
+		return err
+	}
+	message := e.Message
+	if e.Code == demo.CodeRealNotes {
+		message += " Use --forcar."
+	}
+	if field := e.Fields["password"]; field != "" {
+		message = "Senha: " + field
+	}
+	return errors.New(message)
 }
 
 func describe(t demo.Totals) string {

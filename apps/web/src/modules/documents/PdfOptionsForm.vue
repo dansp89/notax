@@ -51,7 +51,7 @@ useSave({ dirty: () => changed.value, save, discard: () => show(before) })
         <input v-model="form.footer" type="checkbox" class="size-5 shrink-0 accent-brand" />
         Texto no rodapé
       </label>
-      <UiInput v-if="form.footer" v-model="form.footerText" label="Seu texto" maxlength="160" autocomplete="off" hint="Em branco, usa o aviso padrão de que é uma cópia e não substitui o XML." :error="state.fields.footerText" />
+      <UiInput v-if="form.footer" v-model="form.footerText" label="Seu texto" maxlength="160" autocomplete="off" hint="Em branco, usa o aviso padrão de que é uma cópia e não substitui o documento fiscal." :error="state.fields.footerText" />
     </fieldset>
     <fieldset class="grid content-start gap-2">
       <label class="flex min-h-11 cursor-pointer items-center gap-3 font-medium">

@@ -17,7 +17,7 @@ import { loadPhoto, PHOTO_TYPES } from './loadPhoto'
 import PendingCard from './PendingCard.vue'
 import QrScanner from './QrScanner.vue'
 
-type Method = 'qr' | 'key' | 'xml'
+type Method = 'qr' | 'key'
 interface Entry {
   id: number
   title: string
@@ -31,7 +31,6 @@ interface Entry {
 const methods: { id: Method; label: string }[] = [
   { id: 'qr', label: 'QR Code' },
   { id: 'key', label: 'Chave' },
-  { id: 'xml', label: 'XML' },
 ]
 const messages = { created: 'Nota capturada.', completed: 'Nota já conhecida, agora com mais dados.', duplicate: 'Esta nota já estava salva.' }
 
@@ -40,7 +39,10 @@ const key = ref('')
 const captcha = ref('')
 const challenge = ref<{ sessionId: string; image: string; mediaType: string } | null>(null)
 const entries = ref<Entry[]>([])
+/** As falhas primeiro: em um lote grande, são elas que pedem atenção. */
+const listed = computed(() => [...entries.value].sort((a, b) => Number(b.failed) - Number(a.failed)))
 const progress = ref('')
+const batch = ref<{ read: number; failed: number }>()
 const { state, run } = useAction()
 const canCapture = computed(() => workspace.value && workspace.value.role !== 'viewer')
 let next = 0
@@ -111,15 +113,19 @@ function submitSefazConsultation() {
 
 const isXml = (f: File) => /\.xml$/i.test(f.name) || /^(text|application)\/xml$/.test(f.type)
 
-/** Fotos e XML podem vir juntos: cada arquivo segue o seu caminho, em qualquer aba. */
+/** Um arquivo XML solto na página ainda é aceito, embora a tela só peça fotos. */
 function receive(selected: File[]) {
   return run(async () => {
     const xml = selected.filter(isXml), photos = selected.filter((f) => !isXml(f))
+    let read = 0
+    batch.value = undefined
     try {
       for (const [i, f] of photos.entries()) {
+        if (gone.signal.aborted) return
         progress.value = photos.length > 1 ? `Lendo foto ${i + 1} de ${photos.length}…` : 'Lendo a foto…'
-        await importPhoto(f)
+        if (await importPhoto(f)) read++
       }
+      if (photos.length > 1) batch.value = { read, failed: photos.length - read }
       progress.value = 'Importando…'
       if (xml.length) await importXml(xml)
     } finally {
@@ -128,8 +134,12 @@ function receive(selected: File[]) {
   })
 }
 
-async function importPhoto(file: File) {
-  const failed = (message: string) => void add({ title: file.name || 'Foto', message, failed: true })
+/** Devolve true quando a nota foi capturada. */
+async function importPhoto(file: File): Promise<boolean> {
+  const failed = (message: string) => {
+    add({ title: file.name || 'Foto', message, failed: true })
+    return false
+  }
   await new Promise((r) => setTimeout(r, 30)) // deixa a tela mostrar o andamento
   let value: string | null
   try {
@@ -139,12 +149,18 @@ async function importPhoto(file: File) {
     return failed('Não foi possível abrir esta foto. Use JPG, PNG, HEIC, AVIF ou WebP.')
   }
   if (!value) return failed('Nenhum QR Code encontrado. Aproxime o código e evite reflexos, ou digite a chave de acesso.')
-  try {
-    await submit('qr_code', value)
-  } catch (e) {
-    // A recusa de uma foto não interrompe as demais; sem conexão, todas parariam.
-    if (!(e instanceof ApiError) || e.status !== 422) throw e
-    failed(e.message)
+  // Uma falha não interrompe o lote: a lista mostra quais fotos enviar de novo.
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await submit('qr_code', value)
+      return true
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status === 401) throw e
+      if (e.status !== 429 || attempt === 8 || gone.signal.aborted) return failed(e.message)
+      // Lote grande: o servidor limita as capturas por minuto.
+      progress.value = 'Muitas fotos seguidas. Continuando em instantes…'
+      await new Promise((r) => setTimeout(r, 10_000))
+    }
   }
 }
 
@@ -200,7 +216,7 @@ async function queueFiles(selected: File[]) {
           <DropZone
             label="Foto do QR Code"
             title="Enviar fotos dos cupons"
-            hint="JPG, PNG, HEIC, AVIF ou WebP. O QR Code precisa aparecer inteiro e nítido."
+            hint="Várias de uma vez, com um cupom por foto. JPG, PNG, HEIC, AVIF ou WebP, com o QR Code inteiro e nítido."
             :accept="PHOTO_TYPES"
             :busy="state.busy"
             :busy-text="progress || 'Enviando…'"
@@ -208,7 +224,7 @@ async function queueFiles(selected: File[]) {
           />
           <QrScanner :busy="state.busy" @read="capture('qr_code', $event)" />
         </div>
-        <div v-else-if="method === 'key'" class="grid grid-cols-1 gap-4">
+        <div v-else class="grid grid-cols-1 gap-4">
           <UiInput
             v-model="key"
             label="Chave de acesso"
@@ -232,23 +248,14 @@ async function queueFiles(selected: File[]) {
             </div>
           </form>
         </div>
-        <div v-else class="grid grid-cols-1 gap-4">
-          <p class="text-sm text-muted">O XML traz a nota completa: itens, tributos e pagamentos. Peça o arquivo ao estabelecimento.</p>
-          <DropZone
-            label="Arquivos XML"
-            title="Enviar arquivos XML"
-            hint="Vários de uma vez, com até 2 MB cada."
-            accept=".xml,text/xml,application/xml"
-            :busy="state.busy"
-            :busy-text="progress || 'Importando…'"
-            @files="receive"
-          />
-        </div>
       </UiCard>
       <PendingCard v-if="platform.native" />
+      <UiAlert v-if="batch" :tone="batch.failed ? undefined : 'success'">
+        <p role="status">{{ batch.read === 1 ? '1 foto lida' : `${batch.read} fotos lidas` }}{{ batch.failed ? ` e ${batch.failed} com falha. Veja quais na lista abaixo.` : '.' }}</p>
+      </UiAlert>
       <UiCard v-if="entries.length" title="Capturas desta visita">
         <ul class="divide-y divide-line" aria-live="polite">
-          <li v-for="e in entries" :key="e.id" class="py-3">
+          <li v-for="e in listed" :key="e.id" class="py-3">
             <div class="flex items-center justify-between gap-4">
               <div class="min-w-0">
                 <p class="truncate font-medium">{{ e.title }}</p>

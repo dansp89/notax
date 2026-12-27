@@ -1,7 +1,7 @@
 import type { Role } from './api'
 import { fieldLabels, formatCompetence, formatDate, formatMoney, roleLabels } from './labels'
 
-const methods: Record<string, string> = { access_key: 'chave de acesso', qr_code: 'QR Code', xml: 'XML' }
+const methods: Record<string, string> = { access_key: 'chave de acesso', qr_code: 'QR Code', xml: 'arquivo' }
 const actions: Record<string, string> = {
   'capture.created': 'Capturou a nota',
   'capture.completed': 'Completou a nota',
@@ -26,6 +26,8 @@ const actions: Record<string, string> = {
   'workspace.created': 'Criou o workspace',
   'workspace.renamed': 'Renomeou o workspace',
   'user.super_admin_changed': 'Mudou o acesso de superadministrador',
+  'demo.created': 'Criou a demonstração',
+  'demo.removed': 'Apagou a demonstração',
   'workspace.pdf_changed': 'Mudou as opções do PDF',
   'workspace.image_changed': 'Trocou o logotipo do workspace',
   'workspace.image_removed': 'Removeu o logotipo do workspace',

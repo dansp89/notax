@@ -153,7 +153,7 @@ func review(ctx context.Context, tx pgx.Tx, ws identity.ID, competence string) (
 	counts := map[string]int{}
 	for _, d := range docs {
 		r.DocumentCount++
-		if d.DataSource == documents.SourceXML {
+		if d.HasContent() {
 			r.CompleteCount++
 		}
 		if d.ProcessingStatus == documents.StatusReviewed {

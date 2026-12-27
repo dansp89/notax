@@ -68,11 +68,12 @@ const taxes: Record<string, string> = { IBS_UF: 'IBS estadual', IBS_MUN: 'IBS mu
 export const taxLabel = (tax: string) => taxes[tax] ?? tax
 
 const pendings: Record<string, string> = {
-  MISSING_XML: 'Sem o XML da nota',
+  MISSING_DATA: 'Sem os dados completos da nota',
+  MISSING_XML: 'Sem o arquivo original da nota', // só em pacotes antigos
   MISSING_TOTAL: 'Valor total não informado',
   MISSING_ISSUE_DATE: 'Data de emissão não informada',
   MANUAL_DATA: 'Com dados informados manualmente',
-  FISCAL_STATUS_UNKNOWN: 'XML sem protocolo de autorização',
+  FISCAL_STATUS_UNKNOWN: 'Sem protocolo de autorização',
   ITEMS_TOTAL_MISMATCH: 'Soma dos itens diferente do total',
   CANCELLED: 'Cancelada, fora dos totais',
   SEFAZ_NOTICE: 'Com aviso na página da SEFAZ',
@@ -81,7 +82,7 @@ export const pendingLabel = (code: string) => pendings[code] ?? code
 export const authorizationLabel = (d: DocumentSummary) =>
   d.fiscalStatusSource === 'sefaz_page'
     ? 'Autorizada, segundo a página da SEFAZ.'
-    : 'Autorizada, segundo o protocolo contido no XML. A assinatura digital não foi verificada.'
+    : 'Autorizada, segundo o protocolo contido na nota. A assinatura digital não foi verificada.'
 export const countNotes = (n: number) => (n === 1 ? '1 nota' : `${n} notas`)
 
 const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })

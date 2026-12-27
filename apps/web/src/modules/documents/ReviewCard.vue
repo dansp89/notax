@@ -48,7 +48,7 @@ useSave({ dirty: () => canEdit.value && JSON.stringify(form) !== original.value,
   <UiCard title="Revisão">
     <p v-if="!canEdit" class="text-sm whitespace-pre-line text-muted">{{ document.notes || 'Sem observações.' }}</p>
     <form v-else class="grid grid-cols-1 gap-4" novalidate @submit.prevent="saveAll">
-      <p v-if="anyEditable" class="text-sm text-muted">Preencha o que a nota não informou. Esses dados ficam marcados como manuais e são substituídos pelo XML.</p>
+      <p v-if="anyEditable" class="text-sm text-muted">Preencha o que a nota não informou. Esses dados ficam marcados como manuais e são substituídos quando chegam os da SEFAZ.</p>
       <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
       <UiInput v-if="editable('issuerName')" v-model="form.issuerName" label="Emitente" maxlength="120" autocomplete="off" :error="state.fields.issuerName" />
       <div v-if="editable('issueDate') || editable('totalAmount')" class="grid gap-4 sm:grid-cols-2">

@@ -100,7 +100,7 @@ var packageNamePattern = regexp.MustCompile(`^[A-Za-z0-9-]+_2026-12_\d{4}-\d\d-\
 
 func (e *env) csv(files map[string][]byte, name string) [][]string {
 	e.Helper()
-	b, bom := bytes.CutPrefix(files["03_Planilhas/"+name], []byte("\ufeff"))
+	b, bom := bytes.CutPrefix(files["02_Planilhas/"+name], []byte("\ufeff"))
 	r := csv.NewReader(bytes.NewReader(b))
 	r.Comma = ';'
 	rows, err := r.ReadAll()
@@ -133,7 +133,7 @@ func TestPeriodSummary(t *testing.T) {
 	for _, x := range s["pending"].([]any) {
 		pending[x.(m)["code"].(string)] = x.(m)["documentCount"]
 	}
-	if fmt.Sprint(pending) != "map[FISCAL_STATUS_UNKNOWN:1 MANUAL_DATA:1 MISSING_ISSUE_DATE:1 MISSING_TOTAL:1 MISSING_XML:2]" {
+	if fmt.Sprint(pending) != "map[FISCAL_STATUS_UNKNOWN:1 MANUAL_DATA:1 MISSING_DATA:2 MISSING_ISSUE_DATE:1 MISSING_TOTAL:1]" {
 		t.Error(pending)
 	}
 	if fmt.Sprint(s["taxes"]) != "[map[amount:1.34 tax:ICMS]]" {
@@ -213,12 +213,12 @@ func TestCloseReopenAndVersions(t *testing.T) {
 	slices.Sort(names)
 	want := []string{"00_Resumo_2026-12.pdf", "01_Notas_Fiscais/2026-12-24_NFCe-1_Mercado-Ficticio_BRL-3,33.pdf", "01_Notas_Fiscais/2026-12-sem-data_NFCe-2_Emitente-11222333000181_BRL-1.234,50_incompleta.pdf",
 		"01_Notas_Fiscais/Layout_SEFAZ/2026-12-24_NFCe-1_Mercado-Ficticio_BRL-3,33.pdf",
-		"02_XML_Originais/" + k + ".xml", "03_Planilhas/compras.csv", "03_Planilhas/documentos.csv", "03_Planilhas/historico.csv", "03_Planilhas/itens.csv", "03_Planilhas/pendencias.csv", "03_Planilhas/tributos.csv", "manifest.json"}
+		"02_Planilhas/compras.csv", "02_Planilhas/documentos.csv", "02_Planilhas/historico.csv", "02_Planilhas/itens.csv", "02_Planilhas/pendencias.csv", "02_Planilhas/tributos.csv", "manifest.json"}
 	if !slices.Equal(names, want) {
 		t.Errorf("%v", names)
 	}
-	if string(files["02_XML_Originais/"+k+".xml"]) != xml || !bytes.HasPrefix(files["00_Resumo_2026-12.pdf"], []byte("%PDF-")) {
-		t.Error("XML alterado ou PDF inválido")
+	if !bytes.HasPrefix(files["00_Resumo_2026-12.pdf"], []byte("%PDF-")) {
+		t.Error("PDF inválido")
 	}
 	if manifest["version"] != 1.0 || manifest["packageId"] != first["id"] || manifest["summary"].(m)["totalAmount"] != "1237.83" {
 		t.Errorf("%v", manifest)
@@ -237,10 +237,10 @@ func TestCloseReopenAndVersions(t *testing.T) {
 	if p := e.csv(files, "compras.csv"); len(p) != 1 || p[0][2] != "2" || p[0][3] != "1237,83" {
 		t.Errorf("%q", p)
 	}
-	if len(e.csv(files, "pendencias.csv")) != 3 { // sem XML, sem data, dado manual
-		t.Errorf("%s", files["03_Planilhas/pendencias.csv"])
+	if len(e.csv(files, "pendencias.csv")) != 3 { // sem os dados, sem data, dado manual
+		t.Errorf("%s", files["02_Planilhas/pendencias.csv"])
 	}
-	if h := e.csv(files, "historico.csv"); len(h) < 3 || bytes.Contains(files["03_Planilhas/historico.csv"], []byte("segredo")) {
+	if h := e.csv(files, "historico.csv"); len(h) < 3 || bytes.Contains(files["02_Planilhas/historico.csv"], []byte("segredo")) {
 		t.Errorf("%q", h)
 	}
 
@@ -299,7 +299,7 @@ func TestCloseReopenAndVersions(t *testing.T) {
 	if n := c.period(ws)["changedAfterClosing"]; n != 2.0 { // uma nova e uma completada
 		t.Errorf("changedAfterClosing = %v", n)
 	}
-	if again, _ := c.unzip(ws, first); !bytes.Equal(again["03_Planilhas/documentos.csv"], files["03_Planilhas/documentos.csv"]) {
+	if again, _ := c.unzip(ws, first); !bytes.Equal(again["02_Planilhas/documentos.csv"], files["02_Planilhas/documentos.csv"]) {
 		t.Error("o pacote entregue mudou")
 	}
 

@@ -17,7 +17,7 @@ const (
 	StatusOpen   = "open"
 	StatusClosed = "closed"
 
-	PendingXML       = "MISSING_XML"
+	PendingData      = "MISSING_DATA"
 	PendingTotal     = "MISSING_TOTAL"
 	PendingIssueDate = "MISSING_ISSUE_DATE"
 	PendingManual    = "MANUAL_DATA"
@@ -101,8 +101,8 @@ func scanPackage(r pgx.CollectableRow) (Package, error) {
 // pendencies lista o que falta ou merece conferência em uma nota.
 func pendencies(d documents.Summary) []string {
 	out := []string{}
-	if d.DataSource != documents.SourceXML {
-		out = append(out, PendingXML)
+	if !d.HasContent() {
+		out = append(out, PendingData)
 	}
 	if d.TotalAmount == nil {
 		out = append(out, PendingTotal)

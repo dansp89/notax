@@ -3,10 +3,12 @@ import { defineAsyncComponent } from 'vue'
 import type { Panel } from '../../components/PanelCards.vue'
 import TabbedPanels from '../../components/TabbedPanels.vue'
 import PlatformSettingsCard from './PlatformSettingsCard.vue'
+import { session } from '../../lib/session'
 import { groups } from './settings'
 
 const EmailServerCard = defineAsyncComponent(() => import('./EmailServerCard.vue'))
 const EmailTemplatesCard = defineAsyncComponent(() => import('./EmailTemplatesCard.vue'))
+const DemoCard = defineAsyncComponent(() => import('./DemoCard.vue'))
 
 defineProps<{ tab?: string; sub?: string }>()
 const panel = (id: string, label: string, title: string, keys: readonly string[]): Panel => ({ id, label, cards: [{ is: PlatformSettingsCard, props: { title, keys } }] })
@@ -43,6 +45,8 @@ const panels: Panel[] = [
     ],
   },
   panel('retencao', 'Retenção', 'Por quanto tempo guardar', groups.retention),
+  // Nem os superadministradores criam ou apagam o demo.
+  ...(session.user?.systemRole === 'develop' ? [{ id: 'demo', label: 'Demo', cards: [{ is: DemoCard }] }] : []),
 ]
 </script>
 

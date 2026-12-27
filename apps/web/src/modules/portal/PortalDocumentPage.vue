@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { UiAlert, UiButton, UiCard } from '@notax/ui'
-import { api, ApiError, download, type SharedDocumentDetail } from '../../lib/api'
+import { UiAlert } from '@notax/ui'
+import { api, ApiError, type SharedDocumentDetail } from '../../lib/api'
 import { authorizationLabel, formatMoney, issuerLabel, pendingLabel } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
 import DocumentContent from '../documents/DocumentContent.vue'
@@ -27,7 +27,6 @@ onMounted(() =>
     doc.value = await api<SharedDocumentDetail>('GET', `/public/accounting-package/documents/${encodeURIComponent(props.id)}`)
   }),
 )
-const save = (f: SharedDocumentDetail['files'][number]) => guarded(() => download(`/public/accounting-package/files/${f.id}`, f.name))
 </script>
 
 <template>
@@ -49,14 +48,6 @@ const save = (f: SharedDocumentDetail['files'][number]) => guarded(() => downloa
       <UiAlert v-if="doc.fiscalStatus === 'cancelled'" tone="error">Nota cancelada pelo emitente, segundo a SEFAZ.</UiAlert>
       <UiAlert v-if="doc.fiscalStatus === 'authorized'">{{ authorizationLabel(doc) }}</UiAlert>
       <DocumentContent :document="doc" />
-      <UiCard v-if="doc.files.length" title="XML original">
-        <ul class="divide-y divide-line">
-          <li v-for="f in doc.files" :key="f.id" class="flex items-center justify-between gap-4 py-2">
-            <p class="min-w-0 text-sm break-all">{{ f.name }}</p>
-            <UiButton variant="secondary" class="shrink-0" :disabled="state.busy" :aria-label="`Baixar ${f.name}`" @click="save(f)">Baixar</UiButton>
-          </li>
-        </ul>
-      </UiCard>
     </template>
   </div>
 </template>

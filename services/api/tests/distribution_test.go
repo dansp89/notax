@@ -247,7 +247,7 @@ func TestDistribution(t *testing.T) {
 	state := func() m { return c.expect(200, "", c.do("GET", "/nfe/distribution", nil, "X-Workspace-Id", ws)).body }
 	s := state()
 	if fmt.Sprint(e.sefaz.nsus) != "[0 50]" || s["lastStatus"] != "ok" || s["lastImported"] != 1.0 || s["pendingCount"] != 1.0 || s["allowedAt"] == nil ||
-		s["lastMessage"] != "Documentos recebidos da SEFAZ: 5 (notas com XML: 1; resumos de notas: 1; notas de outros compradores: 1; avisos sem nota: 1; documentos ilegíveis: 1)." || len(e.sefaz.acked) != 0 {
+		s["lastMessage"] != "Documentos recebidos da SEFAZ: 5 (notas completas: 1; resumos de notas: 1; notas de outros compradores: 1; avisos sem nota: 1; documentos ilegíveis: 1)." || len(e.sefaz.acked) != 0 {
 		t.Errorf("%v %v", e.sefaz.nsus, s)
 	}
 	if n := e.count(`SELECT count(*) FROM nfe_distributions WHERE next_run_at BETWEEN now() + interval '170 minutes' AND now() + interval '181 minutes' AND last_nsu = 60`); n != 1 {

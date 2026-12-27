@@ -15,7 +15,7 @@ const actions: Record<string, string> = {
   code_failed: 'Errou o código',
   access_granted: 'Entrou com o código',
   document_viewed: 'Abriu uma nota',
-  file_downloaded: 'Baixou um XML',
+  file_downloaded: 'Baixou um arquivo',
   package_downloaded: 'Baixou o pacote',
   logged_out: 'Saiu',
 }

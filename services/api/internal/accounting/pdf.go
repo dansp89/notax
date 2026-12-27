@@ -282,7 +282,7 @@ func summaryPDF(m manifest, docs []documents.Summary) ([]byte, error) {
 	p.table(two("Informação", "Valor"), -1, func(add func(rgb, ...string)) {
 		add(ink, "Total de compras das notas com valor informado", money(s.TotalAmount))
 		add(ink, "Notas", strconv.Itoa(s.DocumentCount))
-		add(ink, "Notas com XML", strconv.Itoa(s.CompleteCount))
+		add(ink, "Notas com os dados completos", strconv.Itoa(s.CompleteCount))
 		add(ink, "Notas revisadas", strconv.Itoa(s.ReviewedCount))
 		add(ink, "Notas sem valor informado, fora do total", strconv.Itoa(s.WithoutTotalCount))
 		add(ink, "Itens", strconv.Itoa(s.ItemCount))
@@ -327,7 +327,7 @@ func summaryPDF(m manifest, docs []documents.Summary) ([]byte, error) {
 	}
 	if len(s.Taxes) > 0 {
 		p.heading("Tributos declarados nas notas")
-		p.text("", 8.5, 5, muted, "Somas dos valores declarados nos XML. Não são créditos recuperáveis: qualquer aproveitamento depende de análise contábil.")
+		p.text("", 8.5, 5, muted, "Somas dos valores declarados nas notas. Não são créditos recuperáveis: qualquer aproveitamento depende de análise contábil.")
 		p.table(two("Tributo", "Valor declarado"), -1, func(add func(rgb, ...string)) {
 			for _, t := range s.Taxes {
 				add(ink, label(taxLabels, t.Tax), money(t.Amount))
@@ -341,10 +341,8 @@ func shortStatus(d documents.Summary) string {
 	switch {
 	case d.FiscalStatus == documents.FiscalCancelled:
 		return "Cancelada"
-	case d.DataSource == documents.SourceXML:
-		return "Com XML"
-	case d.DataSource == documents.SourceSEFAZ:
-		return "Dados da SEFAZ"
+	case d.HasContent():
+		return "Completa"
 	}
 	return "Incompleta"
 }
@@ -353,7 +351,7 @@ func shortStatus(d documents.Summary) string {
 // uma cópia para leitura, e o rodapé padrão diz isso.
 func NotePDF(d documents.Detail, o PDFOptions, at time.Time) ([]byte, error) {
 	title := modelName(d.Model) + " " + integer(d.Number)
-	p := newPage(title+" "+issuerName(d.Summary), o.footer("Cópia para leitura gerada pelo NotaX. Não substitui o XML nem o DANFE."), o.side(d), at)
+	p := newPage(title+" "+issuerName(d.Summary), o.footer("Cópia para leitura gerada pelo NotaX. Não substitui o documento fiscal."), o.side(d), at)
 	p.banner(issuerName(d.Summary), fmt.Sprintf("%s nº %s, série %s", modelName(d.Model), integer(d.Number), integer(d.Series)), "VALOR TOTAL", optionalMoney(d.TotalAmount))
 
 	if d.FiscalStatus == documents.FiscalCancelled {
@@ -388,7 +386,7 @@ func NotePDF(d documents.Detail, o PDFOptions, at time.Time) ([]byte, error) {
 
 	p.heading(fmt.Sprintf("Itens (%d)", len(d.Items)))
 	if len(d.Items) == 0 {
-		p.text("", 9, 5, muted, "Os itens não foram informados. Falta o XML ou a consulta à SEFAZ.")
+		p.text("", 9, 5, muted, "Os itens não foram informados. Falta a consulta à SEFAZ.")
 	} else {
 		p.table([]column{{"#", 9, "L"}, {"Descrição", 77, "L"}, {"Qtde.", 19, "R"}, {"Un.", 12, "L"}, {"Valor unit.", 22, "R"}, {"Desconto", 18, "R"}, {"Total", 23, "R"}}, 1, func(add func(rgb, ...string)) {
 			for _, i := range d.Items {

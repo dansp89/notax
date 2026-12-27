@@ -185,3 +185,9 @@ type File struct {
 	Size         int64
 	SHA256       []byte
 }
+
+// HasContent diz se a nota tem os dados completos, vindos da SEFAZ ou de um arquivo.
+// Sem isso, só a chave ou o QR Code a identificam.
+func (d Summary) HasContent() bool {
+	return d.DataSource == SourceSEFAZ || d.DataSource == SourceXML
+}

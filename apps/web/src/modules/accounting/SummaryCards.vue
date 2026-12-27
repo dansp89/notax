@@ -9,7 +9,7 @@ const totals = computed(() => {
   const r = props.summary
   const rows: [string, string | number][] = [
     ['Notas', r.documentCount],
-    ['Com XML', r.completeCount],
+    ['Com os dados completos', r.completeCount],
     ['Revisadas', r.reviewedCount],
     ['Itens', r.itemCount],
   ]

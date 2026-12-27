@@ -685,7 +685,7 @@ export interface paths {
         };
         /**
          * Gerar o PDF da nota
-         * @description Cópia para leitura, igual à do pacote do mês. Não substitui o XML nem o DANFE.
+         * @description Cópia para leitura, igual à do pacote do mês. Não substitui o documento fiscal.
          */
         get: operations["getNfcePdf"];
         put?: never;
@@ -915,7 +915,7 @@ export interface paths {
         };
         /**
          * Baixar um pacote
-         * @description ZIP com uma pasta do workspace: resumo e uma cópia de cada nota em PDF, XML originais, planilhas CSV e manifest.json. O hash é conferido antes da entrega e o download é auditado.
+         * @description ZIP com uma pasta do workspace: resumo e uma cópia de cada nota em PDF, planilhas CSV e manifest.json. O hash é conferido antes da entrega e o download é auditado.
          */
         get: operations["downloadAccountingPackage"];
         put?: never;
@@ -1205,6 +1205,34 @@ export interface paths {
          * @description Grava todos os valores enviados ou nenhum.
          */
         patch: operations["updatePlatformSettings"];
+        trace?: never;
+    };
+    "/platform/demo": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar a demonstração
+         * @description Só para a conta develop. Sem demonstração, todos os totais são zero.
+         */
+        get: operations["getDemo"];
+        put?: never;
+        /**
+         * Criar a demonstração
+         * @description Só para a conta develop. Cria contas, workspaces, notas e pacotes fictícios. Pode levar alguns segundos.
+         */
+        post: operations["createDemo"];
+        /**
+         * Apagar a demonstração
+         * @description Só para a conta develop. Apaga tudo da demonstração, e só dela.
+         */
+        delete: operations["deleteDemo"];
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/platform/email/server": {
@@ -1955,7 +1983,7 @@ export interface components {
         FiscalPeriodSummary: {
             competence: components["schemas"]["Competence"];
             documentCount: number;
-            /** @description Notas com XML. */
+            /** @description Notas com os dados completos, vindos da SEFAZ ou de um arquivo. */
             completeCount: number;
             reviewedCount: number;
             /** @description Notas sem valor */
@@ -1977,7 +2005,7 @@ export interface components {
             /** @description Uma nota pode ter mais de uma pendência. */
             pending: {
                 /**
-                 * @example MISSING_XML
+                 * @example MISSING_DATA
                  * @example MISSING_TOTAL
                  * @example MISSING_ISSUE_DATE
                  * @example MANUAL_DATA
@@ -2171,6 +2199,24 @@ export interface components {
             /** @description Nulo em valores booleanos. */
             min: number | null;
             max: number | null;
+        };
+        DemoTotals: {
+            users: number;
+            workspaces: number;
+            notes: number;
+            packages: number;
+            /** @description Notas incluídas por contas reais. */
+            realNotes: number;
+        };
+        DemoCreated: {
+            password: string;
+            accounts: {
+                email: string;
+                about: string;
+            }[];
+            /** @description Link do portal do contador. */
+            shareUrl: string;
+            totals: components["schemas"]["DemoTotals"];
         };
         EmailServer: {
             /**
@@ -4307,6 +4353,83 @@ export interface operations {
                     "application/json": {
                         items: components["schemas"]["PlatformSetting"][];
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getDemo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O que a demonstração contém */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoTotals"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createDemo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Senha das contas do demo. Vazia */
+                    password?: string;
+                    /** @description Apaga a demonstração existente antes de criar. */
+                    replace?: boolean;
+                    /** @description Com replace: apaga também as notas que contas reais incluíram nela. */
+                    force?: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description Demonstração criada. A senha e o link não são mostrados de novo. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoCreated"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteDemo: {
+        parameters: {
+            query?: {
+                /** @description Apaga também as notas que contas reais incluíram nela. */
+                force?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description O que restou, normalmente nada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DemoTotals"];
                 };
             };
             default: components["responses"]["Error"];

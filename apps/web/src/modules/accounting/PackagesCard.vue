@@ -38,7 +38,7 @@ const save = (p: AccountingPackage) =>
           <input v-model="format" type="radio" name="formato-zip" :value="f.id" class="sr-only" />{{ f.label }}
         </label>
       </div>
-      <p class="mt-2 text-sm text-muted">Resumo, planilhas e XML vão em todos. Pelo link, o contador recebe os dois formatos.</p>
+      <p class="mt-2 text-sm text-muted">Resumo e planilhas vão em todos. Pelo link, o contador recebe os dois formatos.</p>
     </fieldset>
     <UiAlert v-if="state.error || list.error" tone="error" class="mb-4">{{ state.error || list.error }}</UiAlert>
     <ul class="-my-3 divide-y divide-line">

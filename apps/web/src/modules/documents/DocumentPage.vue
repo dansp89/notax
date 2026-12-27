@@ -10,7 +10,6 @@ import { discardAll } from '../../lib/saving'
 import { workspace } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 import DocumentContent from './DocumentContent.vue'
-import FilesCard from './FilesCard.vue'
 import HistoryCard from './HistoryCard.vue'
 import PdfCard from './PdfCard.vue'
 import { removeDocument } from './removeDocument'
@@ -21,7 +20,9 @@ import StatusText from './StatusText.vue'
 const props = defineProps<{ id: string }>()
 const doc = ref<DocumentDetail>()
 const canEdit = computed(() => workspace.value && workspace.value.role !== 'viewer')
-type Tab = 'itens' | 'pdf' | 'dados' | 'revisao' | 'arquivos' | 'historico'
+type Tab = 'itens' | 'pdf' | 'dados' | 'revisao' | 'historico'
+/** Tem os itens e os valores, e não só a identificação. */
+const complete = computed(() => ['xml', 'sefaz'].includes(doc.value?.dataSource ?? ''))
 const tabs = computed(() => {
   const d = doc.value
   const all: { id: Tab; label: string; show: boolean }[] = [
@@ -29,7 +30,6 @@ const tabs = computed(() => {
     { id: 'pdf', label: 'PDF', show: true },
     { id: 'dados', label: 'Dados', show: true },
     { id: 'revisao', label: 'Revisão', show: true },
-    { id: 'arquivos', label: 'Arquivos', show: d?.dataSource === 'xml' },
     { id: 'historico', label: 'Histórico', show: true },
   ]
   return all.filter((t) => t.show)
@@ -102,21 +102,17 @@ const lookupErrors: Record<string, string> = {
       </div>
 
       <UiAlert v-if="doc.fiscalStatus === 'cancelled'" tone="error">Esta nota foi cancelada pelo emitente, segundo a SEFAZ. Ela não entra nos totais da contabilidade.</UiAlert>
-      <p v-if="doc.dataSource === 'sefaz'" role="status" class="flex flex-wrap items-center justify-between gap-x-6 rounded-xl bg-brand/10 px-4 py-1 text-sm">
-        <span class="py-1.5">Dados lidos da página da SEFAZ, sem os tributos de cada item. Não substitui o XML.</span>
-        <RouterLink :to="{ name: 'capture' }" class="py-1.5 font-medium text-brand underline">Importar XML</RouterLink>
-      </p>
-      <UiAlert v-else-if="doc.lookup?.status === 'pending'"><p role="status">Buscando os dados desta nota na SEFAZ…</p></UiAlert>
-      <UiAlert v-else-if="doc.dataSource !== 'xml'">
+      <UiAlert v-if="doc.lookup?.status === 'pending' && !complete"><p role="status">Buscando os dados desta nota na SEFAZ…</p></UiAlert>
+      <UiAlert v-else-if="!complete">
         <p v-if="doc.lookup?.error">{{ lookupErrors[doc.lookup.error] }}</p>
         <p v-else>
-          Esta nota foi identificada, mas {{ doc.dataSource === 'qr_code' ? 'o QR Code' : 'a chave de acesso' }} não informa os itens. Leia o QR Code do cupom ou importe o XML para completá-la.
+          Esta nota foi identificada, mas {{ doc.dataSource === 'qr_code' ? 'o QR Code' : 'a chave de acesso' }} não informa os itens. Leia o QR Code do cupom ou consulte a chave na SEFAZ para completá-la.
         </p>
         <UiButton v-if="doc.lookup && canEdit" variant="secondary" class="mt-3" :busy="state.busy" @click="retry">Buscar de novo na SEFAZ</UiButton>
         <p class="mt-2"><RouterLink :to="{ name: 'capture' }" class="py-1 font-medium text-brand underline">Capturar de outra forma</RouterLink></p>
         <SefazLink :document="doc" class="mt-1" />
       </UiAlert>
-      <UiAlert v-else-if="doc.fiscalStatus === 'unknown'">O XML não traz um protocolo de autorização. A situação fiscal desta nota não está comprovada.</UiAlert>
+      <UiAlert v-else-if="doc.dataSource === 'xml' && doc.fiscalStatus === 'unknown'">Esta nota não traz um protocolo de autorização. A situação fiscal dela não está comprovada.</UiAlert>
       <UiAlert v-else-if="doc.fiscalStatus === 'authorized'" tone="success">{{ authorizationLabel(doc) }}</UiAlert>
       <UiAlert v-if="doc.warnings.includes('SEFAZ_NOTICE')" tone="error">
         <p>A página da SEFAZ traz um aviso sobre esta nota, que pode ter sido cancelada. Confira antes de usá-la.</p>
@@ -131,7 +127,6 @@ const lookupErrors: Record<string, string> = {
         <template v-else-if="t.id === 'pdf'"><PdfCard v-if="pdfOpened" :document="doc" /></template>
         <DocumentContent v-else-if="t.id === 'dados'" :document="doc" section="data" />
         <ReviewCard v-else-if="t.id === 'revisao'" :document="doc" @updated="updated" />
-        <FilesCard v-else-if="t.id === 'arquivos'" :document-id="doc.id" @downloaded="activity++" />
         <HistoryCard v-else :key="activity" :document-id="doc.id" />
       </div>
       <UiButton v-if="canEdit" variant="danger" class="justify-self-start" :busy="state.busy" @click="remove">Apagar nota</UiButton>

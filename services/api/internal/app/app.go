@@ -16,6 +16,7 @@ import (
 	audittransport "notax/api/internal/audit/transport"
 	"notax/api/internal/authentication"
 	"notax/api/internal/core/apperr"
+	"notax/api/internal/demo"
 	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/config"
 	"notax/api/internal/infrastructure/database"
@@ -62,6 +63,11 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	distribution := nfe.NewService(pool, limiter, notes, national, cfg.AppSecret)
 	a := &App{pool: pool, Distribution: distribution, Worker: jobs.NewWorker(pool, handlers), Lookups: jobs.NewWorker(pool, notes.JobHandlers())}
 
+	sample, err := demo.New(ctx, cfg, pool, cache, files)
+	if err != nil {
+		return nil, err
+	}
+
 	mux := http.NewServeMux()
 	handle := func(pattern string, h http.HandlerFunc) {
 		method, path, _ := strings.Cut(pattern, " ")
@@ -72,7 +78,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	workspaces.Routes(handle, auth.Require)
 	packages.Routes(handle, auth.Require)
 	shares.Routes(handle, auth.Require)
-	platform.Routes(pool, auth, mail, handle)
+	platform.Routes(pool, auth, mail, sample, handle)
 	audittransport.Routes(pool, handle, auth.Require)
 	transport.Routes(notes, handle, auth.Require)
 	nfetransport.Routes(distribution, handle, auth.Require)

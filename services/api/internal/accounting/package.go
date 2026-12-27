@@ -220,7 +220,8 @@ func (b *builder) write(out io.Writer) error {
 	return b.zip.Close()
 }
 
-// originals inclui os arquivos sem alteração, conferindo antes a integridade.
+// originals lista os arquivos recebidos com a nota, conferindo a integridade. Eles
+// ficam guardados no NotaX e não vão no ZIP: a contabilidade não os usa.
 func (b *builder) originals(d documents.Detail) ([]snapshotFile, error) {
 	files, err := documents.OriginalFiles(b.ctx, b.tx, b.meta.Workspace.ID, d.ID)
 	if err != nil {
@@ -247,11 +248,7 @@ func (b *builder) originals(d documents.Detail) ([]snapshotFile, error) {
 		if n > 0 {
 			name += "-" + strconv.Itoa(n+1)
 		}
-		name += ".xml"
-		if err := b.add(xmlFolder+name, data); err != nil {
-			return nil, err
-		}
-		out = append(out, snapshotFile{ID: f.ID, Name: name, Size: f.Size, SHA256: hex.EncodeToString(f.SHA256)})
+		out = append(out, snapshotFile{ID: f.ID, Name: name + ".xml", Size: f.Size, SHA256: hex.EncodeToString(f.SHA256)})
 	}
 	return out, nil
 }
@@ -386,15 +383,15 @@ func taxID(id *string) string {
 }
 
 var (
-	sourceLabels  = map[string]string{"access_key": "Chave de acesso", "qr_code": "QR Code", "sefaz": "Consulta à SEFAZ", "xml": "XML"}
-	fiscalLabels  = map[string]string{"unknown": "Não comprovada", "authorized": "Autorizada segundo o XML", "sefaz_page": "Autorizada segundo a SEFAZ", "cancelled": "Cancelada"}
+	sourceLabels  = map[string]string{"access_key": "Chave de acesso", "qr_code": "QR Code", "sefaz": "Consulta à SEFAZ", "xml": "Arquivo da nota"}
+	fiscalLabels  = map[string]string{"unknown": "Não comprovada", "authorized": "Autorizada", "sefaz_page": "Autorizada segundo a SEFAZ", "cancelled": "Cancelada"}
 	taxLabels     = map[string]string{"IBS_UF": "IBS estadual", "IBS_MUN": "IBS municipal"}
 	paymentLabels = map[string]string{"01": "Dinheiro", "02": "Cheque", "03": "Cartão de crédito", "04": "Cartão de débito", "05": "Crédito loja",
 		"10": "Vale alimentação", "11": "Vale refeição", "12": "Vale presente", "13": "Vale combustível", "15": "Boleto", "16": "Depósito", "17": "Pix",
 		"18": "Transferência ou carteira digital", "19": "Fidelidade ou cashback", "90": "Sem pagamento", "99": "Outros"}
 	pendingLabels = map[string]string{
-		PendingXML: "Sem o XML da nota", PendingTotal: "Valor total não informado", PendingIssueDate: "Data de emissão não informada",
-		PendingManual: "Contém dados informados manualmente", PendingStatus: "XML sem protocolo de autorização", PendingCancelled: "Nota cancelada, fora dos totais",
+		PendingData: "Sem os dados completos da nota", PendingTotal: "Valor total não informado", PendingIssueDate: "Data de emissão não informada",
+		PendingManual: "Contém dados informados manualmente", PendingStatus: "Sem protocolo de autorização", PendingCancelled: "Nota cancelada, fora dos totais",
 		documents.WarningItemsTotal: "Soma dos itens diferente do total declarado", documents.WarningNotice: "Com aviso na página da SEFAZ",
 	}
 )
@@ -410,7 +407,7 @@ func label(m map[string]string, k string) string {
 	return k
 }
 
-// fiscalLabel distingue a autorização vista na página oficial da contida no XML.
+// fiscalLabel distingue a autorização vista na página oficial da contida no arquivo da nota.
 func fiscalLabel(d documents.Summary) string {
 	if d.FiscalStatusSource != nil && *d.FiscalStatusSource == documents.StatusSourceSEFAZ {
 		return *d.FiscalStatusSource
