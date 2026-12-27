@@ -11,6 +11,7 @@ import { useAction } from '../../lib/useAction'
 import DocumentContent from './DocumentContent.vue'
 import FilesCard from './FilesCard.vue'
 import HistoryCard from './HistoryCard.vue'
+import { removeDocument } from './removeDocument'
 import ReviewCard from './ReviewCard.vue'
 import SefazLink from './SefazLink.vue'
 import StatusText from './StatusText.vue'
@@ -63,13 +64,10 @@ const retry = () =>
   })
 
 const router = useRouter()
-function remove() {
-  if (!confirm('Apagar esta nota do NotaX? Os dados e o XML dela serão apagados, e não dá para desfazer. Nada muda na SEFAZ.')) return
-  return run(async () => {
-    await api('DELETE', path)
-    gone.abort()
-    await router.replace({ name: 'documents' })
-  })
+async function remove() {
+  if (!doc.value || !(await removeDocument(doc.value))) return
+  gone.abort()
+  await router.replace({ name: 'documents' })
 }
 
 const lookupErrors: Record<string, string> = {
