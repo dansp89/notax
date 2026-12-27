@@ -1,0 +1,90 @@
+name: Enviar cupom de outro estado
+description: Ajude o NotaX a ler NFC-e emitidas fora do Amazonas
+title: "[Outro estado] NFC-e de "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        O NotaX só lê NFC-e do Amazonas porque faltam exemplos dos outros estados. Um cupom seu já ajuda a começar o suporte ao seu estado.
+
+        ### ⚠️ Tudo o que você enviar aqui é público
+
+        - Envie só cupons de **compras suas** e **sem CPF na nota**. O CPF, o nome e o endereço do comprador podem aparecer na página da SEFAZ e, em alguns casos, dentro do próprio QR Code.
+        - O endereço do QR Code permite que qualquer pessoa veja a compra: loja, itens, valores e data.
+        - Apagar depois não garante a remoção: o GitHub avisa por e-mail quem acompanha o projeto.
+        - **Não envie** senhas, certificado digital nem notas de outras pessoas.
+
+        Se preferir não publicar a compra, deixe o endereço em branco e responda só às perguntas sobre a página. Também ajuda.
+  - type: dropdown
+    id: estado
+    attributes:
+      label: Estado que emitiu a nota
+      options:
+        - Acre (AC)
+        - Alagoas (AL)
+        - Amapá (AP)
+        - Bahia (BA)
+        - Ceará (CE)
+        - Distrito Federal (DF)
+        - Espírito Santo (ES)
+        - Goiás (GO)
+        - Maranhão (MA)
+        - Mato Grosso (MT)
+        - Mato Grosso do Sul (MS)
+        - Minas Gerais (MG)
+        - Pará (PA)
+        - Paraíba (PB)
+        - Paraná (PR)
+        - Pernambuco (PE)
+        - Piauí (PI)
+        - Rio de Janeiro (RJ)
+        - Rio Grande do Norte (RN)
+        - Rio Grande do Sul (RS)
+        - Rondônia (RO)
+        - Roraima (RR)
+        - Santa Catarina (SC)
+        - São Paulo (SP)
+        - Sergipe (SE)
+        - Tocantins (TO)
+    validations:
+      required: true
+  - type: input
+    id: qrcode
+    attributes:
+      label: Endereço completo do QR Code
+      description: Leia o QR Code com a câmera do celular e copie o endereço inteiro, sem abrir um encurtador. É o dado que mais ajuda. Só envie se a nota não tiver CPF.
+      placeholder: https://www.sefaz.exemplo.gov.br/nfce?p=...
+  - type: dropdown
+    id: pagina
+    attributes:
+      label: O que aparece ao abrir esse endereço?
+      options:
+        - A nota completa, com os itens
+        - Só um resumo, sem os itens
+        - Uma verificação antes da nota (imagem, código ou "não sou um robô")
+        - Um pedido de login
+        - Um erro ou uma página em branco
+        - Não sei
+    validations:
+      required: true
+  - type: textarea
+    id: arquivos
+    attributes:
+      label: Página da SEFAZ
+      description: |
+        Arraste para cá uma imagem da página inteira ou, melhor ainda, a página salva pelo navegador no computador (Ctrl+S), dentro de um arquivo ZIP.
+        Confira antes se não há CPF, nome ou endereço do comprador. Na página salva, eles podem estar no arquivo mesmo sem aparecer na tela.
+  - type: textarea
+    id: observacoes
+    attributes:
+      label: Observações
+      description: Mês aproximado da compra, tipo de loja ou algo diferente que você notou.
+  - type: checkboxes
+    id: confirmacao
+    attributes:
+      label: Antes de enviar
+      options:
+        - label: A compra é minha, e entendo que o conteúdo deste envio ficará público.
+          required: true
+        - label: Conferi que não há CPF, nome nem endereço do comprador, no endereço do QR Code e nos arquivos.
+          required: true

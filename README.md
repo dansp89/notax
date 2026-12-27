@@ -4,11 +4,13 @@
 
 O NotaX lê os cupons fiscais de compra (NFC-e), busca os dados na SEFAZ, organiza tudo por mês e gera um pacote pronto para a contabilidade. É uma plataforma brasileira, de código aberto, que você instala no seu próprio servidor.
 
-> **Situação do projeto:** em desenvolvimento. Atende por enquanto **somente NFC-e emitidas no Amazonas**. O NotaX organiza documentos: não apura tributos, não calcula créditos e não substitui o documento fiscal.
+> **Situação do projeto:** em desenvolvimento. Atende por enquanto **somente NFC-e emitidas no Amazonas**. É de outro estado? [Envie um cupom de exemplo](#ajude-a-incluir-o-seu-estado). O NotaX organiza documentos: não apura tributos, não calcula créditos e não substitui o documento fiscal.
 
 ## Sumário
 
+- [Tecnologias](#tecnologias)
 - [O que ele faz](#o-que-ele-faz)
+- [Telas](#telas)
 - [Instalação](#instalação)
 - [Primeiros passos](#primeiros-passos)
 - [Como usar](#como-usar)
@@ -22,8 +24,21 @@ O NotaX lê os cupons fiscais de compra (NFC-e), busca os dados na SEFAZ, organi
 - [Problemas comuns](#problemas-comuns)
 - [Segurança e privacidade](#segurança-e-privacidade)
 - [Limitações](#limitações)
+- [Ajude a incluir o seu estado](#ajude-a-incluir-o-seu-estado)
 - [Contribuir](#contribuir)
 - [Licença](#licença)
+
+## Tecnologias
+
+| Camada | Tecnologias |
+|---|---|
+| **API** | Go 1.26, em um monólito modular |
+| **Interface** | Vue 3, TypeScript, Vite e Tailwind CSS 4 |
+| **Aplicativo** | Capacitor 9, com as mesmas telas da web, e SQLite para as capturas sem conexão |
+| **Dados** | PostgreSQL 18, com Dragonfly para limites de uso |
+| **Contrato da API** | OpenAPI, com documentação interativa em Scalar |
+| **Entrega** | Docker Compose e Caddy, com HTTPS automático |
+| **Ferramentas** | Bun, para pacotes, compilação e testes da interface |
 
 ## O que ele faz
 
@@ -37,6 +52,66 @@ O NotaX lê os cupons fiscais de compra (NFC-e), busca os dados na SEFAZ, organi
 - **Busca automática de NF-e** (modelo 55) com certificado digital A1, opcional.
 - **Aplicativo Android** que captura mesmo sem conexão.
 - **Tema claro e escuro**, no computador e no celular.
+
+## Telas
+
+Todas as pessoas, lojas e notas das imagens são fictícias. Clique em uma imagem para ampliar.
+
+### No computador
+
+<a href="docs/telas/computador-inicio.webp"><img src="docs/telas/computador-inicio.webp" alt="Tela inicial com o total do mês e as últimas notas" width="100%"></a>
+
+<table>
+  <tr>
+    <td width="50%" valign="top" align="center"><b>Capturar</b><br>Arraste, cole ou escolha várias fotos<br><br><a href="docs/telas/computador-capturar.webp"><img src="docs/telas/computador-capturar.webp" alt="Tela de captura com a área para enviar fotos dos cupons" width="100%"></a></td>
+    <td width="50%" valign="top" align="center"><b>Cupons</b><br>Busca e filtros por mês e situação<br><br><a href="docs/telas/computador-cupons.webp"><img src="docs/telas/computador-cupons.webp" alt="Lista de cupons com loja, data, valor e situação" width="100%"></a></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top" align="center"><b>Nota</b><br>Itens, PDF, dados, revisão e histórico<br><br><a href="docs/telas/computador-nota.webp"><img src="docs/telas/computador-nota.webp" alt="Detalhes de uma nota com a lista de itens" width="100%"></a></td>
+    <td width="50%" valign="top" align="center"><b>Mês</b><br>Totais, pendências e fechamento<br><br><a href="docs/telas/computador-mes.webp"><img src="docs/telas/computador-mes.webp" alt="Resumo do mês com totais, pendências e tributos declarados" width="100%"></a></td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top" align="center"><b>Entregas</b><br>Links do contador e pacotes gerados<br><br><a href="docs/telas/computador-entregas.webp"><img src="docs/telas/computador-entregas.webp" alt="Lista de links compartilhados com a contabilidade" width="100%"></a></td>
+    <td width="50%" valign="top" align="center"><b>Instalação</b><br>Servidor de e-mail, acesso, retenção e mais<br><br><a href="docs/telas/computador-email.webp"><img src="docs/telas/computador-email.webp" alt="Configuração do servidor de e-mail da instalação" width="100%"></a></td>
+  </tr>
+</table>
+
+### No celular
+
+<table>
+  <tr>
+    <td width="25%" valign="top" align="center"><b>Entrar</b><br>Acesso à conta<br><br><a href="docs/telas/celular-entrar.webp"><img src="docs/telas/celular-entrar.webp" alt="Tela de entrada no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Início</b><br>Total do mês e últimas notas<br><br><a href="docs/telas/celular-inicio.webp"><img src="docs/telas/celular-inicio.webp" alt="Tela inicial no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Capturar</b><br>Câmera, fotos ou chave<br><br><a href="docs/telas/celular-capturar.webp"><img src="docs/telas/celular-capturar.webp" alt="Tela de captura no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Cupons</b><br>Busca e filtros<br><br><a href="docs/telas/celular-cupons.webp"><img src="docs/telas/celular-cupons.webp" alt="Lista de cupons no celular" width="200"></a></td>
+  </tr>
+  <tr>
+    <td width="25%" valign="top" align="center"><b>Nota</b><br>Itens e valores<br><br><a href="docs/telas/celular-nota.webp"><img src="docs/telas/celular-nota.webp" alt="Detalhes de uma nota no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Meses</b><br>Abertos e fechados<br><br><a href="docs/telas/celular-meses.webp"><img src="docs/telas/celular-meses.webp" alt="Lista de meses no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Fechamento</b><br>Totais e pendências<br><br><a href="docs/telas/celular-mes.webp"><img src="docs/telas/celular-mes.webp" alt="Resumo do mês no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Contador</b><br>Pacote aberto pelo link<br><br><a href="docs/telas/celular-portal.webp"><img src="docs/telas/celular-portal.webp" alt="Portal do contador no celular" width="200"></a></td>
+  </tr>
+</table>
+
+### Tema escuro
+
+<table>
+  <tr>
+    <td width="76%" valign="top" align="center"><a href="docs/telas/computador-escuro-inicio.webp"><img src="docs/telas/computador-escuro-inicio.webp" alt="Tela inicial no computador, em tema escuro" width="100%"></a></td>
+    <td width="24%" valign="top" align="center"><a href="docs/telas/celular-escuro-inicio.webp"><img src="docs/telas/celular-escuro-inicio.webp" alt="Tela inicial no celular, em tema escuro" width="200"></a></td>
+  </tr>
+</table>
+
+### PDF da nota
+
+A mesma nota nos dois layouts:
+
+<table>
+  <tr>
+    <td width="50%" valign="top" align="center"><b>Layout NotaX</b><br>Organizado para leitura e conferência<br><br><a href="docs/telas/pdf-notax.webp"><img src="docs/telas/pdf-notax.webp" alt="Primeira página do PDF no layout NotaX" width="100%"></a></td>
+    <td width="50%" valign="top" align="center"><b>Layout SEFAZ</b><br>No formato da consulta da SEFAZ<br><br><a href="docs/telas/pdf-sefaz.webp"><img src="docs/telas/pdf-sefaz.webp" alt="Primeira página do PDF no layout SEFAZ" width="100%"></a></td>
+  </tr>
+</table>
 
 ## Instalação
 
@@ -250,15 +325,6 @@ bun run contracts      # gera os tipos após alterar packages/contracts/openapi.
 
 `scripts/test-api.sh -run NomeDoTeste` executa só uma parte.
 
-| Camada | Tecnologia |
-|---|---|
-| API | Go 1.26, em um monólito modular |
-| Interface | Vue 3, TypeScript e Tailwind CSS 4 |
-| Aplicativo | Capacitor, com as mesmas telas da web |
-| Dados | PostgreSQL 18, com Dragonfly para limites de uso |
-| Entrega | Docker Compose e Caddy |
-| Contrato | OpenAPI, publicado com Scalar |
-
 | Diretório | Conteúdo |
 |---|---|
 | `services/api` | API, regras fiscais e migrations |
@@ -268,6 +334,7 @@ bun run contracts      # gera os tipos após alterar packages/contracts/openapi.
 | `packages/ui` | Componentes reutilizáveis |
 | `deployments/docker` | Compose, imagens e proxy |
 | `docs/architecture` | Decisões de arquitetura |
+| `docs/telas` | Imagens deste README, com dados fictícios |
 | `scripts` | Instalação, demonstração, testes e compilação |
 
 As decisões técnicas e os motivos de cada uma estão na [arquitetura](docs/architecture/arquitetura.md).
@@ -279,7 +346,7 @@ As decisões técnicas e os motivos de cada uma estão na [arquitetura](docs/arc
 | A nota fica como "Só identificada" | Confira se a busca na SEFAZ está ligada em **Instalação → Notas → Captura**. Na nota, use **Buscar de novo na SEFAZ** |
 | "Nenhum QR Code encontrado" | Aproxime o código, evite reflexos ou digite a chave de acesso |
 | O e-mail não chega | Veja em **Instalação → E-mail** qual servidor está em uso e envie um teste. No ambiente de desenvolvimento, os e-mails ficam em http://localhost:28325 |
-| A nota é de outro estado | Ainda não é atendida |
+| A nota é de outro estado | Ainda não é atendida. Você pode [ajudar a incluir o seu estado](#ajude-a-incluir-o-seu-estado) |
 | O aplicativo não encontra o servidor | O endereço precisa usar HTTPS com certificado válido e ser acessível pelo celular |
 | O mês não aceita alterações | Ele está fechado. Reabra-o em **Meses** |
 
@@ -302,6 +369,22 @@ Os cupons podem conter dados pessoais. Quem instala o NotaX responde por eles, i
 - A consulta depende do site da SEFAZ-AM, que pode mudar ou ficar fora do ar. As condições de uso automatizado ainda não foram confirmadas com o órgão.
 - A leitura do cupom inteiro por foto não existe: é preciso que o QR Code esteja legível.
 - São no máximo 5.000 notas por fechamento.
+
+## Ajude a incluir o seu estado
+
+O NotaX só atende o Amazonas porque faltam cupons dos outros estados para desenvolver e testar. Cada SEFAZ tem o próprio endereço e a própria página de consulta, e é preciso ver exemplos reais para saber como lê-los.
+
+**[Enviar um cupom de outro estado](<https://github.com/dansp89/notax/issues/new?template=outro-estado.yml>)** (é preciso ter conta no GitHub)
+
+O que ajuda, do mais ao menos útil:
+
+1. O endereço completo do QR Code. Leia-o com a câmera do celular e copie o endereço.
+2. A página da SEFAZ que ele abre, salva pelo navegador ou em imagem.
+3. A informação de que a página mostra os itens direto, pede uma verificação ou exige login.
+
+> **O envio é público.** Mande só compras suas e **sem CPF na nota**. Com o endereço do QR Code, qualquer pessoa vê a loja, os itens, os valores e a data. Se preferir não publicar a compra, responda só às perguntas do formulário.
+
+Os cupons recebidos servem para entender o formato. Os testes que entram no repositório usam dados fictícios. O envio não garante o suporte: alguns estados podem não permitir a leitura automática.
 
 ## Contribuir
 
