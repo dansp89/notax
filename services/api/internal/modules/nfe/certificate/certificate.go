@@ -2,12 +2,7 @@
 package certificate
 
 import (
-	"crypto/aes"
-	"crypto/cipher"
-	"crypto/hkdf"
-	"crypto/rand"
 	"crypto/rsa"
-	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/asn1"
@@ -20,9 +15,12 @@ import (
 	"software.sslmate.com/src/go-pkcs12"
 
 	"notax/api/internal/core/apperr"
+	"notax/api/internal/core/secret"
 )
 
 const MaxSize = 64 << 10
+
+const sealPurpose = "notax/nfe-certificate/v1"
 
 type Certificate struct {
 	Key   *rsa.PrivateKey
@@ -127,34 +125,18 @@ type stored struct {
 
 // Seal cifra a chave e a cadeia. O contexto prende o resultado ao workspace:
 // copiado para outro, não abre.
-func (c Certificate) Seal(secret, context string) ([]byte, error) {
+func (c Certificate) Seal(key, context string) ([]byte, error) {
 	plain, err := json.Marshal(stored{x509.MarshalPKCS1PrivateKey(c.Key), c.Chain})
 	if err != nil {
 		return nil, err
 	}
-	aead, err := newAEAD(secret)
-	if err != nil {
-		return nil, err
-	}
-	nonce := make([]byte, aead.NonceSize())
-	if _, err := rand.Read(nonce); err != nil {
-		return nil, err
-	}
-	return aead.Seal(nonce, nonce, plain, []byte(context)), nil
+	return secret.Seal(key, sealPurpose, context, plain)
 }
 
-func Open(sealed []byte, secret, context string) (c Certificate, err error) {
-	aead, err := newAEAD(secret)
+func Open(sealed []byte, key, context string) (c Certificate, err error) {
+	plain, err := secret.Open(key, sealPurpose, context, sealed)
 	if err != nil {
 		return c, err
-	}
-	if len(sealed) < aead.NonceSize() {
-		return c, errors.New("certificado cifrado inválido")
-	}
-	n := aead.NonceSize()
-	plain, err := aead.Open(nil, sealed[:n], sealed[n:], []byte(context))
-	if err != nil {
-		return c, errors.New("não foi possível decifrar o certificado; o APP_SECRET mudou?")
 	}
 	var s stored
 	if err := json.Unmarshal(plain, &s); err != nil || len(s.Chain) == 0 {
@@ -168,16 +150,4 @@ func Open(sealed []byte, secret, context string) (c Certificate, err error) {
 	}
 	c.Chain, c.CNPJ = s.Chain, cnpj(c.Leaf)
 	return c, nil
-}
-
-func newAEAD(secret string) (cipher.AEAD, error) {
-	key, err := hkdf.Key(sha256.New, []byte(secret), nil, "notax/nfe-certificate/v1", 32)
-	if err != nil {
-		return nil, err
-	}
-	block, err := aes.NewCipher(key)
-	if err != nil {
-		return nil, err
-	}
-	return cipher.NewGCM(block)
 }

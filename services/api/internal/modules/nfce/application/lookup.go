@@ -35,10 +35,10 @@ type PageFetcher interface {
 	Fetch(ctx context.Context, address string) ([]byte, error)
 }
 
-// ConsultationClient implements the official form flow, including its CAPTCHA session.
+// ConsultationClient segue o formulário oficial, na sessão em que a imagem foi gerada.
 type ConsultationClient interface {
 	StartConsultation(ctx context.Context, formURL string) (sefaz.Challenge, error)
-	SubmitConsultation(ctx context.Context, sessionID, accessKey, captcha string) ([]byte, string, error)
+	SubmitConsultation(ctx context.Context, sessionID, accessKey, captcha string) ([][]byte, error)
 }
 
 type lookupPayload struct {
@@ -121,6 +121,10 @@ func (s *Service) lookup(ctx context.Context, ws, docID identity.ID) error {
 	if err != nil {
 		return s.lookupAgain(ctx, ws, docID, p, lookupUnavailable, err)
 	}
+	return s.applyPage(ctx, ws, docID, p, adapter, page)
+}
+
+func (s *Service) applyPage(ctx context.Context, ws, docID identity.ID, p documents.PendingLookup, adapter uf.Adapter, page []byte) error {
 	id, content, err := adapter.ParsePage(page, domain.AccessKey(p.AccessKey))
 	if errors.Is(err, uf.ErrPageMismatch) {
 		return s.failLookup(ctx, ws, docID, p, lookupMismatch)

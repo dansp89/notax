@@ -20,9 +20,9 @@ import (
 	"notax/api/internal/core/identity"
 	"notax/api/internal/core/secret"
 	"notax/api/internal/core/validation"
+	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/httpx"
-	"notax/api/internal/infrastructure/mailer"
 	"notax/api/internal/infrastructure/ratelimit"
 	"notax/api/internal/settings"
 )
@@ -47,13 +47,13 @@ var (
 type Service struct {
 	pool     *pgxpool.Pool
 	limiter  *ratelimit.Limiter
-	mail     mailer.Mailer
+	mail     *email.Service
 	packages *accounting.Service
 	appURL   string
 	key      []byte
 }
 
-func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, mail mailer.Mailer, packages *accounting.Service, appURL, key string) *Service {
+func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, mail *email.Service, packages *accounting.Service, appURL, key string) *Service {
 	return &Service{pool: pool, limiter: limiter, mail: mail, packages: packages, appURL: appURL, key: []byte(key)}
 }
 

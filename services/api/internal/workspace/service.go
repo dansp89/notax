@@ -15,8 +15,8 @@ import (
 	"notax/api/internal/core/apperr"
 	"notax/api/internal/core/identity"
 	"notax/api/internal/core/validation"
+	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/httpx"
-	"notax/api/internal/infrastructure/mailer"
 	"notax/api/internal/infrastructure/ratelimit"
 )
 
@@ -54,11 +54,11 @@ type Service struct {
 	pool    *pgxpool.Pool
 	limiter *ratelimit.Limiter
 	auth    *authentication.Service
-	mail    mailer.Mailer
+	mail    *email.Service
 	appURL  string
 }
 
-func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, auth *authentication.Service, mail mailer.Mailer, appURL string) *Service {
+func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, auth *authentication.Service, mail *email.Service, appURL string) *Service {
 	return &Service{pool, limiter, auth, mail, appURL}
 }
 
@@ -105,7 +105,7 @@ func (s *Service) List(ctx context.Context, p authentication.Principal, page htt
 		FROM workspaces w
 		JOIN users u ON u.id = $1
 		LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = u.id
-		JOIN roles r ON CASE WHEN u.system_role = 'develop' THEN r.code = 'owner' ELSE r.id = m.role_id END
+		JOIN roles r ON CASE WHEN u.system_role IS NOT NULL THEN r.code = 'owner' ELSE r.id = m.role_id END
 		WHERE w.id > $2::text ORDER BY w.id LIMIT $3`, p.User.ID, page.Cursor, page.Limit+1)
 	if err != nil {
 		return httpx.List[Workspace]{}, err

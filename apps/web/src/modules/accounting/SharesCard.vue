@@ -2,7 +2,7 @@
 import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
 import { api, type AccountingPackage, type Share, type ShareCreated } from '../../lib/api'
-import { formatCompetence, formatDateTime } from '../../lib/labels'
+import { competenceTitle, formatCompetence, formatDateTime } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
 import { usePagedList } from '../../lib/usePagedList'
 import ShareAccesses from './ShareAccesses.vue'
@@ -71,7 +71,10 @@ const revoke = (s: Share) =>
 </script>
 
 <template>
-  <div v-if="items.length || package || link || list.error" ref="card" class="scroll-mt-4">
+  <UiCard v-if="periodId && list.loaded && !items.length && !package && !link && !list.error" title="Compartilhar com a contabilidade">
+    <p class="text-sm text-muted">Nenhum link ainda. Na aba Exportar, escolha um pacote e toque em Compartilhar.</p>
+  </UiCard>
+  <div v-else-if="items.length || package || link || list.error" ref="card" class="scroll-mt-4">
     <UiCard title="Compartilhar com a contabilidade">
       <UiAlert v-if="state.error || list.error" tone="error" class="mb-4">{{ state.error || list.error }}</UiAlert>
 
@@ -104,7 +107,7 @@ const revoke = (s: Share) =>
               <p class="text-sm" :class="s.status === 'active' ? 'text-brand' : 'text-muted'">
                 {{ statuses[s.status] }}<template v-if="s.status === 'active'"> até {{ formatDateTime(s.expiresAt) }}</template>
               </p>
-              <p class="text-sm text-muted">{{ formatCompetence(s.competence) }}, versão {{ s.packageVersion }} · {{ s.accessCount }} de {{ s.maxAccesses }} {{ s.maxAccesses === 1 ? 'acesso' : 'acessos' }}</p>
+              <p class="text-sm text-muted">{{ competenceTitle(s.competence) }}, versão {{ s.packageVersion }} · {{ s.accessCount }} de {{ s.maxAccesses }} {{ s.maxAccesses === 1 ? 'acesso' : 'acessos' }}</p>
             </div>
             <div class="flex gap-2">
               <UiButton variant="secondary" :aria-expanded="opened === s.id" @click="opened = opened === s.id ? '' : s.id">Acessos</UiButton>

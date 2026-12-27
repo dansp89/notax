@@ -6,7 +6,7 @@ import { session } from '../../lib/session'
 import AccountsList from './AccountsList.vue'
 import MembersCard from './MembersCard.vue'
 
-const develop = computed(() => session.user?.systemRole === 'develop')
+const develop = computed(() => !!session.user?.systemRole)
 </script>
 
 <template>

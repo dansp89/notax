@@ -128,3 +128,49 @@ func TestPlatformSettings(t *testing.T) {
 		t.Errorf("só a configuração alterada vai para a auditoria: %d", n)
 	}
 }
+
+func TestSuperAdmin(t *testing.T) {
+	e := setupEmpty(t)
+	dev, a, b, c := e.develop(), e.verified(), e.verified(), e.verified()
+	id := func(x *client) string { return x.expect(200, "", x.do("GET", "/auth/me", nil)).str("id") }
+	user := func(x *client) string { return "/platform/users/" + id(x) }
+	set := func(by *client, path string, on bool) response {
+		return by.do("PUT", path+"/super-admin", m{"enabled": on})
+	}
+	pa, pb, pc, pdev := user(a), user(b), user(c), user(dev)
+
+	a.expect(403, "FORBIDDEN", set(a, pa, true))
+	if r := dev.expect(200, "", set(dev, pa, true)); r.str("systemRole") != "super_admin" {
+		t.Errorf("%v", r.body)
+	}
+	dev.expect(200, "", set(dev, pb, true)) // pode haver mais de um
+	// Alcança tudo, como a develop.
+	if n := len(a.expect(200, "", a.do("GET", "/workspaces", nil)).items()); n != 4 {
+		t.Errorf("%d workspaces", n)
+	}
+	a.expect(200, "", a.in(c.workspace(), "GET", "/nfce/documents", nil))
+	a.expect(201, "", a.do("POST", "/workspaces/"+c.workspace()+"/members", m{"email": b.email, "role": "member"}))
+	a.expect(200, "", a.do("GET", "/platform/settings", nil))
+	a.expect(200, "", a.do("PATCH", pc, m{"name": "Outro Nome", "email": c.email}))
+
+	// Não assume, derruba nem cria contas do mesmo nível ou acima.
+	for _, x := range []struct{ path, code string }{{pb, "DEVELOP_REQUIRED"}, {pa, "DEVELOP_REQUIRED"}, {pdev, "DEVELOP_PROTECTED"}} {
+		a.expect(403, x.code, a.do("PATCH", x.path, m{"name": "X", "email": "x@exemplo.com"}))
+		a.expect(403, x.code, a.do("POST", x.path+"/password", m{"password": password}))
+		a.expect(403, x.code, a.do("POST", x.path+"/access-link", nil))
+		a.expect(403, x.code, a.do("POST", x.path+"/suspend", nil))
+		a.expect(403, x.code, set(a, x.path, false))
+	}
+	a.expect(403, "DEVELOP_REQUIRED", set(a, pc, true))
+	dev.expect(403, "DEVELOP_PROTECTED", set(dev, pdev, false))
+
+	// A develop suspende e retira; o efeito é imediato.
+	dev.expect(200, "", dev.do("POST", pb+"/suspend", nil))
+	b.expect(401, "UNAUTHENTICATED", b.do("GET", "/auth/me", nil))
+	dev.expect(200, "", set(dev, pa, false))
+	a.expect(403, "FORBIDDEN", a.do("GET", "/platform/users", nil))
+	a.expect(404, "NOT_FOUND", a.do("GET", "/workspaces/"+c.workspace(), nil))
+	if n := e.count(`SELECT count(*) FROM audit_logs WHERE action = 'user.super_admin_changed'`); n != 3 {
+		t.Errorf("%d registros", n)
+	}
+}

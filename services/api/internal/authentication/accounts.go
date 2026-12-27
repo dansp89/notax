@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,6 +13,7 @@ import (
 	"notax/api/internal/core/identity"
 	"notax/api/internal/core/secret"
 	"notax/api/internal/core/validation"
+	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/jobs"
@@ -97,8 +97,8 @@ func (s *Service) sendAccountAccess(ctx context.Context, raw json.RawMessage) er
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return err
 	}
-	var email string
-	err := s.pool.QueryRow(ctx, `SELECT email FROM users WHERE id = $1 AND suspended_at IS NULL`, p.UserID).Scan(&email)
+	var to string
+	err := s.pool.QueryRow(ctx, `SELECT email FROM users WHERE id = $1 AND suspended_at IS NULL`, p.UserID).Scan(&to)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil
 	}
@@ -113,8 +113,7 @@ func (s *Service) sendAccountAccess(ctx context.Context, raw json.RawMessage) er
 	if err != nil {
 		return err
 	}
-	return s.mail.Send(ctx, email, "Seu acesso ao NotaX", fmt.Sprintf(
-		"Há uma conta do NotaX para este e-mail.\n\nAbra o link para criar a sua senha:\n%s/redefinir-senha#token=%s\n\nSe não esperava esta mensagem, ignore-a.\n", s.appURL, token))
+	return s.mail.Send(ctx, to, email.AccessLink, email.Vars{"link": s.appURL + "/redefinir-senha#token=" + token})
 }
 
 // Claim entrega a conta deste e-mail a quem comprovou controlá-lo. Uma conta sem

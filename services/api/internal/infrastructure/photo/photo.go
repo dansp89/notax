@@ -14,7 +14,7 @@ import (
 )
 
 const (
-	maxBytes = 2 << 20 // também é o limite das colunas no banco
+	MaxBytes = 2 << 20 // também é o limite das colunas no banco
 	maxSide  = 1024
 )
 
@@ -24,7 +24,7 @@ func invalid() error {
 
 // Read lê o corpo da requisição, sem passar do limite.
 func Read(w http.ResponseWriter, r *http.Request) ([]byte, error) {
-	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
+	raw, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxBytes))
 	if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
 		return nil, invalid()
 	}
@@ -51,7 +51,7 @@ func Normalize(raw []byte) ([]byte, error) {
 	} else {
 		err = jpeg.Encode(&out, img, &jpeg.Options{Quality: 85})
 	}
-	if err == nil && out.Len() > maxBytes {
+	if err == nil && out.Len() > MaxBytes {
 		err = invalid()
 	}
 	return out.Bytes(), err

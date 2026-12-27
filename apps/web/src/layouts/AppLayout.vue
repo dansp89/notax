@@ -4,7 +4,9 @@ import { useRoute } from 'vue-router'
 import AppIcon, { type IconName } from '../components/AppIcon.vue'
 import BrandMark from '../components/BrandMark.vue'
 import IconButton from '../components/IconButton.vue'
+import SaveBar from '../components/SaveBar.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
+import { hasChanges } from '../lib/saving'
 import { session, workspace } from '../lib/session'
 import SideMenu from './SideMenu.vue'
 
@@ -35,12 +37,14 @@ watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
     </aside>
 
     <header class="sticky top-0 z-10 bg-canvas/85 pt-(--safe-top) backdrop-blur-lg">
-      <div class="mx-auto flex h-16 w-full max-w-4xl items-center gap-1 px-2 md:px-6">
+      <div class="mx-auto flex h-16 w-full items-center gap-1 px-2 md:px-6" :class="route.meta.wide ? 'max-w-7xl' : 'max-w-4xl'">
         <RouterLink v-if="route.meta.parent" v-slot="{ navigate }" :to="{ name: route.meta.parent }" custom>
           <IconButton icon="back" label="Voltar" @click="navigate" />
         </RouterLink>
         <IconButton v-else icon="menu" label="Abrir menu" class="md:hidden" aria-haspopup="dialog" @click="drawer?.showModal()" />
-        <div class="min-w-0 flex-1 px-2">
+        <!-- Uma tela de item pode ocupar a barra com o próprio título. -->
+        <div id="page-heading" class="peer min-w-0 px-2 has-[*]:flex-1" />
+        <div class="min-w-0 flex-1 px-2 peer-has-[*]:hidden">
           <component :is="route.meta.detail ? 'p' : 'h1'" class="truncate text-xl leading-tight font-bold tracking-tight">{{ route.meta.title }}</component>
           <p v-if="route.meta.scoped && workspace" class="truncate text-sm text-muted">{{ workspace.name }}</p>
         </div>
@@ -48,12 +52,14 @@ watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
       </div>
     </header>
 
-    <main class="mx-auto w-full max-w-4xl px-4 pt-2 pb-[calc(7.5rem+var(--safe-bottom))] md:px-8 md:pb-12">
+    <main class="mx-auto w-full px-4 pt-2 pb-[calc(7.5rem+var(--safe-bottom))] md:px-8 md:pb-12" :class="route.meta.wide ? 'max-w-7xl' : 'max-w-4xl'">
       <!-- Trocar de workspace recria a página: dados de um nunca aparecem no outro. -->
       <RouterView v-slot="{ Component }">
         <component :is="Component" :key="session.workspaceId" class="page-enter" />
       </RouterView>
+      <div v-if="hasChanges" class="h-28 md:h-20" />
     </main>
+    <SaveBar />
 
     <nav aria-label="Principal" class="fixed inset-x-3 bottom-[max(1.25rem,var(--safe-bottom))] z-10 mx-auto flex max-w-md rounded-3xl border border-line bg-surface px-1.5 shadow-bar select-none md:hidden">
       <RouterLink

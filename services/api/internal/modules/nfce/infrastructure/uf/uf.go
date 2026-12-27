@@ -20,6 +20,9 @@ type Adapter interface {
 	QRCodePage(params string) string
 	// ParsePage lê a nota exibida nesse endereço.
 	ParsePage(page []byte, key domain.AccessKey) (documents.Identification, documents.Content, error)
+	// FormError é a recusa mostrada pelo formulário de consulta, como o código
+	// errado. Vazio: a página não é uma recusa.
+	FormError(page []byte) string
 }
 
 var adapters = map[string]Adapter{"13": amazonas{}}

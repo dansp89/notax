@@ -5,9 +5,11 @@ import NameBadge from '../../components/NameBadge.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TabBar from '../../components/TabBar.vue'
 import { api, type PlatformUser, type PlatformUserDetail } from '../../lib/api'
-import { formatDateTime, roleHints, roleOptions } from '../../lib/labels'
+import { formatDateTime, roleHints, roleOptions, systemRoleLabels } from '../../lib/labels'
 import { session } from '../../lib/session'
+import { saveAll, useSave } from '../../lib/saving'
 import { useAction } from '../../lib/useAction'
+import { useRoles } from './useRoles'
 import { userStatus } from './userStatus'
 
 const props = defineProps<{ id: string }>()
@@ -20,28 +22,45 @@ const tabs = [
 ]
 const tab = ref('cadastro')
 const isDevelop = computed(() => user.value?.systemRole === 'develop')
+const isSuper = computed(() => user.value?.systemRole === 'super_admin')
+const iAmDevelop = computed(() => session.user?.systemRole === 'develop')
+/** A develop só muda no próprio perfil; um superadministrador, só pela develop. */
+const locked = computed(() => isDevelop.value || (isSuper.value && !iAmDevelop.value))
 const page = useAction()
-const load = async () => {
-  user.value = await api<PlatformUserDetail>('GET', path)
-  form.name = user.value.name
-  form.email = user.value.email
+const load = async () => void (user.value = await api<PlatformUserDetail>('GET', path))
+function reset() {
+  form.name = user.value?.name ?? ''
+  form.email = user.value?.email ?? ''
 }
-onMounted(() => page.run(load))
+onMounted(() =>
+  page.run(async () => {
+    await load()
+    reset()
+    superAdmin.value = isSuper.value
+  }),
+)
 const merge = (next: PlatformUser) => (user.value = { ...user.value!, ...next })
 
 const form = reactive({ name: '', email: '' })
-const saved = ref(false)
 const edit = useAction()
-const save = () => {
-  saved.value = false
-  return edit.run(async () => {
+const save = () =>
+  edit.run(async () => {
     merge(await api<PlatformUser>('PATCH', path, { ...form }))
-    form.name = user.value!.name
-    form.email = user.value!.email
-    saved.value = true
+    reset()
   })
-}
 const unchanged = computed(() => form.name.trim() === user.value?.name && form.email.trim().toLowerCase() === user.value?.email)
+useSave({ dirty: () => !!user.value && !locked.value && !unchanged.value, save, discard: reset })
+
+const platformAccess = useAction()
+const superAdmin = ref(false)
+useSave({
+  dirty: () => !!user.value && iAmDevelop.value && !isDevelop.value && superAdmin.value !== isSuper.value,
+  save: () =>
+    platformAccess.run(async () => {
+      merge(await api<PlatformUser>('PUT', `${path}/super-admin`, { enabled: superAdmin.value }))
+    }),
+  discard: () => (superAdmin.value = isSuper.value),
+})
 
 const access = useAction()
 const add = reactive({ workspaceId: '', role: 'member' })
@@ -54,11 +73,12 @@ const join = () =>
     add.workspaceId = ''
     await load()
   })
-const changeRole = (m: PlatformUserDetail['memberships'][number], role: string) =>
-  access.run(async () => {
-    await api('PATCH', `${members(m.workspaceId)}/${m.id}`, { role })
-    await load()
-  })
+const { roleOf, setRole } = useRoles(
+  () => user.value?.memberships ?? [],
+  access,
+  (m, role) => api('PATCH', `${members(m.workspaceId)}/${m.id}`, { role }),
+  load,
+)
 const leave = (m: PlatformUserDetail['memberships'][number]) =>
   access.run(async () => {
     await api('DELETE', `${members(m.workspaceId)}/${m.id}`)
@@ -91,7 +111,7 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
           <h1 class="text-xl font-bold break-words">{{ user.name }}</h1>
           <p class="text-sm break-all text-muted">{{ user.email }}</p>
         </div>
-        <StatusPill v-if="isDevelop" tone="brand">Develop</StatusPill>
+        <StatusPill v-if="user.systemRole && !user.suspendedAt" tone="brand">{{ systemRoleLabels[user.systemRole] }}</StatusPill>
         <StatusPill v-else :tone="userStatus(user).tone">{{ userStatus(user).label }}</StatusPill>
       </header>
 
@@ -100,12 +120,12 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
       <div v-show="tab === 'cadastro'" id="painel-cadastro" role="tabpanel" aria-labelledby="aba-cadastro">
         <UiCard title="Dados da pessoa">
           <p v-if="isDevelop" class="text-sm text-muted">Esta é a conta que administra a instalação. <RouterLink :to="{ name: 'profile' }" class="font-medium text-brand underline">Alterar no meu perfil</RouterLink></p>
-          <form v-else class="grid items-start gap-4 sm:grid-cols-2" novalidate @submit.prevent="save">
+          <p v-else-if="locked" class="text-sm text-muted">Só a conta develop altera os dados de um superadministrador.</p>
+          <form v-else class="grid items-start gap-4 sm:grid-cols-2" novalidate @submit.prevent="saveAll">
             <UiInput v-model="form.name" label="Nome" maxlength="120" autocomplete="off" :error="edit.state.fields.name" />
             <UiInput v-model="form.email" label="E-mail" type="email" autocomplete="off" :error="edit.state.fields.email" />
             <UiAlert v-if="edit.state.error" tone="error" class="sm:col-span-2">{{ edit.state.error }}</UiAlert>
-            <UiAlert v-else-if="saved" tone="success" class="sm:col-span-2">Dados salvos.</UiAlert>
-            <UiButton type="submit" class="justify-self-start" :busy="edit.state.busy" :disabled="unchanged">Salvar dados</UiButton>
+            <button type="submit" class="hidden" tabindex="-1">Salvar</button>
           </form>
           <p class="mt-4 border-t border-line pt-4 text-sm text-muted">Conta criada em {{ formatDateTime(user.createdAt) }}.</p>
         </UiCard>
@@ -113,13 +133,20 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
 
       <div v-show="tab === 'acessos'" id="painel-acessos" role="tabpanel" aria-labelledby="aba-acessos" class="grid grid-cols-1 gap-5">
         <UiAlert v-if="access.state.error" tone="error">{{ access.state.error }}</UiAlert>
+        <UiCard v-if="iAmDevelop && !isDevelop" title="Acesso à plataforma">
+          <label class="flex min-h-11 cursor-pointer items-start gap-3">
+            <input v-model="superAdmin" type="checkbox" class="mt-0.5 size-5 shrink-0 accent-brand" />
+            <span>Superadministrador<span class="block text-sm text-muted">Acessa todos os workspaces, as contas e a instalação, como a develop. Só a develop concede ou retira.</span></span>
+          </label>
+          <UiAlert v-if="platformAccess.state.error" tone="error" class="mt-3">{{ platformAccess.state.error }}</UiAlert>
+        </UiCard>
         <UiCard title="Workspaces que acessa">
-          <p v-if="isDevelop" class="mb-4 text-sm text-muted">A conta develop acessa todos. Abaixo, só aqueles em que ela é membro.</p>
+          <p v-if="user.systemRole" class="mb-4 text-sm text-muted">Esta conta acessa todos. Abaixo, só aqueles em que ela é membro.</p>
           <p v-if="!user.memberships.length" class="text-sm text-muted">Esta pessoa não participa de nenhum workspace.</p>
           <ul v-else class="-my-3 divide-y divide-line">
             <li v-for="m in user.memberships" :key="m.id" class="grid grid-cols-1 gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_11rem_7rem] sm:items-center">
               <RouterLink :to="{ name: 'workspace', params: { id: m.workspaceId } }" class="font-medium break-words underline-offset-4 hover:underline">{{ m.workspaceName }}</RouterLink>
-              <UiCombobox :model-value="m.role" :label="`Papel em ${m.workspaceName}`" hide-label :options="roleOptions" :disabled="access.state.busy" @update:model-value="changeRole(m, $event)" />
+              <UiCombobox :model-value="roleOf(m)" :label="`Papel em ${m.workspaceName}`" hide-label :options="roleOptions" :disabled="access.state.busy" @update:model-value="setRole(m, $event)" />
               <UiButton v-if="removing !== m.id" variant="danger" class="justify-self-start" :aria-label="`Remover de ${m.workspaceName}`" @click="removing = m.id">Remover</UiButton>
               <UiButton v-else variant="danger" class="justify-self-start" :busy="access.state.busy" @click="leave(m)">Confirmar</UiButton>
             </li>
@@ -141,6 +168,7 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
         <UiAlert v-if="security.state.error" tone="error">{{ security.state.error }}</UiAlert>
         <UiAlert v-if="done" tone="success">{{ done }}</UiAlert>
         <UiCard v-if="isDevelop"><p class="text-sm text-muted">A senha desta conta é trocada em <RouterLink :to="{ name: 'profile', params: { tab: 'senha' } }" class="font-medium text-brand underline">Meu perfil</RouterLink>. Ela não pode ser suspensa.</p></UiCard>
+        <UiCard v-else-if="locked"><p class="text-sm text-muted">Só a conta develop altera ou suspende um superadministrador.</p></UiCard>
         <template v-else>
           <UiCard v-if="!user.suspendedAt" title="Senha">
             <form class="grid gap-4" novalidate @submit.prevent="act('password', 'Senha definida. As sessões da pessoa foram encerradas.')">

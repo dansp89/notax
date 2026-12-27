@@ -191,6 +191,19 @@ paths:
       responses:
         '204': { description: Foto removida }
         default: { $ref: '#/components/responses/Error' }
+  /auth/me/avatar/gravatar:
+    post:
+      tags: [Autenticação]
+      summary: Usar a foto do Gravatar
+      description: |
+        Copia a foto pública ligada ao e-mail da conta. O Gravatar recebe só o hash do e-mail, e a foto passa a ser
+        guardada no NotaX: trocas posteriores no Gravatar não chegam sozinhas.
+      operationId: useGravatar
+      responses:
+        '200':
+          description: Usuário atualizado
+          content: { application/json: { schema: { $ref: '#/components/schemas/User' } } }
+        default: { $ref: '#/components/responses/Error' }
   /auth/email-change/confirm:
     post:
       tags: [Autenticação]
@@ -584,8 +597,10 @@ paths:
   /nfce/sefaz/consultations:
     post:
       tags: [NFC-e]
-      summary: Enviar chave e CAPTCHA ao formulário da SEFAZ-AM
-      description: Faz o POST oficial com `txtChaveAcessoNFe`, `txtCodigoImpresso` e `fase=1`, preservando os cookies do desafio. Devolve o corpo e o tipo de conteúdo da resposta da SEFAZ.
+      summary: Consultar uma nota pela chave na SEFAZ-AM
+      description: |
+        Envia a chave e o código que a pessoa leu na imagem, confere a nota devolvida e a grava com os itens. Cada sessão vale
+        para um envio. Exige a configuração global `nfce.sefaz_lookup`. Uma nota já completa não é alterada.
       operationId: submitSefazNfceConsultation
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -598,14 +613,11 @@ paths:
               required: [sessionId, accessKey, captcha]
               properties:
                 sessionId: { type: string }
-                accessKey: { type: string, pattern: '^[0-9]{44}$' }
+                accessKey: { type: string, description: 44 caracteres, maxLength: 60 }
                 captcha: { type: string, minLength: 4, maxLength: 4 }
       responses:
-        '200':
-          description: Resposta original do formulário da SEFAZ
-          content:
-            text/html:
-              schema: { type: string }
+        '200': { $ref: '#/components/responses/Capture' }
+        '201': { $ref: '#/components/responses/Capture' }
         default: { $ref: '#/components/responses/Error' }
   /nfce/captures:
     post:
@@ -793,6 +805,24 @@ paths:
           description: Nota com o estado da consulta
           content: { application/json: { schema: { $ref: '#/components/schemas/DocumentDetail' } } }
         default: { $ref: '#/components/responses/Error' }
+  /nfce/documents/{id}/pdf:
+    get:
+      tags: [NFC-e]
+      summary: Gerar o PDF da nota
+      description: Cópia para leitura, igual à do pacote do mês. Não substitui o XML nem o DANFE.
+      operationId: getNfcePdf
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+        - name: layout
+          in: query
+          description: Desenho do arquivo, com o mesmo conteúdo. `sefaz` segue a página de consulta e exige uma NFC-e com itens.
+          schema: { type: string, enum: [notax, sefaz], default: notax }
+      responses:
+        '200':
+          description: PDF com os dados atuais da nota
+          content: { application/pdf: { schema: { type: string, format: binary } } }
+        default: { $ref: '#/components/responses/Error' }
   /nfce/documents/{id}/history:
     get:
       tags: [NFC-e]
@@ -951,6 +981,30 @@ paths:
           description: Competência aberta
           content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriod' } } }
         default: { $ref: '#/components/responses/Error' }
+  /accounting/pdf-options:
+    parameters: [{ $ref: '#/components/parameters/WorkspaceId' }]
+    get:
+      tags: [Contabilidade]
+      summary: Consultar as opções dos PDF das notas
+      operationId: getPdfOptions
+      responses:
+        '200':
+          description: Opções do workspace
+          content: { application/json: { schema: { $ref: '#/components/schemas/PdfOptions' } } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Contabilidade]
+      summary: Alterar as opções dos PDF das notas
+      description: Vale para os dois layouts, na tela e nos próximos pacotes. Restrito a proprietários e administradores.
+      operationId: setPdfOptions
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PdfOptions' } } }
+      responses:
+        '200':
+          description: Opções do workspace
+          content: { application/json: { schema: { $ref: '#/components/schemas/PdfOptions' } } }
+        default: { $ref: '#/components/responses/Error' }
   /accounting/packages:
     get:
       tags: [Contabilidade]
@@ -998,6 +1052,12 @@ paths:
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
         - $ref: '#/components/parameters/Id'
+        - name: format
+          in: query
+          description: |
+            Layout dos PDF das notas. Em `sefaz`, uma nota sem itens mantém o PDF do NotaX. O manifest.json descreve
+            só os arquivos entregues, e o hash do pacote vale para `both`.
+          schema: { type: string, enum: [both, notax, sefaz], default: both }
       responses:
         '200':
           description: Pacote
@@ -1282,6 +1342,109 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/PlatformSetting' } }
         default: { $ref: '#/components/responses/Error' }
+  /platform/email/server:
+    get:
+      tags: [Plataforma]
+      summary: Consultar o servidor de e-mail
+      description: A senha nunca é devolvida.
+      operationId: getEmailServer
+      responses:
+        '200':
+          description: Servidor em uso
+          content: { application/json: { schema: { $ref: '#/components/schemas/EmailServer' } } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Plataforma]
+      summary: Configurar o servidor de e-mail
+      description: Sem password, a senha guardada é mantida, desde que servidor, porta e usuário não mudem.
+      operationId: updateEmailServer
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EmailServerInput' } } }
+      responses:
+        '200':
+          description: Servidor em uso
+          content: { application/json: { schema: { $ref: '#/components/schemas/EmailServer' } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Plataforma]
+      summary: Voltar às variáveis de ambiente
+      operationId: deleteEmailServer
+      responses:
+        '200':
+          description: Servidor em uso
+          content: { application/json: { schema: { $ref: '#/components/schemas/EmailServer' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/email/test-connection:
+    post:
+      tags: [Plataforma]
+      summary: Testar a conexão
+      description: Conecta e autentica, sem enviar nada nem gravar. Sem server, testa o que está em uso.
+      operationId: testEmailConnection
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { server: { $ref: '#/components/schemas/EmailServerInput' } } } } }
+      responses:
+        '200':
+          description: Conexão aceita
+          content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean } } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/email/test-message:
+    post:
+      tags: [Plataforma]
+      summary: Enviar uma mensagem de teste
+      description: Usa dados de exemplo e não grava nada. Sem template, envia uma mensagem simples.
+      operationId: sendTestEmail
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, required: [to], properties: { to: { type: string, format: email }, server: { $ref: '#/components/schemas/EmailServerInput' }, template: { $ref: '#/components/schemas/EmailTemplateTest' } } } } }
+      responses:
+        '200':
+          description: Mensagem aceita pelo servidor
+          content: { application/json: { schema: { type: object, required: [ok], properties: { ok: { type: boolean } } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/email/templates:
+    get:
+      tags: [Plataforma]
+      summary: Listar os modelos de e-mail
+      operationId: listEmailTemplates
+      responses:
+        '200':
+          description: Modelos
+          content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/EmailTemplate' } } } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/email/templates/{key}:
+    put:
+      tags: [Plataforma]
+      summary: Alterar um modelo
+      description: Gravar o texto padrão desfaz a alteração.
+      operationId: updateEmailTemplate
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EmailTemplateContent' } } }
+      responses:
+        '200':
+          description: Todos os modelos
+          content: { application/json: { schema: { type: object, required: [items], properties: { items: { type: array, items: { $ref: '#/components/schemas/EmailTemplate' } } } } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/email/templates/{key}/preview:
+    post:
+      tags: [Plataforma]
+      summary: Ver como o modelo fica
+      description: Usa dados de exemplo e aceita um texto incompleto.
+      operationId: previewEmailTemplate
+      parameters:
+        - { name: key, in: path, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/EmailTemplateContent' } } }
+      responses:
+        '200':
+          description: Mensagem montada
+          content: { application/json: { schema: { type: object, required: [subject, html], properties: { subject: { type: string }, html: { type: string } } } } }
+        default: { $ref: '#/components/responses/Error' }
   /platform/users:
     get:
       tags: [Plataforma]
@@ -1355,6 +1518,26 @@ paths:
               properties:
                 name: { type: string, minLength: 1, maxLength: 120 }
                 email: { type: string, format: email }
+      responses:
+        '200':
+          description: Conta alterada
+          content: { application/json: { schema: { $ref: '#/components/schemas/PlatformUser' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/users/{id}/super-admin:
+    put:
+      tags: [Plataforma]
+      summary: Tornar uma pessoa superadministradora, ou deixar de ser
+      description: |
+        O superadministrador acessa todos os workspaces, as contas e a instalação, como a develop. Só a conta develop
+        concede, retira ou altera contas com esse papel.
+      operationId: setPlatformUserSuperAdmin
+      parameters:
+        - $ref: '#/components/parameters/Id'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [enabled], properties: { enabled: { type: boolean } } }
       responses:
         '200':
           description: Conta alterada
@@ -1622,7 +1805,7 @@ components:
         email: { type: string }
         emailVerified: { type: boolean }
         createdAt: { type: string, format: date-time }
-        systemRole: { type: [string, 'null'], enum: [develop, null], description: Papel na instalação. }
+        systemRole: { type: [string, 'null'], enum: [develop, super_admin, null], description: Papel na instalação. }
         avatarId: { type: [string, 'null'], description: Muda a cada troca de foto. Nulo quando não há foto. }
     Session:
       type: object
@@ -1755,6 +1938,14 @@ components:
               oneOf:
                 - $ref: '#/components/schemas/DocumentLookup'
                 - type: 'null'
+    PdfOptions:
+      type: object
+      required: [footer, footerText, side, sideFields]
+      properties:
+        footer: { type: boolean, description: Mostra o texto do rodapé. O número da página aparece sempre. }
+        footerText: { type: string, maxLength: 160, description: Vazio usa o texto padrão de cada layout. }
+        side: { type: boolean, description: 'Escreve os dados da nota na lateral de cada folha, para o caso de se separarem.' }
+        sideFields: { type: array, items: { type: string, enum: [workspace, note, issuer, taxId, date, total, accessKey, sheet] } }
     DocumentLookup:
       type: object
       required: [status, error, requestedAt, finishedAt]
@@ -2092,6 +2283,63 @@ components:
         value: { type: [integer, boolean] }
         min: { type: [integer, 'null'], description: Nulo em valores booleanos. }
         max: { type: [integer, 'null'] }
+    EmailServer:
+      type: object
+      required: [source, host, port, security, username, passwordSet, fromName, fromEmail, updatedAt]
+      properties:
+        source: { type: string, enum: [custom, environment], description: 'environment: variáveis SMTP_* da instalação.' }
+        host: { type: string }
+        port: { type: integer }
+        security: { type: string, enum: [starttls, tls, none] }
+        username: { type: string }
+        passwordSet: { type: boolean }
+        fromName: { type: string }
+        fromEmail: { type: string }
+        updatedAt: { type: [string, 'null'], format: date-time }
+    EmailServerInput:
+      type: object
+      required: [host, port, security, fromName, fromEmail]
+      properties:
+        host: { type: string }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        security: { type: string, enum: [starttls, tls, none] }
+        username: { type: string, description: Vazio quando o servidor não pede autenticação. }
+        password: { type: string, writeOnly: true }
+        fromName: { type: string, minLength: 1, maxLength: 120 }
+        fromEmail: { type: string, format: email }
+    EmailTemplateContent:
+      type: object
+      required: [subject, body]
+      properties:
+        subject: { type: string, maxLength: 150 }
+        body: { type: string, maxLength: 4000, description: 'Texto simples. {nome} recebe o valor da variável.' }
+    EmailTemplateTest:
+      allOf:
+        - $ref: '#/components/schemas/EmailTemplateContent'
+        - type: object
+          required: [key]
+          properties:
+            key: { type: string }
+    EmailTemplate:
+      allOf:
+        - $ref: '#/components/schemas/EmailTemplateContent'
+        - type: object
+          required: [key, label, when, variables, default, updatedAt]
+          properties:
+            key: { type: string }
+            label: { type: string }
+            when: { type: string, description: Quando a mensagem é enviada. }
+            variables:
+              type: array
+              items:
+                type: object
+                required: [name, label, required]
+                properties:
+                  name: { type: string }
+                  label: { type: string }
+                  required: { type: boolean }
+            default: { $ref: '#/components/schemas/EmailTemplateContent' }
+            updatedAt: { type: [string, 'null'], format: date-time, description: Nulo no texto padrão. }
     PlatformUser:
       type: object
       required: [id, name, email, emailVerified, systemRole, workspaceCount, createdAt, suspendedAt]
@@ -2100,7 +2348,7 @@ components:
         name: { type: string }
         email: { type: string }
         emailVerified: { type: boolean }
-        systemRole: { type: [string, 'null'], enum: [develop, null] }
+        systemRole: { type: [string, 'null'], enum: [develop, super_admin, null] }
         workspaceCount: { type: integer }
         createdAt: { type: string, format: date-time }
         suspendedAt: { type: [string, 'null'], format: date-time }

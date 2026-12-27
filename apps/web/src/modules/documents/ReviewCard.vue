@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, reactive, watch } from 'vue'
+import { computed, reactive, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiCard, UiInput, UiTextarea } from '@notax/ui'
 import { api, type DocumentDetail } from '../../lib/api'
 import { formatDecimal, parseMoney } from '../../lib/labels'
 import { workspace } from '../../lib/session'
+import { saveAll, useSave } from '../../lib/saving'
 import { useAction } from '../../lib/useAction'
 
 type Field = 'issueDate' | 'totalAmount' | 'issuerName'
@@ -18,16 +19,16 @@ const reviewed = computed(() => props.document.processingStatus === 'reviewed')
 const editable = (field: Field) => props.document.dataSource !== 'xml' && (props.document[field] === null || props.document.manualFields.includes(field))
 const anyEditable = computed(() => editable('issueDate') || editable('totalAmount') || editable('issuerName'))
 
-watch(
-  () => props.document,
-  (d) => {
-    form.issueDate = d.issueDate ?? ''
-    form.totalAmount = d.totalAmount ? formatDecimal(d.totalAmount, 2) : ''
-    form.issuerName = d.issuerName ?? ''
-    form.notes = d.notes ?? ''
-  },
-  { immediate: true },
-)
+const original = ref('')
+function reset() {
+  const d = props.document
+  form.issueDate = d.issueDate ?? ''
+  form.totalAmount = d.totalAmount ? formatDecimal(d.totalAmount, 2) : ''
+  form.issuerName = d.issuerName ?? ''
+  form.notes = d.notes ?? ''
+  original.value = JSON.stringify(form)
+}
+watch(() => props.document, reset, { immediate: true })
 
 function save(review?: boolean) {
   const body: Record<string, unknown> = { version: props.document.version, notes: form.notes }
@@ -40,12 +41,13 @@ function save(review?: boolean) {
     emit('updated', await api<DocumentDetail>('PATCH', `/nfce/documents/${props.document.id}`, body))
   })
 }
+useSave({ dirty: () => canEdit.value && JSON.stringify(form) !== original.value, save: () => save(), discard: reset })
 </script>
 
 <template>
   <UiCard title="Revisão">
     <p v-if="!canEdit" class="text-sm whitespace-pre-line text-muted">{{ document.notes || 'Sem observações.' }}</p>
-    <form v-else class="grid grid-cols-1 gap-4" novalidate @submit.prevent="save()">
+    <form v-else class="grid grid-cols-1 gap-4" novalidate @submit.prevent="saveAll">
       <p v-if="anyEditable" class="text-sm text-muted">Preencha o que a nota não informou. Esses dados ficam marcados como manuais e são substituídos pelo XML.</p>
       <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
       <UiInput v-if="editable('issuerName')" v-model="form.issuerName" label="Emitente" maxlength="120" autocomplete="off" :error="state.fields.issuerName" />
@@ -56,7 +58,7 @@ function save(review?: boolean) {
       <UiTextarea v-model="form.notes" label="Observações" maxlength="1000" :error="state.fields.notes" />
       <div class="flex flex-wrap gap-3">
         <UiButton v-if="!reviewed" :busy="state.busy" @click="save(true)">Salvar e marcar como revisada</UiButton>
-        <UiButton type="submit" variant="secondary" :busy="state.busy">Salvar</UiButton>
+        <button type="submit" class="hidden" tabindex="-1">Salvar</button>
         <UiButton v-if="reviewed" variant="secondary" :busy="state.busy" @click="save(false)">Desfazer revisão</UiButton>
       </div>
     </form>

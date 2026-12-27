@@ -8,11 +8,13 @@ export const roleLabels: Record<Role, string> = {
   viewer: 'Leitor',
 }
 
+export const systemRoleLabels = { develop: 'Develop', super_admin: 'Superadministrador' }
+
 export const roleHints: Record<Role, string> = {
-  owner: 'Faz tudo, inclusive definir outros proprietários.',
-  admin: 'Gerencia pessoas, notas e fechamentos.',
+  owner: 'Faz tudo no workspace, inclusive definir quem acessa.',
+  admin: 'Cuida das notas, dos fechamentos e das entregas ao contador. Não define quem acessa.',
   member: 'Captura e revisa notas.',
-  viewer: 'Só consulta.',
+  viewer: 'Só vê as notas e baixa os arquivos. Não altera nada.',
 }
 
 export const roleOptions: ComboboxOption[] = Object.entries(roleLabels).map(([value, label]) => ({ value, label }))
@@ -34,7 +36,11 @@ export function parseMoney(input: string): string | null {
 
 /** Datas sem horário são locais ao documento: não passam por fuso. */
 export const formatDate = (date: string) => date.split('-').reverse().join('/')
-export const formatCompetence = (c: string) => c.split('-').reverse().join('/')
+const months = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro']
+/** "2026-01" vira "janeiro de 2026", para o meio de uma frase. */
+export const formatCompetence = (c: string) => `${months[Number(c.slice(5)) - 1] ?? c.slice(5)} de ${c.slice(0, 4)}`
+/** "Janeiro de 2026", para títulos e listas. */
+export const competenceTitle = (c: string) => formatCompetence(c).replace(/^./, (l) => l.toUpperCase())
 export const countPeople = (n: number) => `${n} ${n === 1 ? 'pessoa' : 'pessoas'}`
 export const formatTaxId = (id: string) =>
   id.length === 14 ? id.replace(/^(.{2})(.{3})(.{3})(.{4})(.{2})$/, '$1.$2.$3/$4-$5') : id.length === 11 ? id.replace(/^(.{3})(.{3})(.{3})(.{2})$/, '$1.$2.$3-$4') : id

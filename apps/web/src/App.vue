@@ -1,12 +1,15 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onBeforeUnmount, onMounted, ref } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
 import { useRouter } from 'vue-router'
+import { onSaveKey } from './lib/saving'
 
 const router = useRouter()
 const failed = ref(false)
 router.onError(() => (failed.value = true))
 const reload = () => location.reload()
+onMounted(() => window.addEventListener('keydown', onSaveKey))
+onBeforeUnmount(() => window.removeEventListener('keydown', onSaveKey))
 </script>
 
 <template>

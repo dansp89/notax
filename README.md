@@ -30,7 +30,22 @@ O navegador alerta sobre o certificado local, que é autoassinado. As migrations
 
 Ao atualizar uma instalação anterior, acrescente `APP_SECRET` ao `deployments/docker/.env`, com pelo menos 32 caracteres aleatórios. Instalações novas já o recebem do script.
 
-Guarde uma cópia do `APP_SECRET`: ele também cifra os certificados digitais da busca automática de NF-e, que não abrem sem ele.
+Guarde uma cópia do `APP_SECRET`: ele também cifra os certificados digitais da busca automática de NF-e e a senha do servidor de e-mail, que não abrem sem ele.
+
+O servidor de e-mail e os textos das mensagens são configurados em **Instalação → E-mail**, com testes de conexão e de envio. As variáveis `SMTP_*` valem enquanto nada for salvo ali. O cadastro público fica em **Instalação → Acesso**.
+
+## Demonstração
+
+```bash
+scripts/demo.sh criar      # cria contas, workspaces, notas, meses e links fictícios
+scripts/demo.sh ver        # mostra se existe e o que contém
+scripts/demo.sh recriar    # apaga e cria de novo, com as datas de hoje
+scripts/demo.sh apagar     # apaga tudo do demo, e só dele
+```
+
+`criar` mostra as contas e uma senha sorteada; `--senha` define outra. As contas usam o domínio reservado `demo.notax.example`, nenhuma administra a instalação, e nada é enviado à SEFAZ nem por e-mail. O certificado digital fica de fora, porque um fictício não funciona.
+
+`apagar` para se uma conta real tiver incluído notas em um workspace do demo; `--forcar` as apaga também. Dados de workspaces reais nunca são apagados.
 
 ## Desenvolver
 

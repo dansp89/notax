@@ -1,4 +1,4 @@
-// Package platform reúne o que só a conta develop faz: administrar a instalação.
+// Package platform reúne o que só a develop e os superadministradores fazem: administrar a instalação.
 package platform
 
 import (
@@ -17,6 +17,7 @@ import (
 	"notax/api/internal/authentication"
 	"notax/api/internal/core/apperr"
 	"notax/api/internal/core/identity"
+	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/settings"
 	"notax/api/internal/workspace"
@@ -43,12 +44,12 @@ type service struct {
 	auth *authentication.Service
 }
 
-func Routes(pool *pgxpool.Pool, auth *authentication.Service, handle func(string, http.HandlerFunc)) {
+func Routes(pool *pgxpool.Pool, auth *authentication.Service, mail *email.Service, handle func(string, http.HandlerFunc)) {
 	s := service{pool, auth}
-	develop := func(h func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error)) http.HandlerFunc {
+	admin := func(h adminHandler) http.HandlerFunc {
 		return auth.Require(func(w http.ResponseWriter, r *http.Request) error {
 			u := authentication.PrincipalFrom(r.Context()).User
-			if u.SystemRole == nil || *u.SystemRole != authentication.SystemRoleDevelop {
+			if u.SystemRole == nil {
 				return apperr.Forbidden()
 			}
 			out, err := h(w, r, u.ID)
@@ -58,10 +59,11 @@ func Routes(pool *pgxpool.Pool, auth *authentication.Service, handle func(string
 			return httpx.WriteJSON(w, http.StatusOK, out)
 		})
 	}
-	handle("GET /platform/settings", develop(func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
+	emailRoutes(mail, func(pattern string, h adminHandler) { handle(pattern, admin(h)) })
+	handle("GET /platform/settings", admin(func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
 		return s.settings(r.Context())
 	}))
-	handle("PATCH /platform/settings", develop(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+	handle("PATCH /platform/settings", admin(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		var in struct {
 			Values map[string]json.RawMessage `json:"values"`
 		}
@@ -73,7 +75,7 @@ func Routes(pool *pgxpool.Pool, auth *authentication.Service, handle func(string
 		}
 		return s.settings(r.Context())
 	}))
-	handle("GET /platform/users", develop(func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
+	handle("GET /platform/users", admin(func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
 		page, err := httpx.ParsePage(r)
 		if err != nil {
 			return nil, err
@@ -81,21 +83,21 @@ func Routes(pool *pgxpool.Pool, auth *authentication.Service, handle func(string
 		q := r.URL.Query()
 		return s.users(r.Context(), page, strings.TrimSpace(q.Get("q")), q.Get("status"))
 	}))
-	handle("POST /platform/users", develop(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+	handle("POST /platform/users", admin(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		var in newUser
 		if err := httpx.DecodeJSON(w, r, &in); err != nil {
 			return nil, err
 		}
 		return s.create(r.Context(), actor, in)
 	}))
-	handle("GET /platform/users/{id}", develop(func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
+	handle("GET /platform/users/{id}", admin(func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
 		id, err := httpx.PathID(r, "id")
 		if err != nil {
 			return nil, err
 		}
 		return s.user(r.Context(), id)
 	}))
-	handle("PATCH /platform/users/{id}", develop(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+	handle("PATCH /platform/users/{id}", admin(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		id, err := httpx.PathID(r, "id")
 		if err != nil {
 			return nil, err
@@ -109,7 +111,20 @@ func Routes(pool *pgxpool.Pool, auth *authentication.Service, handle func(string
 			return "user.updated", map[string]any{"emailChanged": emailChanged}, err
 		})
 	}))
-	handle("POST /platform/users/{id}/password", develop(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+	handle("PUT /platform/users/{id}/super-admin", admin(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return nil, err
+		}
+		var in struct {
+			Enabled bool `json:"enabled"`
+		}
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return nil, err
+		}
+		return s.setSuperAdmin(r.Context(), actor, id, in.Enabled)
+	}))
+	handle("POST /platform/users/{id}/password", admin(func(w http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		id, err := httpx.PathID(r, "id")
 		if err != nil {
 			return nil, err
@@ -124,7 +139,7 @@ func Routes(pool *pgxpool.Pool, auth *authentication.Service, handle func(string
 			return "user.password_set", nil, s.auth.SetPassword(r.Context(), tx, id, u.Email, in.Password)
 		})
 	}))
-	handle("POST /platform/users/{id}/access-link", develop(func(_ http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+	handle("POST /platform/users/{id}/access-link", admin(func(_ http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 		id, err := httpx.PathID(r, "id")
 		if err != nil {
 			return nil, err
@@ -132,7 +147,7 @@ func Routes(pool *pgxpool.Pool, auth *authentication.Service, handle func(string
 		return s.sendAccessLink(r.Context(), actor, id)
 	}))
 	suspend := func(suspended bool) http.HandlerFunc {
-		return develop(func(_ http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
+		return admin(func(_ http.ResponseWriter, r *http.Request, actor identity.ID) (any, error) {
 			id, err := httpx.PathID(r, "id")
 			if err != nil {
 				return nil, err
@@ -192,6 +207,40 @@ func (s service) users(ctx context.Context, page httpx.Page, search, status stri
 	return httpx.NewList(items, page, func(u User) identity.ID { return u.ID }), err
 }
 
+// protect impede que alguém assuma ou derrube uma conta igual ou superior à sua: a
+// develop só muda no próprio perfil, e um superadministrador, só pela develop.
+func protect(ctx context.Context, tx pgx.Tx, actor identity.ID, target *string) error {
+	if target == nil {
+		return nil
+	}
+	if *target == authentication.SystemRoleDevelop {
+		return apperr.New(apperr.KindForbidden, "DEVELOP_PROTECTED", "A conta develop só é alterada no próprio perfil e não pode ser suspensa.")
+	}
+	return requireDevelop(ctx, tx, actor)
+}
+
+func requireDevelop(ctx context.Context, tx pgx.Tx, actor identity.ID) error {
+	var ok bool
+	if err := tx.QueryRow(ctx, `SELECT system_role IS NOT DISTINCT FROM 'develop' FROM users WHERE id = $1`, actor).Scan(&ok); err != nil {
+		return err
+	}
+	if !ok {
+		return apperr.New(apperr.KindForbidden, "DEVELOP_REQUIRED", "Só a conta develop altera superadministradores.")
+	}
+	return nil
+}
+
+// setSuperAdmin concede ou retira o alcance de toda a instalação.
+func (s service) setSuperAdmin(ctx context.Context, actor, id identity.ID, enabled bool) (User, error) {
+	return s.manage(ctx, actor, id, func(tx pgx.Tx, _ User) (string, map[string]any, error) {
+		if err := requireDevelop(ctx, tx, actor); err != nil {
+			return "", nil, err
+		}
+		_, err := tx.Exec(ctx, `UPDATE users SET system_role = CASE WHEN $2 THEN 'super_admin' END, updated_at = now() WHERE id = $1`, id, enabled)
+		return "user.super_admin_changed", map[string]any{"enabled": enabled}, err
+	})
+}
+
 // suspend encerra as sessões na hora. Os dados da pessoa não são alterados.
 func (s service) suspend(ctx context.Context, actor, id identity.ID, suspended bool) (User, error) {
 	var out User
@@ -205,8 +254,8 @@ func (s service) suspend(ctx context.Context, actor, id identity.ID, suspended b
 		if err != nil {
 			return err
 		}
-		if role != nil {
-			return apperr.New(apperr.KindForbidden, "DEVELOP_PROTECTED", "A conta develop não pode ser suspensa.")
+		if err := protect(ctx, tx, actor, role); err != nil {
+			return err
 		}
 		if before != suspended {
 			action := "user.reactivated"
@@ -278,6 +327,9 @@ func (s service) sendAccessLink(ctx context.Context, actor, id identity.ID) (Use
 		if out, err = getUser(ctx, tx, id); err != nil {
 			return err
 		}
+		if err := protect(ctx, tx, actor, out.SystemRole); err != nil {
+			return err
+		}
 		if out.SuspendedAt != nil {
 			return apperr.New(apperr.KindConflict, "ACCOUNT_SUSPENDED", "Reative a conta antes de enviar o link.")
 		}
@@ -331,8 +383,8 @@ func (s service) manage(ctx context.Context, actor, id identity.ID, change func(
 		if err != nil {
 			return err
 		}
-		if u.SystemRole != nil {
-			return apperr.New(apperr.KindForbidden, "DEVELOP_PROTECTED", "A conta develop só é alterada no próprio perfil.")
+		if err := protect(ctx, tx, actor, u.SystemRole); err != nil {
+			return err
 		}
 		action, meta, err := change(tx, u)
 		if err != nil {

@@ -25,6 +25,7 @@ import (
 	"notax/api/internal/core/identity"
 	"notax/api/internal/infrastructure/config"
 	"notax/api/internal/infrastructure/database"
+	"notax/api/internal/infrastructure/mailer"
 	"notax/api/internal/infrastructure/storage"
 )
 
@@ -34,15 +35,29 @@ type fakeMail struct {
 	mu   sync.Mutex
 	sent map[string][]string
 	fail bool
+
+	server config.SMTP
+	last   mailer.Message
 }
 
-func (m *fakeMail) Send(_ context.Context, to, _, body string) error {
+func (m *fakeMail) Send(_ context.Context, server config.SMTP, to string, msg mailer.Message) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	m.server, m.last = server, msg
 	if m.fail {
 		return errors.New("SMTP fora do ar")
 	}
-	m.sent[to] = append(m.sent[to], body)
+	m.sent[to] = append(m.sent[to], msg.Text)
+	return nil
+}
+
+func (m *fakeMail) Check(_ context.Context, server config.SMTP) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.server = server
+	if m.fail {
+		return &mailer.Failure{Message: "Não foi possível conectar.", Err: errors.New("fora do ar")}
+	}
 	return nil
 }
 
@@ -454,15 +469,18 @@ func TestRoles(t *testing.T) {
 	owner.expect(400, "VALIDATION_FAILED", add(owner, admin.email, "root"))
 	owner.expect(201, "", add(owner, admin.email, "admin"))
 	owner.expect(409, "ALREADY_MEMBER", add(owner, admin.email, "member"))
-	admin.expect(403, "OWNER_REQUIRED", add(admin, viewer.email, "owner"))
-	viewerID := admin.expect(201, "", add(admin, viewer.email, "viewer")).str("id")
+	// Só o proprietário define quem acessa.
+	admin.expect(403, "FORBIDDEN", add(admin, viewer.email, "viewer"))
+	viewerID := owner.expect(201, "", add(owner, viewer.email, "viewer")).str("id")
+	admin.expect(403, "FORBIDDEN", admin.do("PATCH", members+"/"+viewerID, m{"role": "member"}))
+	admin.expect(200, "", admin.do("GET", members, nil))
 
 	viewer.expect(200, "", viewer.do("GET", members, nil))
 	viewer.expect(403, "FORBIDDEN", viewer.do("PATCH", "/workspaces/"+owner.workspace(), m{"name": "X"}))
 	viewer.expect(403, "FORBIDDEN", viewer.do("PATCH", members+"/"+viewerID, m{"role": "admin"}))
 	viewer.expect(403, "FORBIDDEN", viewer.do("DELETE", members+"/"+ownerID, nil))
-	admin.expect(403, "OWNER_REQUIRED", admin.do("DELETE", members+"/"+ownerID, nil))
-	admin.expect(403, "OWNER_REQUIRED", admin.do("PATCH", members+"/"+ownerID, m{"role": "viewer"}))
+	admin.expect(403, "FORBIDDEN", admin.do("DELETE", members+"/"+ownerID, nil))
+	admin.expect(403, "FORBIDDEN", admin.do("PATCH", members+"/"+ownerID, m{"role": "viewer"}))
 	owner.expect(409, "LAST_OWNER", owner.do("PATCH", members+"/"+ownerID, m{"role": "viewer"}))
 	owner.expect(409, "LAST_OWNER", owner.do("DELETE", members+"/"+ownerID, nil))
 	viewer.expect(204, "", viewer.do("DELETE", members+"/"+viewerID, nil))

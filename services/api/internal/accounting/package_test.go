@@ -84,9 +84,27 @@ func sampleNote(items int) documents.Detail {
 }
 
 func TestNotePDF(t *testing.T) {
+	options := defaultPDFOptions()
+	options.workspace = "Restaurante Fictício"
+	side := options.side(sampleNote(1))(2)
+	if len(side) != 2 || side[0] != "Restaurante Fictício  ·  NFC-e nº 122996, série 122996  ·  Mercadinho Fictício  ·  11.222.333/0001-81  ·  12/09/2026  ·  R$ 1.614,41" || !strings.HasSuffix(side[1], "Folha 2 de {nb}") {
+		t.Errorf("%q", side)
+	}
+	off := PDFOptions{}
+	if off.footer("padrão") != "" || off.side(sampleNote(1)) != nil || options.footer("padrão") != "padrão" {
+		t.Error("opções desligadas")
+	}
+	if _, err := NotePDF(sampleNote(1), off, time.Now()); err != nil {
+		t.Error(err)
+	}
 	for _, d := range []documents.Detail{sampleNote(60), sampleNote(0), {Summary: documents.Summary{Model: "65", Competence: "2026-09"}}} {
-		out, err := notePDF(d, time.Now())
+		out, err := NotePDF(d, options, time.Now())
 		if err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) {
+			t.Fatal(err)
+		}
+	}
+	for _, d := range []documents.Detail{sampleNote(150), sampleNote(1)} {
+		if out, err := SEFAZPDF(d, options, time.Now()); err != nil || !bytes.HasPrefix(out, []byte("%PDF-")) {
 			t.Fatal(err)
 		}
 	}
@@ -101,7 +119,7 @@ func TestNotePDF(t *testing.T) {
 		m := manifest{PackageID: identity.New(), Version: 1, Competence: "2026-09", GeneratedAt: time.Now(), GeneratedBy: "Pessoa Teste", Workspace: manifestWorkspace{Name: "Restaurante Fictício"},
 			Summary: Summary{TotalAmount: "1614.41", DocumentCount: 2, CompleteCount: 2, ItemCount: 63, Issuers: []Issuer{{Name: a.IssuerName, TaxID: a.IssuerTaxID, DocumentCount: 2, TotalAmount: "1614.41"}},
 				Taxes: []TaxTotal{{"ICMS", "120.00"}}, Pending: []PendingCount{{PendingCancelled, 1}}}}
-		for name, f := range map[string]func() ([]byte, error){"nota": func() ([]byte, error) { return notePDF(a, time.Now()) }, "cancelada": func() ([]byte, error) { return notePDF(c, time.Now()) },
+		for name, f := range map[string]func() ([]byte, error){"nota": func() ([]byte, error) { return NotePDF(a, options, time.Now()) }, "sefaz": func() ([]byte, error) { return SEFAZPDF(a, options, time.Now()) }, "cancelada": func() ([]byte, error) { return NotePDF(c, options, time.Now()) },
 			"resumo": func() ([]byte, error) { return summaryPDF(m, []documents.Summary{a.Summary, c.Summary}) }} {
 			out, err := f()
 			if err != nil {

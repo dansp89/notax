@@ -6,16 +6,16 @@ import ListSection from '../../components/ListSection.vue'
 import PageIntro from '../../components/PageIntro.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import type { FiscalPeriod } from '../../lib/api'
-import { countNotes, formatCompetence, formatMoney } from '../../lib/labels'
+import { countNotes, competenceTitle, formatMoney } from '../../lib/labels'
 import { usePagedList } from '../../lib/usePagedList'
 
 const { items, cursor, state, reload, more } = usePagedList<FiscalPeriod>(() => '/fiscal-periods')
 onMounted(reload)
-/** O que pede ação vem antes. */
+/** O que pede ação vem antes. Um mês aberto que ficou sem notas não aparece. */
 const groups = computed(() =>
   [
     { title: 'Fechados, com notas novas', items: items.value.filter((p) => p.changedAfterClosing), pill: 'Refazer', tone: 'danger' as const },
-    { title: 'Abertos', items: items.value.filter((p) => p.status === 'open' && !p.changedAfterClosing), pill: 'Aberto', tone: 'neutral' as const },
+    { title: 'Abertos', items: items.value.filter((p) => p.status === 'open' && p.documentCount), pill: 'Aberto', tone: 'neutral' as const },
     { title: 'Fechados', items: items.value.filter((p) => p.status === 'closed' && !p.changedAfterClosing), pill: 'Fechado', tone: 'brand' as const },
   ].filter((g) => g.items.length),
 )
@@ -25,7 +25,7 @@ const groups = computed(() =>
   <div class="grid grid-cols-1 gap-5">
     <PageIntro text="Confira as notas de cada mês e feche-o para gerar o pacote do contador." />
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
-    <UiAlert v-if="state.loaded && !items.length && !state.error">
+    <UiAlert v-if="state.loaded && !groups.length && !cursor && !state.error">
       Os meses aparecem aqui quando há notas.
       <RouterLink :to="{ name: 'capture' }" class="font-medium text-brand underline">Capturar a primeira</RouterLink>
     </UiAlert>
@@ -36,7 +36,7 @@ const groups = computed(() =>
           class="flex min-h-18 items-center gap-4 px-4 py-3 transition active:bg-line/40 hover:bg-line/25 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-brand"
         >
           <span class="min-w-0 flex-1">
-            <span class="block font-semibold tabular-nums">{{ formatCompetence(p.competence) }}</span>
+            <span class="block font-semibold tabular-nums">{{ competenceTitle(p.competence) }}</span>
             <span class="block text-sm text-muted">{{ countNotes(p.documentCount) }}</span>
           </span>
           <span class="flex flex-col items-end gap-1">

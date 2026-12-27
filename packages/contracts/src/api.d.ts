@@ -176,6 +176,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/me/avatar/gravatar": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Usar a foto do Gravatar
+         * @description Copia a foto pública ligada ao e-mail da conta. O Gravatar recebe só o hash do e-mail, e a foto passa a ser
+         *     guardada no NotaX: trocas posteriores no Gravatar não chegam sozinhas.
+         */
+        post: operations["useGravatar"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/email-change/confirm": {
         parameters: {
             query?: never;
@@ -518,8 +539,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * Enviar chave e CAPTCHA ao formulário da SEFAZ-AM
-         * @description Faz o POST oficial com `txtChaveAcessoNFe`, `txtCodigoImpresso` e `fase=1`, preservando os cookies do desafio. Devolve o corpo e o tipo de conteúdo da resposta da SEFAZ.
+         * Consultar uma nota pela chave na SEFAZ-AM
+         * @description Envia a chave e o código que a pessoa leu na imagem, confere a nota devolvida e a grava com os itens. Cada sessão vale
+         *     para um envio. Exige a configuração global `nfce.sefaz_lookup`. Uma nota já completa não é alterada.
          */
         post: operations["submitSefazNfceConsultation"];
         delete?: never;
@@ -648,6 +670,26 @@ export interface paths {
          *     acompanhe `lookup.status`. Exige a configuração global `nfce.sefaz_lookup`.
          */
         post: operations["retryNfceLookup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/nfce/documents/{id}/pdf": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Gerar o PDF da nota
+         * @description Cópia para leitura, igual à do pacote do mês. Não substitui o XML nem o DANFE.
+         */
+        get: operations["getNfcePdf"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -801,6 +843,29 @@ export interface paths {
          * @description Os pacotes gerados não mudam. O próximo fechamento cria outra versão. Restrito a proprietários e administradores.
          */
         post: operations["reopenFiscalPeriod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting/pdf-options": {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar as opções dos PDF das notas */
+        get: operations["getPdfOptions"];
+        /**
+         * Alterar as opções dos PDF das notas
+         * @description Vale para os dois layouts, na tela e nos próximos pacotes. Restrito a proprietários e administradores.
+         */
+        put: operations["setPdfOptions"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1142,6 +1207,128 @@ export interface paths {
         patch: operations["updatePlatformSettings"];
         trace?: never;
     };
+    "/platform/email/server": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar o servidor de e-mail
+         * @description A senha nunca é devolvida.
+         */
+        get: operations["getEmailServer"];
+        /**
+         * Configurar o servidor de e-mail
+         * @description Sem password, a senha guardada é mantida, desde que servidor, porta e usuário não mudem.
+         */
+        put: operations["updateEmailServer"];
+        post?: never;
+        /** Voltar às variáveis de ambiente */
+        delete: operations["deleteEmailServer"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/email/test-connection": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Testar a conexão
+         * @description Conecta e autentica, sem enviar nada nem gravar. Sem server, testa o que está em uso.
+         */
+        post: operations["testEmailConnection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/email/test-message": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Enviar uma mensagem de teste
+         * @description Usa dados de exemplo e não grava nada. Sem template, envia uma mensagem simples.
+         */
+        post: operations["sendTestEmail"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/email/templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar os modelos de e-mail */
+        get: operations["listEmailTemplates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/email/templates/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Alterar um modelo
+         * @description Gravar o texto padrão desfaz a alteração.
+         */
+        put: operations["updateEmailTemplate"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/email/templates/{key}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ver como o modelo fica
+         * @description Usa dados de exemplo e aceita um texto incompleto.
+         */
+        post: operations["previewEmailTemplate"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/platform/users": {
         parameters: {
             query?: never;
@@ -1185,6 +1372,27 @@ export interface paths {
          * @description O endereço antigo é avisado. Não se aplica à conta develop.
          */
         patch: operations["updatePlatformUser"];
+        trace?: never;
+    };
+    "/platform/users/{id}/super-admin": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Tornar uma pessoa superadministradora, ou deixar de ser
+         * @description O superadministrador acessa todos os workspaces, as contas e a instalação, como a develop. Só a conta develop
+         *     concede, retira ou altera contas com esse papel.
+         */
+        put: operations["setPlatformUserSuperAdmin"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/platform/users/{id}/password": {
@@ -1411,7 +1619,7 @@ export interface components {
              * @description Papel na instalação.
              * @enum {string|null}
              */
-            systemRole: "develop" | null;
+            systemRole: "develop" | "super_admin" | null;
             /** @description Muda a cada troca de foto. Nulo quando não há foto. */
             avatarId: string | null;
         };
@@ -1579,6 +1787,15 @@ export interface components {
             pageUrl: string | null;
             /** @description Consulta à página oficial. Nulo quando nunca houve. */
             lookup: components["schemas"]["DocumentLookup"] | null;
+        };
+        PdfOptions: {
+            /** @description Mostra o texto do rodapé. O número da página aparece sempre. */
+            footer: boolean;
+            /** @description Vazio usa o texto padrão de cada layout. */
+            footerText: string;
+            /** @description Escreve os dados da nota na lateral de cada folha, para o caso de se separarem. */
+            side: boolean;
+            sideFields: ("workspace" | "note" | "issuer" | "taxId" | "date" | "total" | "accessKey" | "sheet")[];
         };
         DocumentLookup: {
             /** @enum {string} */
@@ -1955,13 +2172,67 @@ export interface components {
             min: number | null;
             max: number | null;
         };
+        EmailServer: {
+            /**
+             * @description environment: variáveis SMTP_* da instalação.
+             * @enum {string}
+             */
+            source: "custom" | "environment";
+            host: string;
+            port: number;
+            /** @enum {string} */
+            security: "starttls" | "tls" | "none";
+            username: string;
+            passwordSet: boolean;
+            fromName: string;
+            fromEmail: string;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
+        EmailServerInput: {
+            host: string;
+            port: number;
+            /** @enum {string} */
+            security: "starttls" | "tls" | "none";
+            /** @description Vazio quando o servidor não pede autenticação. */
+            username?: string;
+            password?: string;
+            fromName: string;
+            /** Format: email */
+            fromEmail: string;
+        };
+        EmailTemplateContent: {
+            subject: string;
+            /** @description Texto simples. {nome} recebe o valor da variável. */
+            body: string;
+        };
+        EmailTemplateTest: components["schemas"]["EmailTemplateContent"] & {
+            key: string;
+        };
+        EmailTemplate: components["schemas"]["EmailTemplateContent"] & {
+            key: string;
+            label: string;
+            /** @description Quando a mensagem é enviada. */
+            when: string;
+            variables: {
+                name: string;
+                label: string;
+                required: boolean;
+            }[];
+            default: components["schemas"]["EmailTemplateContent"];
+            /**
+             * Format: date-time
+             * @description Nulo no texto padrão.
+             */
+            updatedAt: string | null;
+        };
         PlatformUser: {
             id: components["schemas"]["Ulid"];
             name: string;
             email: string;
             emailVerified: boolean;
             /** @enum {string|null} */
-            systemRole: "develop" | null;
+            systemRole: "develop" | "super_admin" | null;
             workspaceCount: number;
             /** Format: date-time */
             createdAt: string;
@@ -2315,6 +2586,27 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    useGravatar: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Usuário atualizado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -2961,21 +3253,15 @@ export interface operations {
             content: {
                 "application/json": {
                     sessionId: string;
+                    /** @description 44 caracteres */
                     accessKey: string;
                     captcha: string;
                 };
             };
         };
         responses: {
-            /** @description Resposta original do formulário da SEFAZ */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "text/html": string;
-                };
-            };
+            200: components["responses"]["Capture"];
+            201: components["responses"]["Capture"];
             default: components["responses"]["Error"];
         };
     };
@@ -3201,6 +3487,34 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DocumentDetail"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getNfcePdf: {
+        parameters: {
+            query?: {
+                /** @description Desenho do arquivo, com o mesmo conteúdo. `sefaz` segue a página de consulta e exige uma NFC-e com itens. */
+                layout?: "notax" | "sefaz";
+            };
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description PDF com os dados atuais da nota */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
                 };
             };
             default: components["responses"]["Error"];
@@ -3452,6 +3766,56 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getPdfOptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Opções do workspace */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfOptions"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setPdfOptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PdfOptions"];
+            };
+        };
+        responses: {
+            /** @description Opções do workspace */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PdfOptions"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listAccountingPackages: {
         parameters: {
             query?: {
@@ -3510,7 +3874,13 @@ export interface operations {
     };
     downloadAccountingPackage: {
         parameters: {
-            query?: never;
+            query?: {
+                /**
+                 * @description Layout dos PDF das notas. Em `sefaz`, uma nota sem itens mantém o PDF do NotaX. O manifest.json descreve
+                 *     só os arquivos entregues, e o hash do pacote vale para `both`.
+                 */
+                format?: "both" | "notax" | "sefaz";
+            };
             header: {
                 "X-Workspace-Id": components["parameters"]["WorkspaceId"];
             };
@@ -3942,6 +4312,216 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getEmailServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Servidor em uso */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailServer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateEmailServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailServerInput"];
+            };
+        };
+        responses: {
+            /** @description Servidor em uso */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailServer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteEmailServer: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Servidor em uso */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EmailServer"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    testEmailConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    server?: components["schemas"]["EmailServerInput"];
+                };
+            };
+        };
+        responses: {
+            /** @description Conexão aceita */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    sendTestEmail: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** Format: email */
+                    to: string;
+                    server?: components["schemas"]["EmailServerInput"];
+                    template?: components["schemas"]["EmailTemplateTest"];
+                };
+            };
+        };
+        responses: {
+            /** @description Mensagem aceita pelo servidor */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ok: boolean;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    listEmailTemplates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Modelos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["EmailTemplate"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateEmailTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailTemplateContent"];
+            };
+        };
+        responses: {
+            /** @description Todos os modelos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["EmailTemplate"][];
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    previewEmailTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["EmailTemplateContent"];
+            };
+        };
+        responses: {
+            /** @description Mensagem montada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        subject: string;
+                        html: string;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listPlatformUsers: {
         parameters: {
             query?: {
@@ -4045,6 +4625,35 @@ export interface operations {
                     name: string;
                     /** Format: email */
                     email: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Conta alterada */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PlatformUser"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    setPlatformUserSuperAdmin: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    enabled: boolean;
                 };
             };
         };

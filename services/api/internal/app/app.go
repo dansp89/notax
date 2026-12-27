@@ -16,6 +16,7 @@ import (
 	audittransport "notax/api/internal/audit/transport"
 	"notax/api/internal/authentication"
 	"notax/api/internal/core/apperr"
+	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/config"
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/httpx"
@@ -44,8 +45,9 @@ type App struct {
 	pool         *pgxpool.Pool
 }
 
-func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, mail mailer.Mailer, files storage.FileStorage, pages application.PageFetcher, national nfe.SEFAZ) (*App, error) {
+func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, smtp mailer.Mailer, files storage.FileStorage, pages application.PageFetcher, national nfe.SEFAZ) (*App, error) {
 	limiter := ratelimit.New(cache)
+	mail := email.NewService(pool, limiter, smtp, cfg)
 	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, workspace.CreateInitial)
 	if err != nil {
 		return nil, err
@@ -70,7 +72,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	workspaces.Routes(handle, auth.Require)
 	packages.Routes(handle, auth.Require)
 	shares.Routes(handle, auth.Require)
-	platform.Routes(pool, auth, handle)
+	platform.Routes(pool, auth, mail, handle)
 	audittransport.Routes(pool, handle, auth.Require)
 	transport.Routes(notes, handle, auth.Require)
 	nfetransport.Routes(distribution, handle, auth.Require)

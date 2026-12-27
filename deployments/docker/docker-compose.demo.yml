@@ -1,0 +1,9 @@
+# Usado por scripts/demo.sh: roda uma vez e sai. Tem imagem própria, para não
+# trocar a da API em uso.
+services:
+  demo:
+    extends: { file: docker-compose.yml, service: api }
+    entrypoint: ["/server", "demo"]
+    restart: "no"
+    healthcheck: { disable: true }
+    networks: !override [data]

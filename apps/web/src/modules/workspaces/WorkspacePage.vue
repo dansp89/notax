@@ -11,6 +11,7 @@ import GeneralCard from './GeneralCard.vue'
 
 const MembersCard = defineAsyncComponent(() => import('../users/MembersCard.vue'))
 const DistributionCard = defineAsyncComponent(() => import('./DistributionCard.vue'))
+const PdfOptionsCard = defineAsyncComponent(() => import('./PdfOptionsCard.vue'))
 const AuditList = defineAsyncComponent(() => import('../audit/AuditList.vue'))
 
 const props = defineProps<{ id: string; tab?: string }>()
@@ -23,6 +24,7 @@ const panels = computed<Panel[]>(() => {
     ...(['owner', 'admin'].includes(workspace.value?.role ?? '')
       ? [
           { id: 'busca', label: 'Busca automática', cards: [{ is: DistributionCard, props: own }] },
+          { id: 'pdf', label: 'PDF', cards: [{ is: PdfOptionsCard, props: own }] },
           { id: 'auditoria', label: 'Auditoria', cards: [{ is: AuditList, props: own }] },
         ]
       : []),

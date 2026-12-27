@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, reactive, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { UiAlert, UiButton, UiCombobox, UiInput } from '@notax/ui'
 import IconButton from '../../components/IconButton.vue'
 import ListGroup from '../../components/ListGroup.vue'
-import type { DocumentSummary } from '../../lib/api'
-import { formatCompetence, issuerLabel } from '../../lib/labels'
+import { api, type DocumentSummary, type FiscalPeriod } from '../../lib/api'
+import { competenceTitle, issuerLabel } from '../../lib/labels'
 import { workspace } from '../../lib/session'
 import { usePagedList } from '../../lib/usePagedList'
 import DocumentRow from './DocumentRow.vue'
@@ -27,6 +27,7 @@ const canDelete = computed(() => workspace.value && workspace.value.role !== 'vi
 async function remove(d: DocumentSummary) {
   if (!(await removeDocument(d))) return
   items.value = items.value.filter((x) => x.id !== d.id)
+  void loadMonths()
   if (!items.value.length) await reload()
 }
 
@@ -36,14 +37,16 @@ const statuses = [
   { value: 'retrieved', label: 'Completas, sem revisão' },
   { value: 'reviewed', label: 'Revisadas' },
 ]
+/** Só os meses que têm notas. Sem a lista, os outros filtros continuam funcionando. */
+const months = ref<string[]>([])
+async function loadMonths() {
+  const list = await api<{ items: FiscalPeriod[] }>('GET', '/fiscal-periods?limit=100').catch(() => undefined)
+  if (list) months.value = list.items.filter((p) => p.documentCount).map((p) => p.competence)
+}
+onMounted(loadMonths)
 const competences = computed(() => {
-  const now = new Date()
-  const months = Array.from({ length: 24 }, (_, i) => {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-  })
-  if (filters.competence && !months.includes(filters.competence)) months.push(filters.competence)
-  return [{ value: '', label: 'Todos' }, ...months.map((m) => ({ value: m, label: formatCompetence(m) }))]
+  const all = !filters.competence || months.value.includes(filters.competence) ? months.value : [...months.value, filters.competence]
+  return [{ value: '', label: 'Todos' }, ...all.map((m) => ({ value: m, label: competenceTitle(m) }))]
 })
 
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -81,7 +84,7 @@ const clear = () => Object.assign(filters, { q: '', competence: '', status: '' }
     <ListGroup v-if="items.length" tag="ul" :aria-busy="state.busy">
       <li v-for="d in items" :key="d.id" class="flex items-center">
         <DocumentRow :document="d" class="min-w-0 flex-1" />
-        <IconButton v-if="canDelete" icon="trash" :label="`Apagar ${issuerLabel(d)}, nº ${d.number}`" class="mr-2 text-danger" @click="remove(d)" />
+        <IconButton v-if="canDelete" icon="trash" :label="`Apagar ${issuerLabel(d)}, nº ${d.number}`" tone="danger" class="mr-2" @click="remove(d)" />
       </li>
     </ListGroup>
     <UiButton v-if="cursor || (state.error && !state.loaded)" variant="secondary" class="justify-self-start" :busy="state.busy" @click="state.loaded ? more() : reload()">

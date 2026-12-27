@@ -4,8 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -14,6 +14,7 @@ import (
 	"notax/api/internal/core/apperr"
 	"notax/api/internal/core/identity"
 	"notax/api/internal/core/secret"
+	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/jobs"
@@ -187,12 +188,12 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 		if err != nil {
 			return err
 		}
-		var email, competence string
+		var to, competence string
 		err = pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
 			if err := tx.QueryRow(ctx, `
 				SELECT l.recipient_email, p.competence FROM share_links l
 				JOIN accounting_packages k ON k.id = l.package_id JOIN fiscal_periods p ON p.id = k.period_id
-				WHERE l.id = $1 AND l.revoked_at IS NULL AND l.expires_at > now() FOR UPDATE OF l`, p.ShareID).Scan(&email, &competence); err != nil {
+				WHERE l.id = $1 AND l.revoked_at IS NULL AND l.expires_at > now() FOR UPDATE OF l`, p.ShareID).Scan(&to, &competence); err != nil {
 				return err
 			}
 			if _, err := tx.Exec(ctx, `UPDATE share_otps SET consumed_at = now() WHERE share_id = $1 AND consumed_at IS NULL`, p.ShareID); err != nil {
@@ -209,10 +210,7 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 		if err != nil {
 			return err
 		}
-		// Nada escrito por usuários entra na mensagem, para que ela não sirva a golpes.
-		return s.mail.Send(ctx, email, "Seu código de acesso do NotaX", fmt.Sprintf(
-			"Seu código para abrir o pacote contábil de %s é:\n\n%s\n\nEle vale por %d minutos. Não o informe a ninguém. Se você não pediu este código, ignore a mensagem.\n",
-			competence[5:]+"/"+competence[:4], code, minutes))
+		return s.mail.Send(ctx, to, email.ShareCode, email.Vars{"codigo": code, "mes": competence[5:] + "/" + competence[:4], "minutos": strconv.Itoa(minutes)})
 	}}
 }
 

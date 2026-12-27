@@ -1,13 +1,18 @@
 package tests
 
 import (
+	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
+	"net/http/httptest"
 	"os"
 	"strconv"
 	"strings"
 	"sync"
 	"testing"
+
+	"notax/api/internal/modules/nfce/infrastructure/sefaz"
 )
 
 type fakePages struct {
@@ -158,5 +163,106 @@ func TestLookupFailures(t *testing.T) {
 	c.expect(201, "", c.capture(ws, "qr_code", qrBase+k2+"|3|1"))
 	if e.lookups(20) != 1 || e.count(`SELECT count(*) FROM fiscal_documents WHERE data_source = 'sefaz'`) != 1 {
 		t.Error("nota não completada")
+	}
+}
+
+func (f *fakePages) StartConsultation(context.Context, string) (sefaz.Challenge, error) {
+	return sefaz.Challenge{SessionID: "s", Image: "data:image/jpeg;base64,eA==", MediaType: "image/jpeg"}, nil
+}
+
+func (f *fakePages) SubmitConsultation(context.Context, string, string, string) ([][]byte, error) {
+	p, err := f.page()
+	return [][]byte{[]byte("<html><iframe id='moldura'></iframe></html>"), p}, err
+}
+
+func TestConsultationByKeyIsSaved(t *testing.T) {
+	e := setup(t)
+	c := e.register()
+	ws, k := c.workspace(), key("13", 7, "1")
+	consult := func(key, captcha string) response {
+		return c.in(ws, "POST", "/nfce/sefaz/consultations", m{"sessionId": "s", "accessKey": key, "captcha": captcha})
+	}
+	c.expect(422, "LOOKUP_DISABLED", consult(k, "AB12"))
+	e.enableLookup()
+	c.expect(200, "", c.in(ws, "POST", "/nfce/sefaz/consultations/challenge", nil))
+	c.expect(400, "VALIDATION_FAILED", consult(k, "AB"))
+
+	// Nada é gravado quando a SEFAZ recusa, falha ou mostra outra nota.
+	e.pages.answer([]byte(`<div id="msgErro"> Código  incorreto. </div>`), nil)
+	if r := c.expect(422, "SEFAZ_REFUSED", consult(k, "AB12")); !strings.Contains(r.body["error"].(m)["message"].(string), "Código incorreto.") {
+		t.Error(r.body)
+	}
+	e.pages.answer([]byte("<p>manutenção</p>"), nil)
+	c.expect(422, "SEFAZ_UNEXPECTED_PAGE", consult(k, "AB12"))
+	e.pages.answer(sefazPage(t, key("13", 8, "1"), 8), nil)
+	c.expect(422, "SEFAZ_MISMATCH", consult(k, "AB12"))
+	e.pages.answer(nil, errors.New("fora do ar"))
+	c.expect(422, "SEFAZ_UNAVAILABLE", consult(k, "AB12"))
+	e.pages.answer(nil, sefaz.ErrSessionExpired)
+	c.expect(422, "CAPTCHA_EXPIRED", consult(k, "AB12"))
+	if n := len(c.expect(200, "", c.in(ws, "GET", "/nfce/documents", nil)).items()); n != 0 {
+		t.Fatalf("%d notas gravadas", n)
+	}
+
+	e.pages.answer(sefazPage(t, k, 7), nil)
+	id := doc(c.expect(201, "", consult(k, "AB12")).body)["id"]
+	d := c.document(ws, id).body
+	if d["dataSource"] != "sefaz" || d["fiscalStatus"] != "authorized" || d["totalAmount"] == nil || len(d["items"].([]any)) == 0 {
+		t.Errorf("%v", d)
+	}
+	// O PDF traz o texto da página; a API não expõe o consumidor.
+	pdf := func(id any) *httptest.ResponseRecorder { return c.download(ws, "/nfce/documents/"+id.(string)+"/pdf") }
+	if r := pdf(id); r.Code != 200 || r.Header().Get("Content-Type") != "application/pdf" || !bytes.HasPrefix(r.Body.Bytes(), []byte("%PDF")) || !strings.Contains(r.Header().Get("Content-Disposition"), "NFCe-7_") {
+		t.Errorf("%d %v", r.Code, r.Header())
+	}
+	if r := c.download(ws, "/nfce/documents/"+id.(string)+"/pdf?layout=sefaz"); r.Code != 200 || !strings.Contains(r.Header().Get("Content-Disposition"), "_layout-SEFAZ.pdf") {
+		t.Errorf("%d %v", r.Code, r.Header())
+	}
+	c.expect(400, "VALIDATION_FAILED", c.in(ws, "GET", "/nfce/documents/"+id.(string)+"/pdf?layout=x", nil))
+
+	options := c.expect(200, "", c.in(ws, "GET", "/accounting/pdf-options", nil)).body
+	if options["footer"] != true || options["side"] != true || len(options["sideFields"].([]any)) != 8 {
+		t.Errorf("padrão: %v", options)
+	}
+	before := pdf(id).Body.Len()
+	set := func(o m) response { return c.in(ws, "PUT", "/accounting/pdf-options", o) }
+	c.expect(400, "VALIDATION_FAILED", set(m{"footer": true, "side": true, "sideFields": []string{}}))
+	c.expect(400, "VALIDATION_FAILED", set(m{"footer": true, "side": true, "sideFields": []string{"x"}}))
+	c.expect(400, "VALIDATION_FAILED", set(m{"footer": true, "footerText": strings.Repeat("a", 161)}))
+	c.expect(200, "", set(m{"footer": false, "side": false, "sideFields": []string{"sheet", "note"}}))
+	if o := c.expect(200, "", c.in(ws, "GET", "/accounting/pdf-options", nil)).body; o["footer"] != false || o["side"] != false || o["sideFields"].([]any)[0] != "note" {
+		t.Errorf("%v", o)
+	}
+	if after := pdf(id).Body.Len(); after >= before {
+		t.Errorf("o PDF não mudou: %d e %d bytes", before, after)
+	}
+	other := e.register()
+	other.expect(404, "NOT_FOUND", other.in(ws, "GET", "/accounting/pdf-options", nil))
+	if raw, _ := json.Marshal(d); strings.Contains(string(raw), "000.000.001-91") {
+		t.Error("consumidor exposto na API")
+	}
+	stored := func() (n int) {
+		if err := e.pool.QueryRow(context.Background(), `SELECT count(*) FROM fiscal_documents WHERE receipt->'sections' IS NOT NULL`).Scan(&n); err != nil {
+			t.Fatal(err)
+		}
+		return n
+	}
+	// Uma nota antiga, sem o texto, é completada por uma nova consulta.
+	e.exec(`UPDATE fiscal_documents SET receipt = NULL`)
+	defer func() {
+		if n := stored(); n != 2 {
+			t.Errorf("%d notas com o texto da página", n)
+		}
+	}()
+	if r := c.expect(200, "", consult(k, "AB12")); r.str("outcome") != "duplicate" {
+		t.Error(r.body)
+	}
+
+	// Uma nota só identificada passa a ter os itens.
+	k2 := key("13", 9, "1")
+	c.expect(201, "", c.capture(ws, "access_key", k2))
+	e.pages.answer(sefazPage(t, k2, 9), nil)
+	if r := c.expect(200, "", consult(k2, "AB12")); r.str("outcome") != "completed" || doc(r.body)["dataSource"] != "sefaz" {
+		t.Error(r.body)
 	}
 }

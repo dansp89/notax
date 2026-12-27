@@ -277,6 +277,9 @@ func (s *Service) Close(ctx context.Context, a Actor, id identity.ID, in CloseIn
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(version), 0) + 1 FROM accounting_packages WHERE period_id = $1`, id).Scan(&b.meta.Version); err != nil {
 			return err
 		}
+		if b.pdf, err = LoadPDFOptions(ctx, tx, a.WorkspaceID); err != nil {
+			return err
+		}
 		key = a.WorkspaceID.String() + "/packages/" + b.meta.PackageID.String() + ".zip"
 		size, sum, err := store(ctx, s.files, key, b.write)
 		if err != nil {
@@ -395,8 +398,8 @@ func (s *Service) getPackage(ctx context.Context, ws, id identity.ID) (Package, 
 	return p, err
 }
 
-// Download entrega o ZIP a um membro do workspace e registra na auditoria.
-func (s *Service) Download(ctx context.Context, a Actor, id identity.ID) (Package, io.ReadCloser, error) {
+// Download entrega o ZIP, no formato pedido, a um membro do workspace e registra na auditoria.
+func (s *Service) Download(ctx context.Context, a Actor, id identity.ID, format Format) (Package, io.ReadCloser, error) {
 	if err := s.require(ctx, a, authorization.AccountingRead); err != nil {
 		return Package{}, nil, err
 	}
@@ -404,8 +407,12 @@ func (s *Service) Download(ctx context.Context, a Actor, id identity.ID) (Packag
 	if err != nil {
 		return p, nil, err
 	}
+	if r, p.Size, err = format.open(r, p.Size); err != nil {
+		return p, nil, err
+	}
+	p.FileName = format.fileName(p.FileName)
 	if err := audit.Record(ctx, s.pool, audit.Entry{WorkspaceID: a.WorkspaceID, ActorID: a.UserID, Action: "package.downloaded", EntityType: "accounting_package",
-		EntityID: id, IP: httpx.Info(ctx).IP, Metadata: map[string]any{"competence": p.Competence, "packageVersion": p.Version}}); err != nil {
+		EntityID: id, IP: httpx.Info(ctx).IP, Metadata: map[string]any{"competence": p.Competence, "packageVersion": p.Version, "format": format}}); err != nil {
 		r.Close()
 		return p, nil, err
 	}

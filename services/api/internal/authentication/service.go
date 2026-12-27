@@ -5,7 +5,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"strings"
 	"time"
 
@@ -17,10 +16,10 @@ import (
 	"notax/api/internal/core/identity"
 	"notax/api/internal/core/secret"
 	"notax/api/internal/core/validation"
+	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/jobs"
-	"notax/api/internal/infrastructure/mailer"
 	"notax/api/internal/infrastructure/ratelimit"
 	"notax/api/internal/settings"
 )
@@ -37,6 +36,8 @@ const (
 
 	// SystemRoleDevelop identifica a conta que concluiu a instalação.
 	SystemRoleDevelop = "develop"
+	// SystemRoleSuperAdmin alcança o mesmo que a develop, que é quem o concede.
+	SystemRoleSuperAdmin = "super_admin"
 )
 
 var (
@@ -98,13 +99,13 @@ type WorkspaceCreator func(ctx context.Context, tx pgx.Tx, userID identity.ID, n
 type Service struct {
 	pool            *pgxpool.Pool
 	limiter         *ratelimit.Limiter
-	mail            mailer.Mailer
+	mail            *email.Service
 	appURL          string
 	createWorkspace WorkspaceCreator
 	dummyHash       string
 }
 
-func NewService(ctx context.Context, pool *pgxpool.Pool, limiter *ratelimit.Limiter, mail mailer.Mailer, appURL string, create WorkspaceCreator) (*Service, error) {
+func NewService(ctx context.Context, pool *pgxpool.Pool, limiter *ratelimit.Limiter, mail *email.Service, appURL string, create WorkspaceCreator) (*Service, error) {
 	dummy, err := hashPassword(ctx, "senha usada apenas para igualar o tempo de resposta")
 	if err != nil {
 		return nil, err
@@ -565,16 +566,15 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 			if err != nil {
 				return err
 			}
-			return s.mail.Send(ctx, p.Email, "Redefina sua senha do NotaX", fmt.Sprintf(
-				"Recebemos um pedido para redefinir sua senha.\n\nAbra o link para criar uma nova senha:\n%s/redefinir-senha#token=%s\n\nSe não foi você, ignore esta mensagem.\n", s.appURL, token))
+			return s.mail.Send(ctx, p.Email, email.PasswordReset, email.Vars{"link": s.appURL + "/redefinir-senha#token=" + token})
 		},
 		jobEmailVerification: func(ctx context.Context, raw json.RawMessage) error {
 			var p userPayload
 			if err := json.Unmarshal(raw, &p); err != nil {
 				return err
 			}
-			var email string
-			err := s.pool.QueryRow(ctx, `SELECT email FROM users WHERE id = $1 AND email_verified_at IS NULL`, p.UserID).Scan(&email)
+			var to string
+			err := s.pool.QueryRow(ctx, `SELECT email FROM users WHERE id = $1 AND email_verified_at IS NULL`, p.UserID).Scan(&to)
 			if errors.Is(err, pgx.ErrNoRows) {
 				return nil
 			}
@@ -585,8 +585,7 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 			if err != nil {
 				return err
 			}
-			return s.mail.Send(ctx, email, "Confirme seu e-mail no NotaX", fmt.Sprintf(
-				"Abra o link para confirmar seu e-mail:\n%s/confirmar-email#token=%s\n\nSe você não criou uma conta no NotaX, ignore esta mensagem.\n", s.appURL, token))
+			return s.mail.Send(ctx, to, email.EmailVerification, email.Vars{"link": s.appURL + "/confirmar-email#token=" + token})
 		},
 	}
 }

@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"time"
 
+	"notax/api/internal/accounting"
 	"notax/api/internal/authentication"
 	"notax/api/internal/core/apperr"
 	"notax/api/internal/documents"
@@ -60,16 +61,15 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 		if err := httpx.DecodeJSON(w, r, &in); err != nil {
 			return err
 		}
-		page, contentType, err := s.SubmitSEFAZConsultation(r.Context(), a, in.SessionID, in.AccessKey, in.Captcha)
+		out, err := s.SubmitSEFAZConsultation(r.Context(), a, in.SessionID, in.AccessKey, in.Captcha)
 		if err != nil {
 			return err
 		}
-		w.Header().Set("Content-Type", contentType)
-		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data: https://sistemas.sefaz.am.gov.br; style-src 'unsafe-inline' https://sistemas.sefaz.am.gov.br")
-		w.Header().Set("X-Content-Type-Options", "nosniff")
-		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(page)
-		return nil
+		status := http.StatusOK
+		if out.Outcome == documents.OutcomeCreated {
+			status = http.StatusCreated
+		}
+		return httpx.WriteJSON(w, status, out)
 	}))
 	handle("POST /nfce/captures/batch", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
 		var in struct {
@@ -146,6 +146,23 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 			return err
 		}
 		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("GET /nfce/documents/{id}/pdf", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		layout := accounting.Layout(r.URL.Query().Get("layout"))
+		if layout == "" {
+			layout = accounting.LayoutNotaX
+		}
+		name, data, err := s.PDF(r.Context(), a, id, layout)
+		if err != nil {
+			return err
+		}
+		httpx.Attachment(w, name, "application/pdf", int64(len(data)))
+		_, _ = w.Write(data) // falha aqui significa conexão encerrada pelo cliente
+		return nil
 	}))
 	handle("GET /nfce/documents/{id}/history", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
 		id, err := httpx.PathID(r, "id")

@@ -14,6 +14,7 @@ import (
 // Pastas do pacote, numeradas para abrir na ordem de leitura.
 const (
 	notesFolder  = "01_Notas_Fiscais/"
+	sefazFolder  = "Layout_SEFAZ/" // as mesmas notas, no outro desenho
 	xmlFolder    = "02_XML_Originais/"
 	sheetsFolder = "03_Planilhas/"
 )
@@ -62,9 +63,9 @@ func modelName(model string) string {
 	return "NFC-e"
 }
 
-// noteName identifica a nota sem abri-la: data, tipo, número, loja e valor. O que
+// NoteName identifica a nota sem abri-la: data, tipo, número, loja e valor. O que
 // foge do normal vai no fim do nome.
-func noteName(d documents.Summary) string {
+func NoteName(d documents.Summary) string {
 	parts := []string{d.Competence + "-sem-data", strings.ReplaceAll(modelName(d.Model), "-", "") + "-" + integer(d.Number)}
 	if d.IssueDate != nil {
 		parts[0] = *d.IssueDate

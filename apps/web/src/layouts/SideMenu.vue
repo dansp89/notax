@@ -8,7 +8,7 @@ import WorkspaceBadge from '../components/WorkspaceBadge.vue'
 import { selectWorkspace, session, workspace } from '../lib/session'
 
 const manager = computed(() => ['owner', 'admin'].includes(workspace.value?.role ?? ''))
-const develop = computed(() => session.user?.systemRole === 'develop')
+const develop = computed(() => !!session.user?.systemRole)
 type Link = { name: string; label: string; icon: IconName }
 /** Notas e Contabilidade são do workspace em uso. Gestão e Sistema não dependem dele. */
 const groups = computed(() => {

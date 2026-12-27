@@ -10,6 +10,6 @@ test('descreve alterações e capturas', () => {
     title: 'Completou a nota por XML',
     notes: ['Substituiu dados manuais: emitente'],
   })
-  expect(describeActivity('period.closed', { competence: '2026-12', packageVersion: 2 })).toEqual({ title: 'Fechou o mês 12/2026', notes: ['Versão 2'] })
+  expect(describeActivity('period.closed', { competence: '2026-12', packageVersion: 2 })).toEqual({ title: 'Fechou o mês dezembro de 2026', notes: ['Versão 2'] })
   expect(describeActivity('algo.novo', {}).title).toBe('algo.novo')
 })

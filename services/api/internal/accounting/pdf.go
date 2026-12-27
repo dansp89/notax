@@ -53,7 +53,16 @@ func unitPrice(d decimal.Decimal) string {
 	return whole + "," + frac
 }
 
-func formatCompetence(c string) string { return c[5:] + "/" + c[:4] }
+var months = [...]string{"janeiro", "fevereiro", "março", "abril", "maio", "junho", "julho", "agosto", "setembro", "outubro", "novembro", "dezembro"}
+
+// formatCompetence escreve "2026-01" como "janeiro de 2026", igual à tela.
+func formatCompetence(c string) string {
+	n, err := strconv.Atoi(c[5:])
+	if err != nil || n < 1 || n > 12 {
+		return c
+	}
+	return months[n-1] + " de " + c[:4]
+}
 
 type rgb [3]int
 
@@ -79,7 +88,8 @@ type page struct {
 	tr func(string) string
 }
 
-func newPage(title, footer string, at time.Time) *page {
+// newPage começa um PDF. side, opcional, devolve o texto lateral de cada folha.
+func newPage(title, footer string, side func(sheet int) []string, at time.Time) *page {
 	pdf := fpdf.New("P", "mm", "A4", "")
 	p := &page{pdf, pdf.UnicodeTranslatorFromDescriptor("")} // cp1252, suficiente para o português
 	pdf.SetTitle(title, true)
@@ -90,6 +100,9 @@ func newPage(title, footer string, at time.Time) *page {
 	pdf.SetAutoPageBreak(true, 297-pageBottom)
 	pdf.AliasNbPages("")
 	pdf.SetFooterFunc(func() {
+		if side != nil {
+			p.sideText(side(pdf.PageNo()))
+		}
 		pdf.SetY(-13)
 		p.font("", 7.5, muted)
 		pdf.CellFormat(contentWidth-25, 5, p.fit(footer, contentWidth-25), "", 0, "L", false, 0, "")
@@ -97,6 +110,21 @@ func newPage(title, footer string, at time.Time) *page {
 	})
 	pdf.AddPage()
 	return p
+}
+
+// sideText escreve deitado na margem direita, de baixo para cima. A esquerda fica
+// livre para os furos de quem arquiva as folhas.
+func (p *page) sideText(lines []string) {
+	const height, length = 3.6, 297 - 2*12.0
+	const x = 198.0
+	for i, l := range lines {
+		p.TransformBegin()
+		p.TransformRotate(90, x+float64(i)*height, 297-12)
+		p.SetXY(x+float64(i)*height, 297-12)
+		p.font("", 7, muted)
+		p.CellFormat(length, height, p.fit(l, length), "", 0, "C", false, 0, "")
+		p.TransformEnd()
+	}
 }
 
 func (p *page) font(style string, size float64, c rgb) {
@@ -118,6 +146,12 @@ func (p *page) fit(s string, width float64) string {
 func (p *page) text(style string, size, height float64, c rgb, s string) {
 	p.font(style, size, c)
 	p.MultiCell(0, height, p.tr(s), "", "L", false)
+}
+
+func (p *page) room(height float64) {
+	if p.GetY()+height > pageBottom {
+		p.AddPage()
+	}
 }
 
 func (p *page) heading(s string) {
@@ -151,7 +185,8 @@ type column struct {
 	align string
 }
 
-// table repete o cabeçalho a cada página e quebra a primeira coluna larga em linhas.
+// table repete o cabeçalho a cada página e quebra a coluna wrap em linhas. Com ela,
+// a tabela é a dos itens: a descrição e a última coluna ficam em negrito.
 func (p *page) table(cols []column, wrap int, rows func(add func(c rgb, cells ...string))) {
 	p.SetDrawColor(line[0], line[1], line[2])
 	header := func() {
@@ -164,7 +199,11 @@ func (p *page) table(cols []column, wrap int, rows func(add func(c rgb, cells ..
 	}
 	header()
 	rows(func(color rgb, cells ...string) {
-		p.font("", 8.5, color)
+		style := ""
+		if wrap >= 0 {
+			style = "B"
+		}
+		p.font(style, 8.5, color)
 		lines := [][]byte{[]byte(p.fit(cells[max(wrap, 0)], cols[max(wrap, 0)].width))}
 		if wrap >= 0 {
 			lines = p.SplitLines([]byte(p.tr(cells[wrap])), cols[wrap].width)
@@ -173,10 +212,13 @@ func (p *page) table(cols []column, wrap int, rows func(add func(c rgb, cells ..
 		if p.GetY()+height > pageBottom {
 			p.AddPage()
 			header()
-			p.font("", 8.5, color)
 		}
 		y, x := p.GetY(), pageMargin
 		for i, c := range cols {
+			p.font("", 8.5, color)
+			if i == wrap || i == len(cols)-1 {
+				p.font(style, 8.5, color)
+			}
 			if i == wrap {
 				for n, l := range lines {
 					p.SetXY(x, y+1+float64(n)*4)
@@ -199,14 +241,15 @@ func (p *page) facts(pairs ...string) {
 		if pairs[i+1] == "" {
 			continue
 		}
-		p.font("", 8.5, muted)
+		p.font("B", 8.5, muted)
 		if p.GetY()+5 > pageBottom {
 			p.AddPage()
-			p.font("", 8.5, muted)
+			p.font("B", 8.5, muted)
 		}
-		p.CellFormat(48, 5, p.tr(pairs[i]), "", 0, "L", false, 0, "")
+		width := max(48, p.GetStringWidth(p.tr(pairs[i]))+4)
+		p.CellFormat(width, 5, p.tr(pairs[i]), "", 0, "L", false, 0, "")
 		p.font("", 9, ink)
-		p.MultiCell(contentWidth-48, 5, p.tr(pairs[i+1]), "", "L", false)
+		p.MultiCell(contentWidth-width, 5, p.tr(pairs[i+1]), "", "L", false)
 	}
 }
 
@@ -228,8 +271,8 @@ func issuerName(d documents.Summary) string {
 // summaryPDF resume o pacote para leitura humana; os dados completos ficam nos CSV.
 func summaryPDF(m manifest, docs []documents.Summary) ([]byte, error) {
 	s := m.Summary
-	p := newPage("Resumo de compras "+formatCompetence(m.Competence), fmt.Sprintf("NotaX. Pacote %s, versão %d", m.PackageID, m.Version), m.GeneratedAt)
-	p.banner(m.Workspace.Name, "RESUMO DE COMPRAS "+formatCompetence(m.Competence), "TOTAL DE COMPRAS", money(s.TotalAmount))
+	p := newPage("Resumo de compras de "+formatCompetence(m.Competence), fmt.Sprintf("NotaX. Pacote %s, versão %d", m.PackageID, m.Version), nil, m.GeneratedAt)
+	p.banner(m.Workspace.Name, "RESUMO DE COMPRAS DE "+strings.ToUpper(formatCompetence(m.Competence)), "TOTAL DE COMPRAS", money(s.TotalAmount))
 	p.text("", 8.5, 5, muted, fmt.Sprintf("Versão %d, gerada por %s em %s (horário de Manaus).", m.Version, m.GeneratedBy, m.GeneratedAt.In(manaus).Format("02/01/2006 às 15:04")))
 
 	two := func(title, value string) []column {
@@ -306,11 +349,11 @@ func shortStatus(d documents.Summary) string {
 	return "Incompleta"
 }
 
-// notePDF desenha uma nota só com o que a fonte informou. Não imita o DANFE: é
-// uma cópia para leitura, e diz isso no rodapé.
-func notePDF(d documents.Detail, at time.Time) ([]byte, error) {
+// NotePDF desenha uma nota só com o que a fonte informou. Não imita o DANFE: é
+// uma cópia para leitura, e o rodapé padrão diz isso.
+func NotePDF(d documents.Detail, o PDFOptions, at time.Time) ([]byte, error) {
 	title := modelName(d.Model) + " " + integer(d.Number)
-	p := newPage(title+" "+issuerName(d.Summary), "Cópia para leitura gerada pelo NotaX. Não substitui o XML nem o DANFE.", at)
+	p := newPage(title+" "+issuerName(d.Summary), o.footer("Cópia para leitura gerada pelo NotaX. Não substitui o XML nem o DANFE."), o.side(d), at)
 	p.banner(issuerName(d.Summary), fmt.Sprintf("%s nº %s, série %s", modelName(d.Model), integer(d.Number), integer(d.Series)), "VALOR TOTAL", optionalMoney(d.TotalAmount))
 
 	if d.FiscalStatus == documents.FiscalCancelled {
@@ -336,8 +379,12 @@ func notePDF(d documents.Detail, at time.Time) ([]byte, error) {
 		}
 		return str(x.City) + str(x.UF)
 	}
+	address, city := "", place(issuer)
+	if d.Receipt != nil && d.Receipt.Address != "" {
+		address, city = d.Receipt.Address, "" // a cidade já faz parte dele
+	}
 	p.facts("Emissão", issued, "Razão social", str(issuer.Name), "CNPJ/CPF do emitente", taxID(d.IssuerTaxID), "Inscrição estadual", str(issuer.StateRegistration),
-		"Cidade", place(issuer), "Comprador", str(recipient.Name), "CNPJ/CPF do comprador", taxID(recipient.TaxID))
+		"Endereço", address, "Cidade", city, "Comprador", str(recipient.Name), "CNPJ/CPF do comprador", taxID(recipient.TaxID))
 
 	p.heading(fmt.Sprintf("Itens (%d)", len(d.Items)))
 	if len(d.Items) == 0 {
@@ -361,11 +408,31 @@ func notePDF(d documents.Detail, at time.Time) ([]byte, error) {
 		}
 		return money(*x)
 	}
-	pairs := []string{"Produtos", optional(d.ProductsAmount), "Descontos", optional(d.DiscountAmount), "Valor total", optionalMoney(d.TotalAmount)}
-	for _, x := range d.Payments {
-		pairs = append(pairs, label(paymentLabels, x.MethodCode), money(x.Amount))
+	if d.Receipt != nil && len(d.Receipt.Totals) > 0 {
+		for _, x := range withChange(d.Receipt.Totals) {
+			if strings.HasPrefix(strings.ToLower(x.Label), "forma de pagamento") && !strings.ContainsAny(x.Value, "0123456789") { // só o título da coluna de pagamento
+				continue
+			}
+			if x.Label == "" {
+				x.Label = "Valor pago R$"
+			}
+			p.facts(x.Label, x.Value)
+		}
+	} else {
+		pairs := []string{"Produtos", optional(d.ProductsAmount), "Descontos", optional(d.DiscountAmount), "Valor total", optionalMoney(d.TotalAmount)}
+		for _, x := range d.Payments {
+			pairs = append(pairs, label(paymentLabels, x.MethodCode), money(x.Amount))
+		}
+		p.facts(append(pairs, "Troco", optional(d.ChangeAmount), "Tributos aproximados", optional(d.ApproxTaxesAmount))...)
 	}
-	p.facts(append(pairs, "Troco", optional(d.ChangeAmount), "Tributos aproximados", optional(d.ApproxTaxesAmount))...)
+	if d.Receipt != nil {
+		for _, s := range d.Receipt.Sections {
+			p.heading(s.Title)
+			for _, l := range s.Lines {
+				p.rich(pageMargin+1, contentWidth-1, 9, 5, ink, p.room, spans(s.Title, l))
+			}
+		}
+	}
 
 	p.heading("Autenticidade")
 	authorized := str(d.AuthorizationProtocol)

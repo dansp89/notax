@@ -36,6 +36,24 @@ func (s *Service) Routes(handle func(string, http.HandlerFunc), require func(htt
 		})
 	}
 
+	handle("GET /accounting/pdf-options", scoped(func(w http.ResponseWriter, r *http.Request, a Actor) error {
+		out, err := s.PDFOptions(r.Context(), a)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("PUT /accounting/pdf-options", scoped(func(w http.ResponseWriter, r *http.Request, a Actor) error {
+		var in PDFOptions
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		out, err := s.SetPDFOptions(r.Context(), a, in)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
 	handle("GET /fiscal-periods", scoped(func(w http.ResponseWriter, r *http.Request, a Actor) error {
 		page, err := httpx.ParsePage(r)
 		if err != nil {
@@ -106,10 +124,14 @@ func (s *Service) Routes(handle func(string, http.HandlerFunc), require func(htt
 		if err != nil {
 			return err
 		}
+		format, err := ParseFormat(r.URL.Query().Get("format"))
+		if err != nil {
+			return err
+		}
 		if err := httpx.ExtendDeadlines(w, 15*time.Minute); err != nil {
 			return err
 		}
-		p, file, err := s.Download(r.Context(), a, id)
+		p, file, err := s.Download(r.Context(), a, id, format)
 		if err != nil {
 			return err
 		}

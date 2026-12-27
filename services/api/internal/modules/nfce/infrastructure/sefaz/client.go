@@ -2,17 +2,20 @@
 package sefaz
 
 import (
+	"bytes"
 	"context"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"html"
 	"io"
 	"net"
 	"net/http"
 	"net/http/cookiejar"
 	"net/netip"
 	"net/url"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -21,6 +24,8 @@ import (
 
 	xhtml "golang.org/x/net/html"
 	"golang.org/x/net/html/charset"
+
+	"notax/api/internal/modules/nfce/domain"
 )
 
 const maxPage = 4 << 20
@@ -129,41 +134,83 @@ func (c *Client) StartConsultation(ctx context.Context, formURL string) (Challen
 	return Challenge{SessionID: id, Image: "data:" + mediaType + ";base64," + base64.StdEncoding.EncodeToString(image), MediaType: mediaType}, nil
 }
 
-// SubmitConsultation envia a chave e o código informado para o POST oficial.
-func (c *Client) SubmitConsultation(ctx context.Context, sessionID, accessKey, captcha string) ([]byte, string, error) {
+// ErrSessionExpired: a sessão da imagem venceu, já foi usada ou é desconhecida.
+var ErrSessionExpired = errors.New("sessão da consulta expirada")
+
+const maxFrames = 5
+
+// SubmitConsultation envia a chave e o código digitado pela pessoa. A resposta traz
+// só a moldura: a nota fica em uma página interna, que depende da mesma sessão.
+// Devolve a resposta e, depois dela, as páginas internas, todas em UTF-8.
+func (c *Client) SubmitConsultation(ctx context.Context, sessionID, accessKey, captcha string) ([][]byte, error) {
 	c.mu.Lock()
 	session, ok := c.sessions[sessionID]
 	delete(c.sessions, sessionID)
 	c.mu.Unlock()
 	if !ok || time.Now().After(session.expires) {
-		return nil, "", errors.New("sessão do CAPTCHA expirada; inicie outra consulta")
+		return nil, ErrSessionExpired
 	}
+	client := c.withJar(session.jar)
 	form := url.Values{"fase": {"1"}, "txtChaveAcessoNFe": {accessKey}, "txtCodigoImpresso": {captcha}}
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, session.action, strings.NewReader(form.Encode()))
 	if err != nil {
-		return nil, "", err
+		return nil, errors.New("endereço de consulta inválido")
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
-	req.Header.Set("User-Agent", "NotaX")
-	req.Header.Set("Accept", "text/html")
-	client := c.withJar(session.jar)
-	res, err := client.Do(req)
+	page, err := load(client, req)
 	if err != nil {
-		return nil, "", fmt.Errorf("enviar consulta à SEFAZ: %w", err)
+		return nil, err
 	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK {
-		return nil, "", fmt.Errorf("a SEFAZ respondeu com status %d", res.StatusCode)
+	pages := [][]byte{page}
+	for _, address := range c.frames(page, req.URL) {
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
+		if err != nil {
+			continue
+		}
+		req.Header.Set("Referer", session.action)
+		// Uma página interna que falha não impede a leitura das outras.
+		if frame, err := load(client, req); err == nil {
+			pages = append(pages, frame)
+		}
 	}
-	body, err := io.ReadAll(io.LimitReader(res.Body, maxPage+1))
-	if err != nil || len(body) > maxPage {
-		return nil, "", errors.New("resposta da SEFAZ inválida")
+	return pages, nil
+}
+
+var printPage = regexp.MustCompile(`[\w./-]*imprimirNFCe\.do[^'"\s<>)]*`)
+
+// frames lista as páginas internas, sem repetir. O formulário de volta indica que
+// a consulta foi recusada, e não há o que buscar.
+func (c *Client) frames(page []byte, base *url.URL) (out []string) {
+	if _, _, err := consultFormFields(page); err == nil {
+		return nil
 	}
-	contentType := res.Header.Get("Content-Type")
-	if contentType == "" {
-		contentType = "text/html"
+	doc, err := xhtml.Parse(bytes.NewReader(page))
+	if err != nil {
+		return nil
 	}
-	return body, contentType, nil
+	add := func(ref string) {
+		if ref = strings.TrimSpace(ref); ref == "" || len(out) == maxFrames {
+			return
+		}
+		if u, err := base.Parse(ref); err == nil && c.allowed(u.String()) && u.String() != base.String() && !slices.Contains(out, u.String()) {
+			out = append(out, u.String())
+		}
+	}
+	for n := range doc.Descendants() {
+		switch {
+		case n.Type != xhtml.ElementNode:
+		case n.Data == "iframe" || n.Data == "frame" || n.Data == "embed":
+			add(nodeAttr(n, "src"))
+		case n.Data == "object":
+			add(nodeAttr(n, "data"))
+		}
+	}
+	// A versão de impressão tem a mesma nota, caso a moldura mude.
+	if m := printPage.Find(page); m != nil {
+		add(html.UnescapeString(string(m)))
+	}
+	add("imprimirNFCe.do?acao=imprimir")
+	return out
 }
 
 func (c *Client) withJar(jar http.CookieJar) *http.Client {
@@ -236,13 +283,21 @@ func (c *Client) Fetch(ctx context.Context, address string) ([]byte, error) {
 	if err != nil || u.Scheme != "https" || u.User != nil || !slices.Contains(c.hosts, u.Host) {
 		return nil, errors.New("endereço de consulta não permitido")
 	}
+	if strings.Contains(u.Query().Get("p"), domain.DemoIssuer) {
+		return nil, errors.New("nota de demonstração: não é consultada")
+	}
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, address, nil)
 	if err != nil {
 		return nil, errors.New("endereço de consulta inválido")
 	}
+	return load(c.http, req)
+}
+
+// load devolve a página em UTF-8, sem o endereço nas mensagens de erro.
+func load(client *http.Client, req *http.Request) ([]byte, error) {
 	req.Header.Set("User-Agent", "NotaX")
 	req.Header.Set("Accept", "text/html")
-	res, err := c.http.Do(req)
+	res, err := client.Do(req)
 	if err != nil {
 		var e *url.Error
 		if errors.As(err, &e) {

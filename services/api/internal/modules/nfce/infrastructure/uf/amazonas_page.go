@@ -33,8 +33,8 @@ var (
 )
 
 // ParsePage confere a página com a chave e só aproveita o que ela informa. O
-// consumidor não é lido, a forma de pagamento nem sempre aparece, e os horários
-// vêm sem fuso; nenhum deles é gravado.
+// consumidor, a forma de pagamento, que nem sempre aparece, e os horários, que vêm
+// sem fuso, não viram dados: ficam só no texto que vai para o PDF.
 func (amazonas) ParsePage(page []byte, key domain.AccessKey) (id documents.Identification, c documents.Content, err error) {
 	root, err := html.Parse(bytes.NewReader(page))
 	if err != nil {
@@ -122,6 +122,7 @@ func (amazonas) ParsePage(page []byte, key domain.AccessKey) (id documents.Ident
 		issuer.City, issuer.UF = optional(strings.TrimSpace(address[n-2])), optional("AM")
 	}
 	c.Parties = []documents.Party{issuer}
+	c.Receipt = pageReceipt(address, totals, infos)
 
 	// Um aviso ou cancelamento não é interpretado: a nota fica sem situação e a
 	// pessoa é orientada a conferir a página.
@@ -245,4 +246,102 @@ func attr(n *html.Node, name string) string {
 		}
 	}
 	return ""
+}
+
+func (amazonas) FormError(page []byte) string {
+	root, err := html.Parse(bytes.NewReader(page))
+	if err != nil {
+		return ""
+	}
+	if n := byID(root, "msgErro"); n != nil {
+		message := []rune(text(n))
+		return string(message[:min(len(message), 200)])
+	}
+	return ""
+}
+
+var longDigits = regexp.MustCompile(`[0-9]{5,}`)
+
+// Outline descreve só a estrutura de uma página não reconhecida, para o registro
+// de erros: nenhum texto nem número da nota.
+func Outline(page []byte) string {
+	root, err := html.Parse(bytes.NewReader(page))
+	if err != nil {
+		return "ilegível"
+	}
+	var out []string
+	for _, n := range all(root, func(n *html.Node) bool {
+		return attr(n, "id") != "" || attr(n, "src") != "" || n.Data == "form" || n.Data == "iframe"
+	}) {
+		src, _, _ := strings.Cut(attr(n, "src")+attr(n, "action"), "?")
+		if strings.HasPrefix(src, "data:") {
+			src = "data:"
+		}
+		out = append(out, longDigits.ReplaceAllString(n.Data+"#"+attr(n, "id")+" "+src, "N"))
+		if len(out) == 60 {
+			break
+		}
+	}
+	return strings.Join(out, "; ")
+}
+
+const (
+	maxReceiptLines = 40
+	maxReceiptText  = 300
+)
+
+func pageReceipt(address []string, totals, infos *html.Node) *documents.Receipt {
+	r := &documents.Receipt{Totals: []documents.ReceiptLine{}, Sections: []documents.ReceiptSection{}}
+	parts := make([]string, 0, len(address))
+	for _, a := range address {
+		if a = strings.TrimSpace(a); a != "" {
+			parts = append(parts, a)
+		}
+	}
+	r.Address = clip(strings.Join(parts, ", "))
+	for _, row := range all(totals, func(n *html.Node) bool { return n.Data == "div" }) {
+		label, value := find(row, func(n *html.Node) bool { return n.Data == "label" }), find(row, func(n *html.Node) bool { return n.Data == "span" })
+		// A página mostra "NaN" quando não há troco.
+		if label == nil || value == nil || text(value) == "" || text(value) == "NaN" || len(r.Totals) == maxReceiptLines {
+			continue
+		}
+		name := strings.TrimSpace(strings.TrimRight(text(label), ": "))
+		r.Totals = append(r.Totals, documents.ReceiptLine{Label: clip(name), Value: clip(strings.TrimRight(text(value), ": "))})
+	}
+	for _, title := range all(infos, func(n *html.Node) bool { return n.Data == "h4" }) {
+		s := documents.ReceiptSection{Title: clip(text(title)), Lines: []string{}}
+		for n := title.NextSibling; n != nil && n.Data != "h4"; n = n.NextSibling {
+			s.Lines = append(s.Lines, textLines(n)...)
+		}
+		if s.Lines = s.Lines[:min(len(s.Lines), maxReceiptLines)]; len(s.Lines) > 0 && len(r.Sections) < 10 {
+			r.Sections = append(r.Sections, s)
+		}
+	}
+	return r
+}
+
+// textLines separa o texto nas quebras de linha da página.
+func textLines(n *html.Node) (out []string) {
+	var b strings.Builder
+	flush := func() {
+		if s := strings.Join(strings.Fields(b.String()), " "); s != "" {
+			out = append(out, clip(s))
+		}
+		b.Reset()
+	}
+	for d := range n.Descendants() {
+		switch {
+		case d.Type == html.ElementNode && (d.Data == "br" || d.Data == "li" || d.Data == "p" || d.Data == "div"):
+			flush()
+		case d.Type == html.TextNode && d.Parent.Data != "script" && d.Parent.Data != "style":
+			b.WriteString(d.Data + " ")
+		}
+	}
+	flush()
+	return out
+}
+
+func clip(s string) string {
+	r := []rune(s)
+	return string(r[:min(len(r), maxReceiptText)])
 }

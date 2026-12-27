@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -14,6 +13,7 @@ import (
 	"notax/api/internal/core/identity"
 	"notax/api/internal/core/secret"
 	"notax/api/internal/core/validation"
+	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/jobs"
@@ -239,8 +239,7 @@ func (s *Service) sendEmailChange(ctx context.Context, raw json.RawMessage) erro
 	if err != nil {
 		return err
 	}
-	return s.mail.Send(ctx, p.Email, "Confirme seu novo e-mail no NotaX", fmt.Sprintf(
-		"Recebemos um pedido para usar este endereço em uma conta do NotaX.\n\nAbra o link para confirmar a troca:\n%s/confirmar-novo-email#token=%s\n\nSe não foi você, ignore esta mensagem.\n", s.appURL, token))
+	return s.mail.Send(ctx, p.Email, email.EmailChange, email.Vars{"link": s.appURL + "/confirmar-novo-email#token=" + token})
 }
 
 func (s *Service) sendSecurityNotice(ctx context.Context, raw json.RawMessage) error {
@@ -248,11 +247,8 @@ func (s *Service) sendSecurityNotice(ctx context.Context, raw json.RawMessage) e
 	if err := json.Unmarshal(raw, &p); err != nil {
 		return err
 	}
-	subject, text := "Sua senha do NotaX foi alterada", fmt.Sprintf(
-		"A senha da sua conta foi alterada e as outras sessões foram encerradas.\n\nSe não foi você, crie uma nova senha agora:\n%s/recuperar-acesso\n", s.appURL)
 	if p.Notice == noticeEmail {
-		subject, text = "O e-mail da sua conta do NotaX foi alterado",
-			"Sua conta do NotaX passou a usar outro endereço de e-mail. Este não serve mais para entrar.\n\nSe não foi você, fale com quem administra a instalação.\n"
+		return s.mail.Send(ctx, p.Email, email.EmailChanged, nil)
 	}
-	return s.mail.Send(ctx, p.Email, subject, text)
+	return s.mail.Send(ctx, p.Email, email.PasswordChanged, email.Vars{"link": s.appURL + "/recuperar-acesso"})
 }

@@ -6,6 +6,7 @@ import ListGroup from '../../components/ListGroup.vue'
 import NameBadge from '../../components/NameBadge.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import type { PlatformUser } from '../../lib/api'
+import { systemRoleLabels } from '../../lib/labels'
 import { usePagedList } from '../../lib/usePagedList'
 import { userStatus } from './userStatus'
 
@@ -61,7 +62,7 @@ const count = (n: number) => (n === 1 ? '1 workspace' : `${n} workspaces`)
             <span class="block truncate text-sm text-muted">{{ u.email }}</span>
           </span>
           <span class="flex shrink-0 flex-col items-end gap-1">
-            <StatusPill v-if="u.systemRole" tone="brand">Develop</StatusPill>
+            <StatusPill v-if="u.systemRole && !u.suspendedAt" tone="brand">{{ systemRoleLabels[u.systemRole] }}</StatusPill>
             <StatusPill v-else :tone="userStatus(u).tone">{{ userStatus(u).label }}</StatusPill>
             <span class="hidden text-sm text-muted sm:block">{{ count(u.workspaceCount) }}</span>
           </span>

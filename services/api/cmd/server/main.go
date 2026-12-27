@@ -30,11 +30,19 @@ func main() {
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
 	run := serve
 	if len(os.Args) > 1 {
-		if os.Args[1] != "healthcheck" {
-			fmt.Fprintln(os.Stderr, "uso: server [healthcheck]")
+		switch os.Args[1] {
+		case "healthcheck":
+			run = healthcheck
+		case "demo":
+			if err := runDemo(os.Args[2:]); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
+		default:
+			fmt.Fprintln(os.Stderr, "uso: server [healthcheck | demo]")
 			os.Exit(2)
 		}
-		run = healthcheck
 	}
 	if err := run(); err != nil {
 		slog.Error("encerrado com erro", "error", err)
@@ -71,7 +79,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	a, err := app.New(ctx, cfg, pool, cache, mailer.NewSMTP(cfg.SMTP), files, sefaz.NewClient(uf.PageHosts...), national)
+	a, err := app.New(ctx, cfg, pool, cache, mailer.SMTP{}, files, sefaz.NewClient(uf.PageHosts...), national)
 	if err != nil {
 		return err
 	}

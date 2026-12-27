@@ -168,27 +168,32 @@ func (s *Service) capture(ctx context.Context, a Actor, ufs []string, idempotenc
 	}
 	scope := idempotency.Scope{WorkspaceID: a.WorkspaceID, UserID: a.UserID, Operation: "nfce.capture", Key: idempotencyKey}
 	return idempotency.Run(ctx, s.pool, scope, in, func(tx pgx.Tx) (Result, error) {
-		doc, created, err := documents.CreateIfAbsent(ctx, tx, a.WorkspaceID, a.UserID, id)
-		if err != nil {
+		return s.register(ctx, tx, a, id, source, params)
+	})
+}
+
+// register grava a captura. Com params, também agenda a consulta à SEFAZ.
+func (s *Service) register(ctx context.Context, tx pgx.Tx, a Actor, id documents.Identification, source map[string]any, params string) (Result, error) {
+	doc, created, err := documents.CreateIfAbsent(ctx, tx, a.WorkspaceID, a.UserID, id)
+	if err != nil {
+		return Result{}, err
+	}
+	outcome := documents.OutcomeDuplicate
+	switch {
+	case created:
+		outcome = documents.OutcomeCreated
+	case doc.DataSource == documents.SourceAccessKey && id.IssueDate != nil:
+		if err := documents.AddQRCodeData(ctx, tx, a.WorkspaceID, doc.ID, id); err != nil {
 			return Result{}, err
 		}
-		outcome := documents.OutcomeDuplicate
-		switch {
-		case created:
-			outcome = documents.OutcomeCreated
-		case doc.DataSource == documents.SourceAccessKey && id.IssueDate != nil:
-			if err := documents.AddQRCodeData(ctx, tx, a.WorkspaceID, doc.ID, id); err != nil {
-				return Result{}, err
-			}
-			outcome = documents.OutcomeCompleted
+		outcome = documents.OutcomeCompleted
+	}
+	if params != "" {
+		if err := requestLookup(ctx, tx, a, doc.ID, params); err != nil {
+			return Result{}, err
 		}
-		if params != "" {
-			if err := requestLookup(ctx, tx, a, doc.ID, params); err != nil {
-				return Result{}, err
-			}
-		}
-		return s.finish(ctx, tx, a, doc.ID, id.Source, outcome, source)
-	})
+	}
+	return s.finish(ctx, tx, a, doc.ID, id.Source, outcome, source)
 }
 
 // identify obtém os dados da chave ou do QR Code, sem consultar a SEFAZ. params

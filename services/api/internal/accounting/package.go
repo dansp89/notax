@@ -67,6 +67,7 @@ type builder struct {
 	ctx      context.Context
 	tx       pgx.Tx
 	files    storage.FileStorage
+	pdf      PDFOptions
 	docs     []documents.Summary
 	meta     manifest
 	versions []documentVersion
@@ -154,12 +155,21 @@ func (b *builder) write(out io.Writer) error {
 		if err := b.history(history, d.ID, key); err != nil {
 			return err
 		}
-		pdf, err := notePDF(d, b.meta.GeneratedAt)
+		pdf, err := NotePDF(d, b.pdf, b.meta.GeneratedAt)
 		if err != nil {
 			return err
 		}
-		if err := b.add(notesFolder+b.unique(noteName(d.Summary))+".pdf", pdf); err != nil {
+		name := b.unique(NoteName(d.Summary)) + ".pdf"
+		if err := b.add(notesFolder+name, pdf); err != nil {
 			return err
+		}
+		if HasSEFAZLayout(d) {
+			if pdf, err = SEFAZPDF(d, b.pdf, b.meta.GeneratedAt); err != nil {
+				return err
+			}
+			if err := b.add(notesFolder+sefazFolder+name, pdf); err != nil {
+				return err
+			}
 		}
 		files, err := b.originals(d)
 		if err != nil {

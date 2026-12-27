@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -211,6 +212,7 @@ func TestCloseReopenAndVersions(t *testing.T) {
 	}
 	slices.Sort(names)
 	want := []string{"00_Resumo_2026-12.pdf", "01_Notas_Fiscais/2026-12-24_NFCe-1_Mercado-Ficticio_BRL-3,33.pdf", "01_Notas_Fiscais/2026-12-sem-data_NFCe-2_Emitente-11222333000181_BRL-1.234,50_incompleta.pdf",
+		"01_Notas_Fiscais/Layout_SEFAZ/2026-12-24_NFCe-1_Mercado-Ficticio_BRL-3,33.pdf",
 		"02_XML_Originais/" + k + ".xml", "03_Planilhas/compras.csv", "03_Planilhas/documentos.csv", "03_Planilhas/historico.csv", "03_Planilhas/itens.csv", "03_Planilhas/pendencias.csv", "03_Planilhas/tributos.csv", "manifest.json"}
 	if !slices.Equal(names, want) {
 		t.Errorf("%v", names)
@@ -241,6 +243,54 @@ func TestCloseReopenAndVersions(t *testing.T) {
 	if h := e.csv(files, "historico.csv"); len(h) < 3 || bytes.Contains(files["03_Planilhas/historico.csv"], []byte("segredo")) {
 		t.Errorf("%q", h)
 	}
+
+	// O mesmo pacote com só um dos layouts.
+	partial := func(format string) (names []string, listed int) {
+		w := c.download(ws, "/accounting/packages/"+first["id"].(string)+"/download?format="+format)
+		if w.Code != 200 || w.Header().Get("Content-Length") != strconv.Itoa(w.Body.Len()) || !strings.HasSuffix(w.Header().Get("Content-Disposition"), "_layout-"+format+".zip") {
+			t.Fatalf("%s: %d %v", format, w.Code, w.Header())
+		}
+		z, err := zip.NewReader(bytes.NewReader(w.Body.Bytes()), int64(w.Body.Len()))
+		if err != nil {
+			t.Fatal(err)
+		}
+		content := map[string][]byte{}
+		for _, f := range z.File {
+			r, err := f.Open()
+			if err != nil {
+				t.Fatal(err)
+			}
+			b, err := io.ReadAll(r) // confere o CRC
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, name, _ := strings.Cut(f.Name, "/")
+			names, content[name] = append(names, name), b
+		}
+		var man struct {
+			Files []struct{ Path, SHA256 string }
+		}
+		if err := json.Unmarshal(content["manifest.json"], &man); err != nil {
+			t.Fatal(err)
+		}
+		for _, f := range man.Files {
+			if sum := sha256.Sum256(content[f.Path]); hex.EncodeToString(sum[:]) != f.SHA256 {
+				t.Errorf("%s: %s não confere", format, f.Path)
+			}
+		}
+		if note := "01_Notas_Fiscais/2026-12-24_NFCe-1_Mercado-Ficticio_BRL-3,33.pdf"; format == "sefaz" && !bytes.Equal(content[note], files["01_Notas_Fiscais/Layout_SEFAZ/2026-12-24_NFCe-1_Mercado-Ficticio_BRL-3,33.pdf"]) {
+			t.Error("o PDF não é o da SEFAZ")
+		}
+		return names, len(man.Files)
+	}
+	for _, format := range []string{"notax", "sefaz"} {
+		got, listed := partial(format)
+		slices.Sort(got)
+		if expected := slices.DeleteFunc(slices.Clone(want), func(n string) bool { return strings.Contains(n, "Layout_SEFAZ") }); !slices.Equal(got, expected) || listed != len(got)-1 {
+			t.Errorf("%s: %v", format, got)
+		}
+	}
+	c.expect(400, "VALIDATION_FAILED", c.in(ws, "GET", "/accounting/packages/"+first["id"].(string)+"/download?format=x", nil))
 
 	// Mês fechado: correções manuais são recusadas, capturas não se perdem.
 	c.expect(409, "PERIOD_CLOSED", c.in(ws, "PATCH", manual, m{"version": 3, "notes": "x"}))
@@ -276,7 +326,7 @@ func TestCloseReopenAndVersions(t *testing.T) {
 	for _, x := range c.expect(200, "", c.in(ws, "GET", "/audit-logs?limit=100", nil)).items() {
 		actions[x.(m)["action"].(string)]++
 	}
-	if actions["period.closed"] != 2 || actions["period.reopened"] != 1 || actions["package.downloaded"] != 3 {
+	if actions["period.closed"] != 2 || actions["period.reopened"] != 1 || actions["package.downloaded"] != 5 {
 		t.Error(actions)
 	}
 }

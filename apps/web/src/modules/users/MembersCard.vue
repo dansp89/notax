@@ -7,6 +7,7 @@ import { formatDateTime, roleHints, roleLabels, roleOptions } from '../../lib/la
 import { onShown } from '../../lib/onShown'
 import { loadWorkspaces, session } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
+import { useRoles } from './useRoles'
 
 const props = defineProps<{ workspaceId: string }>()
 const base = `/workspaces/${props.workspaceId}`
@@ -19,10 +20,8 @@ const done = ref('')
 const list = useAction()
 const add = useAction()
 
-const isOwner = computed(() => role.value === 'owner')
-const canManage = computed(() => isOwner.value || role.value === 'admin')
-const roles = computed(() => roleOptions.filter((r) => isOwner.value || r.value !== 'owner'))
-const editable = (role: string) => canManage.value && (isOwner.value || role !== 'owner')
+/** Só o proprietário define quem acessa. A develop e os superadministradores agem como um. */
+const canManage = computed(() => role.value === 'owner')
 const isMe = (m: Member) => m.userId === session.user?.id
 
 let timer: ReturnType<typeof setTimeout> | undefined
@@ -69,12 +68,16 @@ const cancel = (i: Invite) =>
   })
 const inviteStatus = (i: Invite) => (!i.expiresAt ? 'Aguardando o envio do e-mail' : new Date(i.expiresAt) < new Date() ? 'Expirou. Envie de novo.' : `Vale até ${formatDateTime(i.expiresAt)}`)
 
-const changeRole = (m: Member, role: string) =>
-  list.run(async () => {
+// O próprio papel muda por último: sem ele, as outras trocas seriam recusadas.
+const { roleOf, setRole } = useRoles(
+  () => [...members.value].sort((a, b) => Number(isMe(a)) - Number(isMe(b))),
+  list,
+  async (m, role) => {
     await api('PATCH', `${base}/members/${m.id}`, { role })
     if (isMe(m)) await loadWorkspaces()
-    await load()
-  })
+  },
+  load,
+)
 async function remove(m: Member) {
   const me = isMe(m)
   const question = me
@@ -92,7 +95,7 @@ async function remove(m: Member) {
       <form class="grid items-start gap-4 sm:grid-cols-2" novalidate @submit.prevent="submit">
         <UiInput v-model="form.email" label="E-mail da pessoa" type="email" autocomplete="off" hint="Sem conta no NotaX? Ela recebe um convite." :error="add.state.fields.email" />
         <div>
-          <UiCombobox v-model="form.role" label="Papel" :options="roles" />
+          <UiCombobox v-model="form.role" label="Papel" :options="roleOptions" />
           <p class="mt-1.5 text-sm text-muted">{{ roleHints[form.role as Member['role']] }}</p>
         </div>
         <UiAlert v-if="add.state.error" tone="error" class="sm:col-span-2">{{ add.state.error }}</UiAlert>
@@ -111,7 +114,7 @@ async function remove(m: Member) {
             <p class="font-medium break-all">{{ i.email }}</p>
             <p class="text-sm text-muted">{{ roleLabels[i.role] }} · {{ inviteStatus(i) }}</p>
           </div>
-          <div v-if="editable(i.role)" class="flex gap-1">
+          <div v-if="canManage" class="flex gap-1">
             <UiButton variant="secondary" :disabled="list.state.busy" :aria-label="`Reenviar convite para ${i.email}`" @click="resend(i)">Reenviar</UiButton>
             <UiButton variant="danger" :disabled="list.state.busy" :aria-label="`Cancelar convite de ${i.email}`" @click="cancel(i)">Cancelar</UiButton>
           </div>
@@ -130,9 +133,9 @@ async function remove(m: Member) {
             <p class="truncate font-medium">{{ m.name }}<span v-if="isMe(m)" class="text-muted"> (você)</span></p>
             <p class="truncate text-sm text-muted">{{ m.email }}</p>
           </div>
-          <UiCombobox v-if="editable(m.role)" :model-value="m.role" :label="`Papel de ${m.name}`" hide-label :options="roles" :disabled="list.state.busy" @update:model-value="changeRole(m, $event)" />
+          <UiCombobox v-if="canManage" :model-value="roleOf(m)" :label="`Papel de ${m.name}`" hide-label :options="roleOptions" :disabled="list.state.busy" @update:model-value="setRole(m, $event)" />
           <p v-else class="text-sm">{{ roleLabels[m.role] }}</p>
-          <UiButton v-if="editable(m.role) || isMe(m)" variant="danger" class="justify-self-start" :disabled="list.state.busy" @click="remove(m)">
+          <UiButton v-if="canManage || isMe(m)" variant="danger" class="justify-self-start" :disabled="list.state.busy" @click="remove(m)">
             {{ isMe(m) ? 'Sair' : 'Remover' }}
           </UiButton>
         </li>

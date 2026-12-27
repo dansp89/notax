@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { UiCard } from '@notax/ui'
 import IconButton from '../../components/IconButton.vue'
 import type { DocumentDetail } from '../../lib/api'
-import { formatAccessKey, formatCompetence, formatDate, formatDateTime, formatDecimal, formatMoney, formatTaxId, paymentLabel, taxLabel } from '../../lib/labels'
+import { formatAccessKey, competenceTitle, formatDate, formatDateTime, formatDecimal, formatMoney, formatTaxId, paymentLabel, taxLabel } from '../../lib/labels'
 import SefazLink from './SefazLink.vue'
 
 /** Sem `section`, mostra tudo em sequência. */
@@ -18,7 +18,7 @@ const facts = computed(() => {
     ['Cidade', issuer?.city && [issuer.city, issuer.uf].filter(Boolean).join(' - ')],
     ['Número e série', `${d.number} / ${d.series}`],
     ['Emissão', d.issueDate && formatDate(d.issueDate)],
-    ['Competência', formatCompetence(d.competence)],
+    ['Competência', competenceTitle(d.competence)],
     ['Descontos', d.discountAmount && formatMoney(d.discountAmount)],
     ['Tributos aproximados', d.approxTaxesAmount && formatMoney(d.approxTaxesAmount)],
     ['Protocolo de autorização', d.authorizationProtocol],
@@ -98,7 +98,7 @@ function copyKey() {
             >
               {{ formatAccessKey(document.accessKey) }}
             </button>
-            <IconButton class="-my-2.5" :class="copied && 'text-brand'" :icon="copied ? 'check' : 'copy'" label="Copiar chave de acesso" @click="copyKey" />
+            <IconButton class="-my-2.5" :tone="copied ? 'brand' : undefined" :icon="copied ? 'check' : 'copy'" label="Copiar chave de acesso" @click="copyKey" />
           </span>
           <p role="status" class="text-sm">
             <span v-if="copied" class="my-1 inline-block rounded-md bg-success px-2 py-0.5 font-medium text-white">Chave copiada</span>

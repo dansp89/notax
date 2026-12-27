@@ -9,6 +9,8 @@ declare module 'vue-router' {
     detail?: boolean
     /** Tela para onde o botão de voltar leva. */
     parent?: string
+    /** Usa mais largura em telas grandes. */
+    wide?: boolean
     open?: boolean
     guest?: boolean
     develop?: boolean

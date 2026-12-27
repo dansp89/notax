@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -16,6 +15,7 @@ import (
 	"notax/api/internal/core/identity"
 	"notax/api/internal/core/secret"
 	"notax/api/internal/core/validation"
+	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/database"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/jobs"
@@ -177,19 +177,18 @@ func (s *Service) JobHandlers() map[string]jobs.Handler {
 		if err != nil {
 			return err
 		}
-		var email, name, inviter string
+		var to, name, inviter string
 		err = s.pool.QueryRow(ctx, `
 			UPDATE workspace_invites i SET token_hash = $2, expires_at = now() + $3::interval
 			FROM workspaces w, users u WHERE i.id = $1 AND w.id = i.workspace_id AND u.id = i.invited_by
-			RETURNING i.email, w.name, u.name`, p.InviteID, hash, ttl).Scan(&email, &name, &inviter)
+			RETURNING i.email, w.name, u.name`, p.InviteID, hash, ttl).Scan(&to, &name, &inviter)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil // cancelado antes do envio
 		}
 		if err != nil {
 			return err
 		}
-		return s.mail.Send(ctx, email, "Convite para o NotaX", fmt.Sprintf(
-			"%s convidou você para o workspace \"%s\" no NotaX.\n\nAbra o link para aceitar:\n%s/convite#token=%s\n\nSe não esperava este convite, ignore esta mensagem.\n", inviter, name, s.appURL, token))
+		return s.mail.Send(ctx, to, email.Invite, email.Vars{"convidador": inviter, "workspace": name, "link": s.appURL + "/convite#token=" + token})
 	}}
 }
 

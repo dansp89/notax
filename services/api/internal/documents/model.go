@@ -63,6 +63,25 @@ type Content struct {
 	Items          []Item
 	Payments       []Payment
 	Warnings       []string
+	Receipt        *Receipt // só na página oficial
+}
+
+// Receipt é o texto da página oficial, como foi mostrado. Serve ao PDF; os dados
+// usados em cálculos têm campos próprios.
+type Receipt struct {
+	Address  string           `json:"address"`
+	Totals   []ReceiptLine    `json:"totals"`
+	Sections []ReceiptSection `json:"sections"`
+}
+
+type ReceiptLine struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+type ReceiptSection struct {
+	Title string   `json:"title"`
+	Lines []string `json:"lines"`
 }
 
 type Authorization struct {
@@ -154,6 +173,7 @@ type Detail struct {
 	Parties               []Party          `json:"parties"`
 	Items                 []Item           `json:"items"`
 	Payments              []Payment        `json:"payments"`
+	Receipt               *Receipt         `json:"-"` // só para o PDF: pode identificar o consumidor
 }
 
 // File descreve um arquivo original já gravado no storage privado.

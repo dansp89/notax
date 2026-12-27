@@ -197,6 +197,13 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc)) {
 		}
 		return httpx.WriteJSON(w, http.StatusOK, user)
 	}))
+	handle("POST /auth/me/avatar/gravatar", s.Require(func(w http.ResponseWriter, r *http.Request) error {
+		user, err := s.UseGravatar(r.Context(), PrincipalFrom(r.Context()))
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, user)
+	}))
 	handle("DELETE /auth/me/avatar", s.Require(func(w http.ResponseWriter, r *http.Request) error {
 		if err := s.RemoveAvatar(r.Context(), PrincipalFrom(r.Context())); err != nil {
 			return err

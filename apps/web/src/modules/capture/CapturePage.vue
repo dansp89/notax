@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref } from 'vue'
 import { UiAlert, UiButton, UiCard, UiInput } from '@notax/ui'
-import { api, apiText, ApiError, type CaptureResult, type DocumentDetail, type DocumentSummary, type ImportResult } from '../../lib/api'
+import { api, ApiError, type CaptureResult, type DocumentDetail, type DocumentSummary, type ImportResult } from '../../lib/api'
 import { toBase64 } from '../../lib/base64'
 import * as captures from '../../lib/captures'
 import { formatMoney, issuerLabel } from '../../lib/labels'
@@ -39,7 +39,6 @@ const method = ref<Method>('qr')
 const key = ref('')
 const captcha = ref('')
 const challenge = ref<{ sessionId: string; image: string; mediaType: string } | null>(null)
-const sefazHTML = ref('')
 const entries = ref<Entry[]>([])
 const progress = ref('')
 const { state, run } = useAction()
@@ -48,13 +47,6 @@ let next = 0
 const lookupMessages = { pending: 'Buscando os dados na SEFAZ…', done: 'Dados recebidos da SEFAZ.', failed: 'A SEFAZ não devolveu os dados.' }
 const gone = new AbortController()
 onBeforeUnmount(() => gone.abort())
-const sefazPreview = computed(() => {
-  if (!sefazHTML.value) return ''
-  const base = '<base href="https://sistemas.sefaz.am.gov.br/nfceweb/">'
-  return /<head[^>]*>/i.test(sefazHTML.value)
-    ? sefazHTML.value.replace(/<head[^>]*>/i, (head) => `${head}${base}`)
-    : `${base}${sefazHTML.value}`
-})
 
 function add(entry: Omit<Entry, 'id'>) {
   entries.value.unshift({ id: next++, ...entry })
@@ -92,24 +84,28 @@ function capture(type: 'qr_code' | 'access_key', value: string) {
   })
 }
 
-function startSefazConsultation() {
-  return run(async () => {
-    challenge.value = await api<{ sessionId: string; image: string; mediaType: string }>('POST', '/nfce/sefaz/consultations/challenge')
-    captcha.value = ''
-    sefazHTML.value = ''
-  })
+async function loadChallenge() {
+  challenge.value = null
+  captcha.value = ''
+  challenge.value = await api<{ sessionId: string; image: string; mediaType: string }>('POST', '/nfce/sefaz/consultations/challenge')
 }
+const startSefazConsultation = () => run(loadChallenge)
 
 function submitSefazConsultation() {
-  if (!challenge.value) return
+  const sessionId = challenge.value?.sessionId
+  if (!sessionId || captcha.value.trim().length !== 4) return
   return run(async () => {
-    sefazHTML.value = await apiText('POST', '/nfce/sefaz/consultations', {
-      sessionId: challenge.value!.sessionId,
-      accessKey: key.value.trim(),
-      captcha: captcha.value.trim(),
-    })
+    const accessKey = key.value.trim()
+    try {
+      show(await api<CaptureResult>('POST', '/nfce/sefaz/consultations', { sessionId, accessKey, captcha: captcha.value.trim() }))
+    } catch (e) {
+      // Cada imagem vale para um envio: a próxima já aparece, junto com o motivo da recusa.
+      await loadChallenge().catch(() => {})
+      throw e
+    }
     challenge.value = null
     captcha.value = ''
+    if (key.value.trim() === accessKey) key.value = ''
   })
 }
 
@@ -220,27 +216,21 @@ async function queueFiles(selected: File[]) {
             autocapitalize="characters"
             spellcheck="false"
             maxlength="60"
-            hint="Informe os 44 dígitos da chave. Você pode salvar a identificação ou consultar a página completa da SEFAZ."
+            hint="Os 44 caracteres impressos perto do QR Code. Consulte na SEFAZ para salvar os itens; Capturar guarda só a identificação."
           />
           <div class="flex flex-wrap gap-2">
             <UiButton type="button" variant="secondary" class="justify-self-start" :busy="state.busy" :disabled="!key.trim()" @click="capture('access_key', key)">Capturar</UiButton>
             <UiButton type="button" class="justify-self-start" :busy="state.busy" :disabled="!key.trim()" @click="startSefazConsultation">Consultar na SEFAZ</UiButton>
           </div>
-          <div v-if="challenge" class="grid grid-cols-1 gap-4 rounded-xl border border-line p-4">
-            <p class="text-sm text-muted">Digite os quatro caracteres exibidos pela SEFAZ para continuar.</p>
-            <img :src="challenge.image" alt="CAPTCHA da SEFAZ" class="max-h-24 w-fit rounded border border-line" />
-            <UiInput v-model="captcha" label="Código da imagem" autocomplete="off" autocapitalize="characters" maxlength="4" spellcheck="false" />
-            <UiButton type="button" class="justify-self-start" :busy="state.busy" :disabled="captcha.trim().length !== 4" @click="submitSefazConsultation">Enviar chave e código</UiButton>
-          </div>
-          <div v-if="sefazHTML" class="grid grid-cols-1 gap-2">
-            <h3 class="font-semibold">Resposta da SEFAZ</h3>
-            <iframe
-              :srcdoc="sefazPreview"
-              title="Resposta original da consulta da SEFAZ-AM"
-              sandbox=""
-              class="h-[70vh] min-h-96 w-full rounded-xl border border-line bg-white"
-            />
-          </div>
+          <form v-if="challenge" class="grid grid-cols-1 gap-4 rounded-xl border border-line p-4" novalidate @submit.prevent="submitSefazConsultation">
+            <p class="text-sm text-muted">Digite os quatro caracteres da imagem da SEFAZ. A nota é salva com os itens e os valores.</p>
+            <img :src="challenge.image" alt="Imagem da SEFAZ com o código" class="max-h-24 w-fit rounded border border-line" />
+            <UiInput v-model="captcha" label="Código da imagem" autocomplete="off" autocapitalize="characters" maxlength="4" spellcheck="false" :error="state.fields.captcha" />
+            <div class="flex flex-wrap gap-2">
+              <UiButton type="submit" :busy="state.busy" :disabled="captcha.trim().length !== 4">Buscar e salvar</UiButton>
+              <UiButton variant="secondary" :busy="state.busy" @click="startSefazConsultation">Trocar imagem</UiButton>
+            </div>
+          </form>
         </div>
         <div v-else class="grid grid-cols-1 gap-4">
           <p class="text-sm text-muted">O XML traz a nota completa: itens, tributos e pagamentos. Peça o arquivo ao estabelecimento.</p>
@@ -266,13 +256,10 @@ async function queueFiles(selected: File[]) {
                   {{ e.message }}{{ e.document?.totalAmount ? ` ${formatMoney(e.document.totalAmount)}` : '' }}
                 </p>
               </div>
-              <RouterLink
-                v-if="e.document"
-                :to="{ name: 'document', params: { id: e.document.id } }"
-                class="shrink-0 py-2 text-sm font-medium text-brand underline-offset-4 hover:underline"
-              >
-                Ver nota
-              </RouterLink>
+              <div v-if="e.document" class="flex shrink-0 gap-4 text-sm font-medium text-brand">
+                <RouterLink v-if="['xml', 'sefaz'].includes(e.document.dataSource)" :to="{ name: 'document', params: { id: e.document.id }, query: { aba: 'pdf' } }" class="py-2 underline-offset-4 hover:underline">Ver PDF</RouterLink>
+                <RouterLink :to="{ name: 'document', params: { id: e.document.id } }" class="py-2 underline-offset-4 hover:underline">Ver nota</RouterLink>
+              </div>
             </div>
             <SefazLink v-if="e.detail && e.detail.dataSource !== 'sefaz' && e.detail.lookup?.status !== 'pending'" :document="e.detail" class="mt-2" />
           </li>

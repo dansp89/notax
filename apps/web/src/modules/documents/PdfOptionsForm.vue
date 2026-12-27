@@ -1,0 +1,80 @@
+<script setup lang="ts">
+import { computed, reactive, ref } from 'vue'
+import { UiAlert, UiInput } from '@notax/ui'
+import { api, type PdfOptions } from '../../lib/api'
+import { onShown } from '../../lib/onShown'
+import { saveAll, useSave } from '../../lib/saving'
+import { useAction } from '../../lib/useAction'
+
+const props = defineProps<{ workspaceId: string }>()
+const emit = defineEmits<{ saved: [] }>()
+const scope = { workspaceId: props.workspaceId }
+type Field = PdfOptions['sideFields'][number]
+const fields: { id: Field; label: string }[] = [
+  { id: 'workspace', label: 'Workspace' },
+  { id: 'note', label: 'Número e série' },
+  { id: 'issuer', label: 'Loja' },
+  { id: 'taxId', label: 'CNPJ da loja' },
+  { id: 'date', label: 'Data' },
+  { id: 'total', label: 'Valor' },
+  { id: 'accessKey', label: 'Chave de acesso' },
+  { id: 'sheet', label: 'Folha 1 de 2' },
+]
+const form = reactive<PdfOptions>({ footer: true, footerText: '', side: true, sideFields: [] })
+const current = ref('')
+let before: PdfOptions
+const { state, run } = useAction()
+/** A ordem em que a pessoa marca não importa. */
+const text = (o: PdfOptions) => JSON.stringify([o.footer, o.footerText.trim(), o.side, [...o.sideFields].sort()])
+const changed = computed(() => !!current.value && text(form) !== current.value)
+
+function show(o: PdfOptions) {
+  before = { ...o, sideFields: [...o.sideFields] }
+  Object.assign(form, o)
+  current.value = text(o)
+}
+onShown(() => {
+  if (!changed.value) void run(async () => show(await api<PdfOptions>('GET', '/accounting/pdf-options', undefined, scope)))
+})
+const save = () =>
+  run(async () => {
+    show(await api<PdfOptions>('PUT', '/accounting/pdf-options', form, scope))
+    emit('saved')
+  })
+useSave({ dirty: () => changed.value, save, discard: () => show(before) })
+</script>
+
+<template>
+  <form class="grid gap-x-8 gap-y-4 lg:grid-cols-2" novalidate @submit.prevent="saveAll">
+    <fieldset class="grid content-start gap-2">
+      <label class="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+        <input v-model="form.footer" type="checkbox" class="size-5 shrink-0 accent-brand" />
+        Texto no rodapé
+      </label>
+      <UiInput v-if="form.footer" v-model="form.footerText" label="Seu texto" maxlength="160" autocomplete="off" hint="Em branco, usa o aviso padrão de que é uma cópia e não substitui o XML." :error="state.fields.footerText" />
+    </fieldset>
+    <fieldset class="grid content-start gap-2">
+      <label class="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
+        <input v-model="form.side" type="checkbox" class="size-5 shrink-0 accent-brand" />
+        Identificar cada folha na lateral
+      </label>
+      <template v-if="form.side">
+        <p class="text-sm text-muted">Se as folhas impressas se separarem, dá para saber de qual cupom é cada uma.</p>
+        <div class="flex flex-wrap gap-2">
+          <label
+            v-for="f in fields"
+            :key="f.id"
+            class="flex min-h-11 cursor-pointer items-center gap-2 rounded-xl border border-line px-3 text-sm transition has-checked:border-brand has-checked:bg-brand/10 has-focus-visible:outline-2 has-focus-visible:outline-brand"
+          >
+            <input v-model="form.sideFields" type="checkbox" :value="f.id" class="size-4 accent-brand" />
+            {{ f.label }}
+          </label>
+        </div>
+        <p v-if="state.fields.sideFields" role="alert" class="text-sm text-danger">{{ state.fields.sideFields }}</p>
+      </template>
+    </fieldset>
+    <p class="text-sm text-muted lg:col-span-2">Vale para os dois layouts, na tela e nos próximos ZIP do mês.</p>
+    <button type="submit" class="hidden" tabindex="-1">Salvar</button>
+    <UiAlert v-if="state.error" tone="error" class="lg:col-span-2">{{ state.error }}</UiAlert>
+  </form>
+</template>

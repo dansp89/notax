@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { UiAlert, UiButton, UiCard, UiInput } from '@notax/ui'
+import { UiAlert, UiCard, UiInput } from '@notax/ui'
 import AppIcon, { type IconName } from '../../components/AppIcon.vue'
 import PhotoPicker from '../../components/PhotoPicker.vue'
 import WorkspaceBadge from '../../components/WorkspaceBadge.vue'
 import { api, type Workspace } from '../../lib/api'
 import { countNotes, countPeople } from '../../lib/labels'
 import { loadWorkspaces, selectWorkspace, session } from '../../lib/session'
+import { saveAll, useSave } from '../../lib/saving'
 import { useAction } from '../../lib/useAction'
 
 const props = defineProps<{ workspaceId: string }>()
@@ -20,17 +21,18 @@ const replace = (next: Workspace) => (session.workspaces = session.workspaces.ma
 const image = `/workspaces/${props.workspaceId}/image`
 const upload = async (file: Blob) => void replace(await api<Workspace>('PUT', image, file))
 const remove = async () => void replace(await api<Workspace>('DELETE', image))
-const saved = ref(false)
 const { state, run } = useAction()
-const save = () => {
-  saved.value = false
-  return run(async () => {
+const save = () =>
+  run(async () => {
     await api('PATCH', `/workspaces/${props.workspaceId}`, { name: name.value })
     await loadWorkspaces()
     name.value = workspace.value?.name ?? ''
-    saved.value = true
   })
-}
+useSave({
+  dirty: () => canEdit.value && !!workspace.value && name.value.trim() !== workspace.value.name,
+  save,
+  discard: () => (name.value = workspace.value?.name ?? ''),
+})
 
 const shortcuts: { route: string; icon: IconName; title: string; text: string }[] = [
   { route: 'documents', icon: 'receipt', title: 'Notas', text: countNotes(workspace.value?.documentCount ?? 0) },
@@ -69,11 +71,10 @@ async function open(route: string) {
         <WorkspaceBadge :workspace="workspace" class="!size-24 text-3xl" />
       </PhotoPicker>
       <p class="-mt-2 mb-5 text-sm text-muted">PNG transparente aparece sem fundo.</p>
-      <form class="grid gap-4" novalidate @submit.prevent="save">
+      <form class="grid gap-4" novalidate @submit.prevent="saveAll">
         <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
-        <UiAlert v-if="saved" tone="success">Nome salvo.</UiAlert>
         <UiInput v-model="name" label="Nome do workspace" maxlength="120" autocomplete="off" :error="state.fields.name" />
-        <UiButton type="submit" class="justify-self-start" :busy="state.busy" :disabled="name.trim() === workspace.name">Salvar nome</UiButton>
+        <button type="submit" class="hidden" tabindex="-1">Salvar</button>
       </form>
     </UiCard>
   </div>

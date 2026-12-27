@@ -6,6 +6,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import { api, type NfeDistribution, type NfePending, type Page } from '../../lib/api'
 import { countNotes, formatDate, formatDateTime, formatMoney, formatTaxId } from '../../lib/labels'
 import { onShown } from '../../lib/onShown'
+import { saveAll, useSave } from '../../lib/saving'
 import { useAction } from '../../lib/useAction'
 
 const props = defineProps<{ workspaceId: string }>()
@@ -18,7 +19,6 @@ const file = ref<File>()
 const password = ref('')
 const replacing = ref(false)
 const removing = ref(false)
-const saved = ref(false)
 const form = reactive({ enabled: false, intervalHours: '6', acknowledge: false })
 const load = useAction()
 const certificate = useAction()
@@ -68,13 +68,11 @@ const remove = () =>
     show(await api<NfeDistribution>('DELETE', '/nfe/certificate', undefined, scope), true)
     removing.value = false
   })
-const save = () => {
-  saved.value = false
-  return options.run(async () => {
+const save = () =>
+  options.run(async () => {
     show(await api<NfeDistribution>('PUT', '/nfe/distribution', { ...form, intervalHours: Number(form.intervalHours) }, scope), true)
-    saved.value = true
   })
-}
+useSave({ dirty: () => changed.value, save, discard: () => data.value && show(data.value, true) })
 const run = () => search.run(async () => show(await api<NfeDistribution>('POST', '/nfe/distribution/run', undefined, scope)))
 </script>
 
@@ -142,7 +140,7 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
       </UiCard>
 
       <UiCard v-if="data.certificate" title="Configurações da busca">
-        <form class="grid gap-4" novalidate @submit.prevent="save">
+        <form class="grid gap-4" novalidate @submit.prevent="saveAll">
           <label class="flex min-h-11 cursor-pointer items-center gap-3">
             <input v-model="form.enabled" type="checkbox" class="size-5 shrink-0 accent-brand" />
             <span>Buscar notas automaticamente</span>
@@ -159,8 +157,7 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
             </span>
           </label>
           <UiAlert v-if="options.state.error" tone="error">{{ options.state.error }}</UiAlert>
-          <UiAlert v-else-if="saved && !changed" tone="success">Configurações salvas.</UiAlert>
-          <UiButton type="submit" class="justify-self-start" :busy="options.state.busy" :disabled="!changed">Salvar configurações</UiButton>
+          <button type="submit" class="hidden" tabindex="-1">Salvar</button>
         </form>
       </UiCard>
 

@@ -1,5 +1,7 @@
 import { createRouter, createWebHistory } from 'vue-router'
 import { setUnauthenticatedHandler } from './lib/api'
+import { confirmAction } from './lib/dialog'
+import { discardAll, hasChanges } from './lib/saving'
 import { clearSession, loadAccess, loadSession, session } from './lib/session'
 import { platform } from './lib/platform'
 import { captureLinkToken } from './modules/auth/linkToken'
@@ -31,9 +33,9 @@ export const router = createRouter({
         { path: '', name: 'home', component: () => import('./modules/home/HomePage.vue'), meta: { title: 'Início', detail: true } },
         { path: 'capturar', name: 'capture', component: () => import('./modules/capture/CapturePage.vue'), meta: { title: 'Capturar nota', scoped: true } },
         { path: 'cupons', name: 'documents', component: () => import('./modules/documents/DocumentsPage.vue'), meta: { title: 'Cupons', scoped: true } },
-        { path: 'cupons/:id', name: 'document', component: () => import('./modules/documents/DocumentPage.vue'), props: true, meta: { title: 'Nota', detail: true, parent: 'documents' } },
+        { path: 'cupons/:id', name: 'document', component: () => import('./modules/documents/DocumentPage.vue'), props: true, meta: { title: 'Nota', detail: true, wide: true, parent: 'documents' } },
         { path: 'contabilidade', name: 'periods', component: () => import('./modules/accounting/PeriodsPage.vue'), meta: { title: 'Meses', scoped: true } },
-        { path: 'contabilidade/meses/:id', name: 'period', component: () => import('./modules/accounting/PeriodPage.vue'), props: true, meta: { title: 'Mês', detail: true, parent: 'periods', scoped: true } },
+        { path: 'contabilidade/meses/:id', name: 'period', component: () => import('./modules/accounting/PeriodPage.vue'), props: true, meta: { title: 'Mês', detail: true, wide: true, parent: 'periods', scoped: true } },
         { path: 'contabilidade/entregas', name: 'deliveries', component: () => import('./modules/accounting/DeliveriesPage.vue'), meta: { title: 'Entregas ao contador', scoped: true } },
         { path: 'workspaces', name: 'workspaces', component: () => import('./modules/workspaces/WorkspacesPage.vue'), meta: { title: 'Workspaces' } },
         { path: 'workspaces/novo', name: 'workspace-new', component: () => import('./modules/workspaces/NewWorkspacePage.vue'), meta: { title: 'Novo workspace', parent: 'workspaces' } },
@@ -41,7 +43,7 @@ export const router = createRouter({
         { path: 'usuarios', name: 'users', component: () => import('./modules/users/UsersPage.vue'), meta: { title: 'Usuários' } },
         { path: 'usuarios/novo', name: 'user-new', component: () => import('./modules/users/NewUserPage.vue'), meta: { title: 'Cadastrar usuário', parent: 'users', develop: true } },
         { path: 'usuarios/:id', name: 'user', component: () => import('./modules/users/UserPage.vue'), props: true, meta: { title: 'Usuário', detail: true, parent: 'users', develop: true } },
-        { path: 'instalacao/:tab?', name: 'develop', component: () => import('./modules/platform/InstallationPage.vue'), props: true, meta: { title: 'Instalação', develop: true } },
+        { path: 'instalacao/:tab?/:sub?', name: 'develop', component: () => import('./modules/platform/InstallationPage.vue'), props: true, meta: { title: 'Instalação', develop: true } },
         { path: 'perfil/:tab?', name: 'profile', component: () => import('./modules/profile/ProfilePage.vue'), props: true, meta: { title: 'Meu perfil' } },
         // Endereços anteriores.
         { path: 'fechamentos/:id?', redirect: (to) => (to.params.id ? { name: 'period', params: { id: to.params.id } } : { name: 'periods' }) },
@@ -63,6 +65,12 @@ export const router = createRouter({
   ],
 })
 
+/** Trocar de aba na mesma tela mantém o que foi digitado; sair dela, não. */
+router.beforeEach(async (to, from) => {
+  if (!hasChanges.value || !session.user || (to.name === from.name && to.params.id === from.params.id)) return true
+  return confirmAction({ title: 'Sair sem salvar?', text: 'As alterações desta tela serão perdidas.', confirm: 'Sair sem salvar', danger: true }, async () => discardAll())
+})
+
 router.beforeEach(async (to) => {
   if (captureLinkToken(to.hash)) return { path: to.path, hash: '', replace: true }
   if (to.name === 'server') return platform.native ? true : { name: 'home' }
@@ -70,7 +78,7 @@ router.beforeEach(async (to) => {
   if (to.name === 'forgot') return (await loadAccess()).passwordResetEnabled ? true : { name: 'login' }
   if (to.meta.open) return true
   if (!session.loaded) await loadSession()
-  if (session.user) return to.meta.guest || (to.meta.develop && session.user.systemRole !== 'develop') ? { name: 'home' } : true
+  if (session.user) return to.meta.guest || (to.meta.develop && !session.user.systemRole) ? { name: 'home' } : true
   const { required, registrationEnabled } = await loadAccess()
   if (required) return to.name === 'setup' ? true : { name: 'setup' }
   if (to.name === 'register' && !registrationEnabled) return { name: 'login' }

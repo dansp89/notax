@@ -28,7 +28,7 @@ func TestInvite(t *testing.T) {
 	viewer.expect(403, "FORBIDDEN", invite(viewer, guest.email, "member"))
 	stranger.expect(404, "NOT_FOUND", invite(stranger, guest.email, "member"))
 	stranger.expect(404, "NOT_FOUND", stranger.do("GET", ws+"/invites", nil))
-	admin.expect(403, "OWNER_REQUIRED", invite(admin, guest.email, "owner"))
+	admin.expect(403, "FORBIDDEN", invite(admin, guest.email, "member"))
 	owner.expect(400, "VALIDATION_FAILED", invite(owner, guest.email, "root"))
 	owner.expect(409, "ACCOUNT_EXISTS", invite(owner, viewer.email, "member"))
 
@@ -43,7 +43,8 @@ func TestInvite(t *testing.T) {
 	if r := guest.expect(200, "", open(token)); r.str("email") != guest.email || r.str("role") != "member" || r.body["hasAccount"] != false {
 		t.Errorf("%v", r.body)
 	}
-	if items := admin.expect(200, "", admin.do("GET", ws+"/invites", nil)).items(); len(items) != 1 || items[0].(m)["id"] != id || items[0].(m)["expiresAt"] == nil {
+	admin.expect(403, "FORBIDDEN", admin.do("GET", ws+"/invites", nil))
+	if items := owner.expect(200, "", owner.do("GET", ws+"/invites", nil)).items(); len(items) != 1 || items[0].(m)["id"] != id || items[0].(m)["expiresAt"] == nil {
 		t.Errorf("%v", items)
 	}
 	accept := func(token string) response {
@@ -69,19 +70,23 @@ func TestInvite(t *testing.T) {
 	}
 	id, token = sent(owner)
 	stranger.expect(404, "NOT_FOUND", stranger.do("DELETE", ws+"/invites/"+id, nil))
-	admin.expect(204, "", admin.do("DELETE", ws+"/invites/"+id, nil))
+	admin.expect(403, "FORBIDDEN", admin.do("DELETE", ws+"/invites/"+id, nil))
+	owner.expect(204, "", owner.do("DELETE", ws+"/invites/"+id, nil))
 	guest.expect(422, "INVALID_INVITE", accept(token))
 	id, token = sent(owner)
 	if _, err := e.pool.Exec(context.Background(), `UPDATE workspace_invites SET expires_at = now() WHERE id = $1`, id); err != nil {
 		t.Fatal(err)
 	}
 	guest.expect(422, "INVALID_INVITE", accept(token))
-	_, token = sent(admin)
+	var member string
 	for _, x := range owner.do("GET", ws+"/members", nil).body["items"].([]any) {
 		if x.(m)["email"] == admin.email {
-			owner.expect(204, "", owner.do("DELETE", ws+"/members/"+x.(m)["id"].(string), nil))
+			member = ws + "/members/" + x.(m)["id"].(string)
 		}
 	}
+	owner.expect(200, "", owner.do("PATCH", member, m{"role": "owner"}))
+	_, token = sent(admin)
+	owner.expect(200, "", owner.do("PATCH", member, m{"role": "admin"}))
 	guest.expect(422, "INVALID_INVITE", open(token))
 	guest.expect(422, "INVALID_INVITE", accept(token))
 }

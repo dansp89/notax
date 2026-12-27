@@ -87,11 +87,11 @@ func Fill(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification, 
 		UPDATE fiscal_documents SET issue_date = $3::text::date, issued_at = $4, competence = $5, total_amount = $6,
 		       products_amount = $7, discount_amount = $8, approx_taxes_amount = $9, change_amount = $10,
 		       signature_digest = NULLIF($11::text, ''), warnings = $12, issuer_tax_id = $13,
-		       data_source = $14, processing_status = 'retrieved', manual_fields = '[]',
+		       data_source = $14, receipt = $15, processing_status = 'retrieved', manual_fields = '[]',
 		       reviewed_at = NULL, reviewed_by = NULL, version = version + 1, updated_at = now()
 		WHERE workspace_id = $1 AND id = $2`,
 		ws, id, d.IssueDate, c.IssuedAt, d.Competence, d.Total, c.Products, c.Discount, c.ApproxTaxes, c.Change,
-		c.SignatureValue, warnings, d.IssuerTaxID, d.Source)
+		c.SignatureValue, warnings, d.IssuerTaxID, d.Source, c.Receipt)
 	b.Queue(`DELETE FROM fiscal_parties WHERE workspace_id = $1 AND document_id = $2`, ws, id)
 	b.Queue(`DELETE FROM fiscal_document_items WHERE workspace_id = $1 AND document_id = $2`, ws, id) // e seus tributos
 	b.Queue(`DELETE FROM fiscal_payments WHERE workspace_id = $1 AND document_id = $2`, ws, id)
@@ -204,11 +204,11 @@ func Get(ctx context.Context, tx pgx.Tx, ws identity.ID, models []string, id ide
 	var d Detail
 	err := tx.QueryRow(ctx, `SELECT `+summaryColumns+`, d.issued_at, d.products_amount::text, d.discount_amount::text,
 			d.approx_taxes_amount::text, d.change_amount::text, d.authorization_protocol, d.authorized_at,
-			d.version, d.notes, d.reviewed_at, r.name`+
+			d.version, d.notes, d.reviewed_at, r.name, d.receipt`+
 		fromDocuments+`LEFT JOIN users r ON r.id = d.reviewed_by WHERE d.workspace_id = $1 AND d.id = $2 AND d.model = ANY($3)`, ws, id, models).
 		Scan(append(d.Summary.dest(), &d.IssuedAt, &d.ProductsAmount, &d.DiscountAmount, &d.ApproxTaxesAmount,
 			&d.ChangeAmount, &d.AuthorizationProtocol, &d.AuthorizedAt,
-			&d.Version, &d.Notes, &d.ReviewedAt, &d.ReviewedByName)...)
+			&d.Version, &d.Notes, &d.ReviewedAt, &d.ReviewedByName, &d.Receipt)...)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return d, apperr.NotFound()
 	}
@@ -294,4 +294,10 @@ func Cancel(ctx context.Context, tx pgx.Tx, ws identity.ID, accessKey string) (i
 		return id, false, nil
 	}
 	return id, err == nil, err
+}
+
+// AddReceipt completa uma nota lida da SEFAZ antes de o texto da página ser guardado.
+func AddReceipt(ctx context.Context, tx pgx.Tx, ws, id identity.ID, r *Receipt) error {
+	_, err := tx.Exec(ctx, `UPDATE fiscal_documents SET receipt = $3 WHERE workspace_id = $1 AND id = $2 AND data_source = 'sefaz' AND receipt IS NULL`, ws, id, r)
+	return err
 }

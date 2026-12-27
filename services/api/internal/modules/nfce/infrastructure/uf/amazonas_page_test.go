@@ -54,6 +54,13 @@ func TestParsePage(t *testing.T) {
 	if *c.ApproxTaxes != "62.28" || c.Authorization == nil || c.Authorization.Protocol != "113260000000001" || len(c.Warnings) != 0 {
 		t.Errorf("%+v", c)
 	}
+	r := c.Receipt
+	if r.Address != "RUA DE TESTE, 10, NAO INFORMADO, CENTRO, MANAUS, AM" || len(r.Totals) != 5 || r.Totals[2] != (documents.ReceiptLine{Label: "Forma de pagamento", Value: "Valor pago R$"}) || r.Totals[3] != (documents.ReceiptLine{Value: "1.221,78"}) {
+		t.Errorf("%+v", r)
+	}
+	if len(r.Sections) != 3 || len(r.Sections[0].Lines) != 4 || r.Sections[0].Lines[1] != "Número: 7 Série: 1 Emissão: 17/12/2026 11:55:38 - Via Consumidor" || r.Sections[2].Lines[0] != "CPF do Consumidor: 000.000.001-91" {
+		t.Errorf("%+v", r.Sections)
+	}
 	if c.IssuedAt != nil || c.Authorization.At != nil || c.Products != nil || c.Change != nil || len(c.Payments) != 0 {
 		t.Errorf("o que a página não informa deve ficar vazio: %+v", c)
 	}

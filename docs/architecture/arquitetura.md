@@ -23,7 +23,7 @@ Status: **aprovada em 26/12/2026** · Etapas 1 a 6 implementadas; no mobile, o i
 
 ### Consequências
 
-1. **A chave digitada apenas identifica a nota.** O sistema não contorna captcha. O usuário pode abrir a página oficial e conferir a nota por conta própria.
+1. **A chave digitada precisa de uma pessoa.** O sistema não contorna captcha: mostra a imagem da SEFAZ, a pessoa digita o código, e o servidor lê a nota na mesma sessão. Sem esse passo, a chave apenas identifica a nota.
 2. **O QR Code dá acesso à nota.** A página aberta por ele traz emitente, itens, total e protocolo. Não foi confirmado com a SEFAZ-AM se a consulta automatizada é permitida; por isso ela vem desligada.
 3. **O XML é a única origem completa assegurada no MVP.** O download público não existe. A empresa que recebeu a nota pode baixá-la na SEFAZ-AM, no DT-e, com certificado digital; não testado aqui por exigir login. Fora disso, o XML vem do emitente.
 
@@ -217,7 +217,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Sessão:** validada no PostgreSQL a cada requisição. Expira após 7 dias sem uso ou 30 dias no total, valores ajustáveis em `system_settings`.
 - **CSRF:** `SameSite=Strict` e verificação de origem. Requisições com `Authorization` não usam cookie. A exceção para o aplicativo está na seção 17.
 - **Rate limit sem Dragonfly:** cada instância passa a contar em memória. O limite nunca deixa de existir.
-- **Papéis:** `owner` e `admin` gerenciam; `member` e `viewer` consultam. Os dois últimos se diferenciam quando houver documentos. Todo workspace mantém ao menos um proprietário.
+- **Papéis:** `owner` faz tudo no workspace e é o único que define quem acessa. `admin` cuida das notas, dos fechamentos e das entregas. `member` captura e revisa. `viewer` só consulta e baixa. Uma pessoa pode participar de vários workspaces, com um papel em cada. Todo workspace mantém ao menos um proprietário.
 - **Cadastro revela se o e-mail já existe:** aceito em troca de uma mensagem clara, com limite por IP. Login e recuperação de senha não revelam.
 - **Idempotência:** a tabela existe, mas o cabeçalho `Idempotency-Key` só será tratado com as capturas, na etapa 2.
 - **Limites de tentativas:** estão no código. Torná-los configuráveis fica para a implementação dos endpoints de configurações.
@@ -252,7 +252,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Conferência:** a API devolve uma `revision` com o resumo. Se alguma nota mudar antes do fechamento, a resposta é 409 e nada é gerado. Pendências exigem confirmação explícita.
 - **Mês fechado:** a edição manual exige reabertura. Capturas continuam aceitas, para nenhuma nota se perder; o pacote entregue não muda, e o mês sinaliza quantas notas chegaram ou mudaram depois.
 - **Imutabilidade:** o banco recusa alterações em pacotes. Cada novo fechamento cria outra versão, e o SHA-256 é conferido a cada download.
-- **Conteúdo:** uma pasta com o nome do workspace, contendo `00_Resumo_AAAA-MM.pdf`, `01_Notas_Fiscais` (um PDF por nota, com data, número, loja e valor no nome), `02_XML_Originais`, `03_Planilhas` (CSV de documentos, compras, itens, tributos, pendências e histórico) e `manifest.json` com o hash de cada arquivo. As observações das notas vão para `documentos.csv`.
+- **Conteúdo:** uma pasta com o nome do workspace, contendo `00_Resumo_AAAA-MM.pdf`, `01_Notas_Fiscais` (um PDF por nota, com data, número, loja e valor no nome; a subpasta `Layout_SEFAZ` traz as mesmas NFC-e no formato da consulta da SEFAZ), `02_XML_Originais`, `03_Planilhas` (CSV de documentos, compras, itens, tributos, pendências e histórico) e `manifest.json` com o hash de cada arquivo. As observações das notas vão para `documentos.csv`.
 - **Nomes:** o ZIP se chama `workspace_AAAA-MM_data_hora.zip`, no horário de Manaus. Os nomes não têm acentos nem símbolos recusados pelo Windows. Pacotes anteriores ao formato 2 mantêm o conteúdo antigo.
 - **PDF da nota:** cópia para leitura, só com o que a fonte informou. Não imita o DANFE e diz isso no rodapé.
 - **CSV:** ponto e vírgula, vírgula decimal e UTF-8 com BOM. Textos que uma planilha leria como fórmula recebem um apóstrofo.
@@ -263,6 +263,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 ## 16. Decisões da etapa de compartilhamento
 
 - **Primeira conta:** `/setup` só funciona enquanto não existe nenhuma conta, e o cadastro comum espera por ela. A conta recebe o papel `develop`.
+- **Superadministrador:** alcança o mesmo que a develop, e pode haver vários. Só a develop concede, retira, altera ou suspende um. Um superadministrador não muda a conta de outro nem a da develop.
 - **Conta `develop`:** é a autoridade máxima da instalação. Age como proprietária de todos os workspaces, inclusive para ver as notas, e administra contas e configurações globais em `/develop`. É única e não pode ser suspensa. As mudanças que faz ficam na auditoria com o nome dela; consultas não são registradas. As regras de integridade valem também para ela: pacotes são imutáveis e dados de fonte fiscal não são editáveis.
 - **Suspensão de contas:** encerra as sessões na hora e impede a entrada, sem apagar dados.
 - **O que o contador vê:** cada nota é copiada no fechamento (`snapshot`). O portal mostra essa cópia, e não a nota atual, que pode ter mudado.
@@ -292,11 +293,13 @@ A especificação exige estas funções, mas não lista suas rotas:
 ## 18. Decisões da consulta à SEFAZ-AM
 
 - **Separada da captura:** a nota é salva na hora, e a busca entra na fila na mesma transação. Uma fila própria evita que a lentidão da SEFAZ atrase os e-mails. São até 8 tentativas em cerca de 20 minutos; depois, a pessoa pode repetir.
-- **Só com QR Code:** a consulta por chave exige captcha, que não é contornado. Nesse caso, a tela copia a chave e abre a página oficial.
+- **Automática só com QR Code:** pela chave, a SEFAZ exige um código de imagem, que a pessoa digita em Capturar. A sessão vale cinco minutos e um envio, e fica na memória da API. A nota passa pelas mesmas conferências da página do QR Code.
 - **Uma consulta por nota:** ler de novo o QR Code de uma nota completa não gera outra.
 - **Precedência:** chave < QR Code < página da SEFAZ < XML. O XML substitui todos os dados da página.
 - **Conferência:** chave, CNPJ, número, série, mês e ambiente precisam bater, e a quantidade de itens lidos precisa ser a declarada. Se algo falhar, nada é gravado.
-- **O que não é gravado:** consumidor, por privacidade; horários, porque vêm sem fuso; forma de pagamento, porque a página nem sempre a informa.
+- **Formato do ZIP:** ao baixar, a pessoa escolhe os PDF do NotaX, os da SEFAZ ou ambos (`?format=`). O pacote guardado é sempre o completo; a cópia parcial é feita na hora, com o `manifest.json` refeito. O link do contador entrega o completo.
+- **Opções do PDF:** cada workspace escolhe o texto do rodapé (padrão, próprio ou nenhum) e a identificação deitada na margem direita de cada folha, com os dados que quiser; a esquerda fica livre para furar e arquivar. As duas vêm ligadas, valem para os dois layouts e ficam em `workspace_settings` (chave `pdf`). Pacotes já gerados não mudam.
+- **O que fica só no PDF:** consumidor, horários (vêm sem fuso), forma de pagamento (nem sempre informada) e endereço da loja. São guardados como texto em `fiscal_documents.receipt`, sem virar dados, e a API não os devolve. O PDF da nota, na tela e no pacote, mostra o mesmo conteúdo da página da SEFAZ; o consumidor aparece nele quando foi identificado.
 - **Avisos e cancelamento:** ainda não vimos uma página assim. Qualquer aviso deixa a situação fiscal em aberto e orienta a conferir no site.
 - **QR Code cortado:** quando o leitor comum falha, os marcadores de canto são reconstruídos (`repairQr.ts`). Funciona com até 2 colunas perdidas e depende da correção de erros do próprio código. Vale para fotos e para a câmera do navegador; o leitor nativo do aplicativo não passa por ele.
 - **Formatos de foto:** o navegador abre JPG, PNG, WebP e AVIF. HEIC, padrão do iPhone, usa `libheif-js` (LGPL-3.0) quando o navegador não o conhece; por isso a política de segurança permite WebAssembly (`wasm-unsafe-eval`), mas não `eval`.
@@ -306,15 +309,20 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **Foto:** o navegador recorta e reduz; o servidor regrava em JPEG, sem os metadados originais, como a localização. Fica no PostgreSQL, só visível para a própria pessoa.
 - **Tela de entrada:** a conta develop liga ou desliga "Criar conta" e "Esqueci a senha" em Instalação. A API recusa o que estiver desligado; `GET /setup` informa a tela. Convites e links de acesso enviados pela conta develop continuam valendo.
 - **Identidade visual:** laranja, branco e preto. No símbolo e no nome, "Nota" acompanha o texto (preta no claro, branca no escuro) e o X é laranja, sempre sem fundo atrás. No menu laranja, o X do nome clareia para continuar visível. As cores ficam em `apps/web/src/main.css`; textos usam um laranja próprio, por contraste.
+- **Gravatar:** opcional, só quando a pessoa pede no perfil. O servidor envia o hash SHA-256 do e-mail, copia a foto e a guarda como qualquer outra. O navegador nunca fala com o Gravatar.
 - **Logotipo do workspace:** mesmo tratamento da foto, mas sem corte e com a transparência do PNG mantida. Todos os membros veem; proprietários e administradores trocam.
 - **Senha:** a troca exige a senha atual, mantém a sessão em uso, encerra as outras e cancela links pendentes. A pessoa recebe um aviso por e-mail.
 - **E-mail:** só muda depois que o link enviado ao novo endereço é aberto. O endereço antigo é avisado.
 - **Cadastro pela develop:** com senha definida, a conta já nasce com o e-mail aceito, e a develop responde por ele. Sem senha, a pessoa cria a dela por um link.
-- **Convite:** proprietários e administradores convidam quem ainda não tem conta, mesmo com o cadastro público desligado. O link só existe no e-mail, e deixa de valer se for cancelado, expirar ou se quem convidou perder a permissão.
+- **Convite:** o proprietário convida quem ainda não tem conta, mesmo com o cadastro público desligado. O link só existe no e-mail, e deixa de valer se for cancelado, expirar ou se quem convidou perder a permissão.
 - **Conta aberta com o e-mail de outra pessoa:** se nunca foi confirmada, passa a quem abre o convite; a senha é trocada e as sessões anteriores são encerradas.
-- **Áreas separadas:** o menu tem quatro grupos. Notas e Contabilidade são do workspace em uso, com o nome dele no topo. Gestão (Workspaces e Usuários) e Sistema (Instalação) não dependem dele. Cada página tem no máximo um nível de abas, e a aba fica no endereço.
+- **Áreas separadas:** o menu tem quatro grupos. Notas e Contabilidade são do workspace em uso, com o nome dele no topo. Gestão (Workspaces e Usuários) e Sistema (Instalação) não dependem dele. Cada página tem abas, e a Instalação tem também subabas; as duas ficam no endereço.
 - **Gestão de um workspace sem trocar o que está em uso:** a página dele lê e altera os próprios dados; só "Usar este workspace", ou abrir as notas dele, muda a escolha.
 - **Conta de outra pessoa:** a develop corrige nome e e-mail, define a senha e os acessos. Tudo fica na auditoria, o endereço antigo é avisado, e a própria conta develop só muda no perfil.
+- **Servidor de e-mail na tela:** develop e super administrador configuram o SMTP em Instalação → E-mail. Sem configuração salva, valem as variáveis `SMTP_*`. A senha é cifrada com chave derivada do `APP_SECRET`, nunca volta pela API e precisa ser informada de novo quando servidor, porta ou usuário mudam, para não ser enviada a outro endereço.
+- **Testes de e-mail:** conexão e envio usam o que está na tela, mesmo sem salvar, com limite de 20 a cada 10 minutos.
+- **Modelos de e-mail:** só assunto e texto são editáveis, com variáveis por modelo; o HTML é sempre do sistema. O modelo que leva um link ou código não pode ser salvo sem ele.
+- **Demonstração:** `/server demo` cria e apaga dados fictícios marcados, sem consultar a SEFAZ. Exige que a conta inicial já exista.
 
 ## 20. Decisões da busca automática de NF-e
 

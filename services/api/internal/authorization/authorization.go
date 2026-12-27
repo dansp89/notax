@@ -33,8 +33,8 @@ const (
 
 const RoleOwner = "owner"
 
-// Require devolve o papel do usuário. A conta develop age como proprietária de
-// todos os workspaces. Nos demais casos, quem não é membro recebe "não encontrado",
+// Require devolve o papel do usuário. A develop e os superadministradores
+// agem como proprietários de todos os workspaces. Nos demais casos, quem não é membro recebe "não encontrado",
 // para não revelar a existência do workspace.
 func Require(ctx context.Context, q database.Querier, userID, workspaceID identity.ID, perm Permission) (role string, err error) {
 	var allowed bool
@@ -45,7 +45,7 @@ func Require(ctx context.Context, q database.Querier, userID, workspaceID identi
 		FROM workspaces w
 		JOIN users u ON u.id = $2
 		LEFT JOIN workspace_members m ON m.workspace_id = w.id AND m.user_id = u.id
-		JOIN roles r ON CASE WHEN u.system_role = 'develop' THEN r.code = 'owner' ELSE r.id = m.role_id END
+		JOIN roles r ON CASE WHEN u.system_role IS NOT NULL THEN r.code = 'owner' ELSE r.id = m.role_id END
 		WHERE w.id = $1`, workspaceID, userID, string(perm)).Scan(&role, &allowed)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", apperr.NotFound()

@@ -1,16 +1,49 @@
 <script setup lang="ts">
+import { defineAsyncComponent } from 'vue'
 import type { Panel } from '../../components/PanelCards.vue'
 import TabbedPanels from '../../components/TabbedPanels.vue'
 import PlatformSettingsCard from './PlatformSettingsCard.vue'
+import { groups } from './settings'
 
-defineProps<{ tab?: string }>()
-const panel = (id: string, label: string, title: string, prefix: string): Panel => ({ id, label, cards: [{ is: PlatformSettingsCard, props: { title, prefix } }] })
-const panels = [
-  panel('acesso', 'Acesso', 'Contas, senhas e sessões', 'auth.'),
-  { id: 'notas', label: 'Notas', cards: [{ is: PlatformSettingsCard, props: { title: 'Captura de notas', prefix: 'nfce.' } }, { is: PlatformSettingsCard, props: { title: 'Busca automática', prefix: 'nfe.' } }] },
-  panel('contador', 'Contador', 'Links para o contador', 'share.'),
-  panel('retencao', 'Retenção', 'Por quanto tempo guardar', 'retention.'),
+const EmailServerCard = defineAsyncComponent(() => import('./EmailServerCard.vue'))
+const EmailTemplatesCard = defineAsyncComponent(() => import('./EmailTemplatesCard.vue'))
+
+defineProps<{ tab?: string; sub?: string }>()
+const panel = (id: string, label: string, title: string, keys: readonly string[]): Panel => ({ id, label, cards: [{ is: PlatformSettingsCard, props: { title, keys } }] })
+const panels: Panel[] = [
+  {
+    id: 'acesso',
+    label: 'Acesso',
+    panels: [
+      panel('cadastro', 'Cadastro e entrada', 'O que aparece na tela de entrada', groups.entry),
+      panel('sessoes', 'Sessões', 'Por quanto tempo a pessoa continua conectada', groups.sessions),
+      panel('links', 'Links e convites', 'Validade dos links enviados por e-mail', groups.links),
+    ],
+  },
+  {
+    id: 'email',
+    label: 'E-mail',
+    panels: [
+      { id: 'servidor', label: 'Servidor (SMTP)', cards: [{ is: EmailServerCard }] },
+      { id: 'modelos', label: 'Modelos', cards: [{ is: EmailTemplatesCard }] },
+    ],
+  },
+  {
+    id: 'notas',
+    label: 'Notas',
+    panels: [panel('captura', 'Captura', 'Captura de notas', groups.capture), panel('busca', 'Busca automática', 'Busca automática de NF-e', groups.distribution)],
+  },
+  {
+    id: 'contador',
+    label: 'Contador',
+    panels: [
+      panel('acessos', 'Links', 'Links para o contador', groups.shareLinks),
+      panel('codigos', 'Códigos', 'Código enviado por e-mail', groups.shareCodes),
+      panel('portal', 'Sessão', 'Sessão no portal do contador', groups.shareSessions),
+    ],
+  },
+  panel('retencao', 'Retenção', 'Por quanto tempo guardar', groups.retention),
 ]
 </script>
 
-<template><TabbedPanels :panels="panels" :tab="tab" label="Instalação" route="develop" /></template>
+<template><TabbedPanels :panels="panels" :tab="tab" :sub="sub" label="Instalação" route="develop" /></template>

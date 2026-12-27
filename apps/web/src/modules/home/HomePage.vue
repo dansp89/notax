@@ -17,7 +17,7 @@ const period = ref<FiscalPeriod>()
 const recent = ref<DocumentSummary[]>([])
 const { state, run } = useAction()
 const summary = useAction()
-const manages = computed(() => session.user?.systemRole === 'develop' || ['owner', 'admin'].includes(workspace.value?.role ?? ''))
+const manages = computed(() => !!session.user?.systemRole || ['owner', 'admin'].includes(workspace.value?.role ?? ''))
 const canCapture = computed(() => workspace.value && workspace.value.role !== 'viewer')
 const resend = () =>
   run(async () => {

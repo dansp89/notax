@@ -1,16 +1,18 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
+import { useRoute, useRouter } from 'vue-router'
 import { UiAlert, UiButton } from '@notax/ui'
 import TabBar from '../../components/TabBar.vue'
 import { api, type DocumentDetail } from '../../lib/api'
 import { authorizationLabel, fieldLabels, formatDateTime, formatMoney, issuerLabel } from '../../lib/labels'
 import { followLookup } from '../../lib/lookup'
+import { discardAll } from '../../lib/saving'
 import { workspace } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 import DocumentContent from './DocumentContent.vue'
 import FilesCard from './FilesCard.vue'
 import HistoryCard from './HistoryCard.vue'
+import PdfCard from './PdfCard.vue'
 import { removeDocument } from './removeDocument'
 import ReviewCard from './ReviewCard.vue'
 import SefazLink from './SefazLink.vue'
@@ -19,11 +21,12 @@ import StatusText from './StatusText.vue'
 const props = defineProps<{ id: string }>()
 const doc = ref<DocumentDetail>()
 const canEdit = computed(() => workspace.value && workspace.value.role !== 'viewer')
-type Tab = 'itens' | 'dados' | 'revisao' | 'arquivos' | 'historico'
+type Tab = 'itens' | 'pdf' | 'dados' | 'revisao' | 'arquivos' | 'historico'
 const tabs = computed(() => {
   const d = doc.value
   const all: { id: Tab; label: string; show: boolean }[] = [
     { id: 'itens', label: `Itens (${d?.items.length})`, show: !!d?.items.length },
+    { id: 'pdf', label: 'PDF', show: true },
     { id: 'dados', label: 'Dados', show: true },
     { id: 'revisao', label: 'Revisão', show: true },
     { id: 'arquivos', label: 'Arquivos', show: d?.dataSource === 'xml' },
@@ -32,7 +35,8 @@ const tabs = computed(() => {
   return all.filter((t) => t.show)
 })
 /** Enquanto ninguém escolhe, vale a primeira: os itens assumem quando chegam da SEFAZ. */
-const chosen = ref<Tab>()
+const chosen = ref<Tab | undefined>(useRoute().query.aba === 'pdf' ? 'pdf' : undefined)
+const pdfOpened = computed<boolean>((before) => before || tab.value === 'pdf') // só é gerado quando alguém abre
 const tab = computed({
   get: () => tabs.value.find((t) => t.id === chosen.value)?.id ?? tabs.value[0]!.id,
   set: (id) => (chosen.value = id),
@@ -67,6 +71,7 @@ const router = useRouter()
 async function remove() {
   if (!doc.value || !(await removeDocument(doc.value))) return
   gone.abort()
+  discardAll()
   await router.replace({ name: 'documents' })
 }
 
@@ -79,24 +84,28 @@ const lookupErrors: Record<string, string> = {
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-5">
+  <div class="grid grid-cols-1 gap-4">
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
     <template v-if="doc">
-      <header class="grid grid-cols-1 gap-2">
-        <h1 class="text-2xl font-bold break-words">{{ issuerLabel(doc) }}</h1>
-        <p class="flex items-center gap-3">
-          <span class="text-xl font-semibold tabular-nums">{{ doc.totalAmount ? formatMoney(doc.totalAmount) : 'Valor não informado' }}</span>
-          <StatusText :document="doc" />
-        </p>
-        <p v-if="doc.manualFields.length" class="text-sm text-muted">Informado manualmente: {{ doc.manualFields.map((f) => fieldLabels[f]).join(', ') }}.</p>
-        <p v-if="doc.reviewedAt" class="text-sm text-muted">Revisada por {{ doc.reviewedByName }} em {{ formatDateTime(doc.reviewedAt) }}.</p>
-      </header>
+      <Teleport defer to="#page-heading">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between md:gap-6">
+          <h1 class="min-w-0 truncate text-lg leading-tight font-bold tracking-tight md:text-2xl" :title="issuerLabel(doc)">{{ issuerLabel(doc) }}</h1>
+          <p class="flex shrink-0 items-center gap-2 md:gap-3">
+            <span class="text-sm font-semibold tabular-nums md:text-xl">{{ doc.totalAmount ? formatMoney(doc.totalAmount) : 'Valor não informado' }}</span>
+            <StatusText :document="doc" />
+          </p>
+        </div>
+      </Teleport>
+      <div v-if="doc.manualFields.length || doc.reviewedAt" class="grid gap-1 px-1 text-sm text-muted">
+        <p v-if="doc.manualFields.length">Informado manualmente: {{ doc.manualFields.map((f) => fieldLabels[f]).join(', ') }}.</p>
+        <p v-if="doc.reviewedAt">Revisada por {{ doc.reviewedByName }} em {{ formatDateTime(doc.reviewedAt) }}.</p>
+      </div>
 
       <UiAlert v-if="doc.fiscalStatus === 'cancelled'" tone="error">Esta nota foi cancelada pelo emitente, segundo a SEFAZ. Ela não entra nos totais da contabilidade.</UiAlert>
-      <UiAlert v-if="doc.dataSource === 'sefaz'" tone="success">
-        <p>Dados lidos da página da SEFAZ. Ela não informa os tributos de cada item nem substitui o XML.</p>
-        <p class="mt-2"><RouterLink :to="{ name: 'capture' }" class="py-1 font-medium text-brand underline">Importar XML</RouterLink></p>
-      </UiAlert>
+      <p v-if="doc.dataSource === 'sefaz'" role="status" class="flex flex-wrap items-center justify-between gap-x-6 rounded-xl bg-brand/10 px-4 py-1 text-sm">
+        <span class="py-1.5">Dados lidos da página da SEFAZ, sem os tributos de cada item. Não substitui o XML.</span>
+        <RouterLink :to="{ name: 'capture' }" class="py-1.5 font-medium text-brand underline">Importar XML</RouterLink>
+      </p>
       <UiAlert v-else-if="doc.lookup?.status === 'pending'"><p role="status">Buscando os dados desta nota na SEFAZ…</p></UiAlert>
       <UiAlert v-else-if="doc.dataSource !== 'xml'">
         <p v-if="doc.lookup?.error">{{ lookupErrors[doc.lookup.error] }}</p>
@@ -119,6 +128,7 @@ const lookupErrors: Record<string, string> = {
       <!-- Os painéis continuam montados: trocar de aba não perde o que foi digitado. -->
       <div v-for="t in tabs" v-show="tab === t.id" :id="`painel-${t.id}`" :key="t.id" role="tabpanel" :aria-labelledby="`aba-${t.id}`" class="grid grid-cols-1 gap-5">
         <DocumentContent v-if="t.id === 'itens'" :document="doc" section="items" />
+        <template v-else-if="t.id === 'pdf'"><PdfCard v-if="pdfOpened" :document="doc" /></template>
         <DocumentContent v-else-if="t.id === 'dados'" :document="doc" section="data" />
         <ReviewCard v-else-if="t.id === 'revisao'" :document="doc" @updated="updated" />
         <FilesCard v-else-if="t.id === 'arquivos'" :document-id="doc.id" @downloaded="activity++" />
