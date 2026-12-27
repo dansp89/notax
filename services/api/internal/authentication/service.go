@@ -102,16 +102,17 @@ type Service struct {
 	limiter         *ratelimit.Limiter
 	mail            *email.Service
 	appURL          string
+	appSecret       string
 	createWorkspace WorkspaceCreator
 	dummyHash       string
 }
 
-func NewService(ctx context.Context, pool *pgxpool.Pool, limiter *ratelimit.Limiter, mail *email.Service, appURL string, create WorkspaceCreator) (*Service, error) {
+func NewService(ctx context.Context, pool *pgxpool.Pool, limiter *ratelimit.Limiter, mail *email.Service, appURL, appSecret string, create WorkspaceCreator) (*Service, error) {
 	dummy, err := hashPassword(ctx, "senha usada apenas para igualar o tempo de resposta")
 	if err != nil {
 		return nil, err
 	}
-	return &Service{pool: pool, limiter: limiter, mail: mail, appURL: appURL, createWorkspace: create, dummyHash: dummy}, nil
+	return &Service{pool: pool, limiter: limiter, mail: mail, appURL: appURL, appSecret: appSecret, createWorkspace: create, dummyHash: dummy}, nil
 }
 
 type RegisterInput struct {
@@ -145,10 +146,30 @@ func (s *Service) Access(ctx context.Context) (a Access, err error) {
 	return a, err
 }
 
-// Setup cria a primeira conta, com o papel develop. O e-mail é aceito como
-// confirmado, para que a instalação não dependa do SMTP.
-func (s *Service) Setup(ctx context.Context, in RegisterInput) (Issued, error) {
-	return s.createAccount(ctx, in, true)
+type SetupInput struct {
+	RegisterInput
+	SetupCode string `json:"setupCode"`
+}
+
+func setupDone() error {
+	return apperr.New(apperr.KindConflict, "SETUP_DONE", "A instalação já foi concluída. Entre com a sua conta.")
+}
+
+// Setup cria a primeira conta, com o papel develop, para quem tem o código mostrado
+// no servidor. O e-mail é aceito como confirmado, para que a instalação não dependa
+// do SMTP.
+func (s *Service) Setup(ctx context.Context, in SetupInput) (Issued, error) {
+	if required, err := s.SetupRequired(ctx); err != nil {
+		return Issued{}, err
+	} else if !required {
+		return Issued{}, setupDone()
+	}
+	if ok, err := secret.IsSetupCode(s.appSecret, in.SetupCode); err != nil {
+		return Issued{}, err
+	} else if !ok {
+		return Issued{}, apperr.Validation(map[string]string{"setupCode": "Código incorreto. Veja o código no servidor, com o comando abaixo."})
+	}
+	return s.createAccount(ctx, in.RegisterInput, true)
 }
 
 func (s *Service) Register(ctx context.Context, in RegisterInput) (Issued, error) {
@@ -168,13 +189,12 @@ func (s *Service) createAccount(ctx context.Context, in RegisterInput, setup boo
 	if err := s.limiter.Allow(ctx, ruleRegisterIP, info.Network()); err != nil {
 		return Issued{}, err
 	}
-	done := apperr.New(apperr.KindConflict, "SETUP_DONE", "A instalação já foi concluída. Entre com a sua conta.")
 	required, err := s.SetupRequired(ctx)
 	if err != nil {
 		return Issued{}, err
 	}
 	if setup && !required {
-		return Issued{}, done
+		return Issued{}, setupDone()
 	}
 	if !setup && required {
 		return Issued{}, apperr.New(apperr.KindConflict, "SETUP_REQUIRED", "Conclua a instalação antes de criar outras contas.")
@@ -204,7 +224,7 @@ func (s *Service) createAccount(ctx context.Context, in RegisterInput, setup boo
 			VALUES ($1, $2, $3, $4, $5, CASE WHEN $6 THEN now() END) RETURNING created_at`,
 			u.ID, u.Name, u.Email, hash, u.SystemRole, u.EmailVerified).Scan(&u.CreatedAt)
 		if database.IsUniqueViolation(err, "users_system_role_key") {
-			return done
+			return setupDone()
 		}
 		if database.IsUniqueViolation(err, "users_email_key") {
 			return emailTaken()

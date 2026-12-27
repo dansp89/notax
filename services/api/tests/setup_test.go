@@ -3,6 +3,7 @@ package tests
 import (
 	"fmt"
 	"slices"
+	"strings"
 	"sync"
 	"testing"
 )
@@ -14,8 +15,15 @@ func TestSetupCreatesFirstAccount(t *testing.T) {
 	if r := c.expect(200, "", c.do("GET", "/setup", nil)); r.body["required"] != true {
 		t.Error("a instalação vazia deve pedir a primeira conta")
 	}
-	c.expect(409, "SETUP_REQUIRED", c.do("POST", "/auth/register", in))
-	c.expect(400, "VALIDATION_FAILED", c.do("POST", "/setup", m{"name": "", "email": "x", "password": "curta"}))
+	c.expect(409, "SETUP_REQUIRED", c.do("POST", "/auth/register", m{"name": "Ana", "email": "ana@exemplo.com", "password": password}))
+	fieldError(t, c.do("POST", "/setup", in), "setupCode")
+	in["setupCode"] = "AAAA-AAAA-AAAA-AAAA"
+	fieldError(t, c.do("POST", "/setup", in), "setupCode")
+	fieldError(t, c.do("POST", "/setup", m{"name": "", "email": "x", "password": "curta", "setupCode": setupCode()}), "name")
+	if n := e.count(`SELECT count(*) FROM users`); n != 0 {
+		t.Fatal("conta criada sem o código")
+	}
+	in["setupCode"] = " " + strings.ToLower(strings.ReplaceAll(setupCode(), "-", "")) + " "
 
 	r := c.expect(201, "", c.do("POST", "/setup", in))
 	c.token = r.str("token")
@@ -44,7 +52,7 @@ func TestSimultaneousSetup(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := range statuses {
 		wg.Go(func() {
-			statuses[i] = e.client().do("POST", "/setup", m{"name": "Dev", "email": fmt.Sprintf("dev%d@exemplo.com", i), "password": password}).status
+			statuses[i] = e.client().do("POST", "/setup", m{"name": "Dev", "email": fmt.Sprintf("dev%d@exemplo.com", i), "password": password, "setupCode": setupCode()}).status
 		})
 	}
 	wg.Wait()

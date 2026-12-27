@@ -268,7 +268,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 
 ## 16. Decisões da etapa de compartilhamento
 
-- **Primeira conta:** `/setup` só funciona enquanto não existe nenhuma conta, e o cadastro comum espera por ela. A conta recebe o papel `develop`.
+- **Primeira conta:** `/setup` só funciona enquanto não existe nenhuma conta, e o cadastro comum espera por ela. A conta recebe o papel `develop`. O código exigido é derivado do `APP_SECRET`: não fica no banco nem nos registros, e `server setup-code` o mostra a quem opera o servidor.
 - **Superadministrador:** alcança o mesmo que a develop, e pode haver vários. Só a develop concede, retira, altera ou suspende um. Um superadministrador não muda a conta de outro nem a da develop.
 - **Conta `develop`:** é a autoridade máxima da instalação. Age como proprietária de todos os workspaces, inclusive para ver as notas, e administra contas e configurações globais em `/develop`. É única e não pode ser suspensa. As mudanças que faz ficam na auditoria com o nome dela; consultas não são registradas. As regras de integridade valem também para ela: pacotes são imutáveis e dados de fonte fiscal não são editáveis.
 - **Suspensão de contas:** encerra as sessões na hora e impede a entrada, sem apagar dados.

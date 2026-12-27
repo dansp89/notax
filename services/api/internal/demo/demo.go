@@ -50,7 +50,7 @@ type Demo struct {
 func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, files storage.FileStorage) (*Demo, error) {
 	limiter := ratelimit.New(cache, func(ctx context.Context, key string) (int, error) { return settings.Int(ctx, pool, key) })
 	mail := email.NewService(pool, limiter, nil, cfg) // nunca usado: o demo não envia
-	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, workspace.CreateInitial)
+	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, cfg.AppSecret, workspace.CreateInitial)
 	if err != nil {
 		return nil, err
 	}

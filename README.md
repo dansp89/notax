@@ -143,7 +143,12 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 
 ## Primeiros passos
 
-1. Abra `/setup` e crie a conta inicial. Ela recebe o papel **develop**, o mais alto da instalação. Quem chegar primeiro cria essa conta: faça isso antes de expor o endereço na internet.
+1. Abra `/setup` e crie a conta inicial. Ela recebe o papel **develop**, o mais alto da instalação. A página pede um código que só aparece no servidor, com este comando em `deployments/docker`:
+
+   ```bash
+   docker compose exec api /server setup-code
+   ```
+
 2. Em **Instalação → Notas → Captura**, ligue a busca dos dados na SEFAZ. **Ela vem desligada**, e sem ela o QR Code apenas identifica a nota, sem itens nem valores.
 3. Em **Instalação → E-mail**, configure o servidor SMTP e use os botões de teste. Sem isso, o contador não recebe o código de acesso.
 4. Em **Instalação → Acesso**, decida se a tela de entrada mostra "Criar conta" e "Esqueci a senha".
@@ -287,7 +292,7 @@ Não há backup automático: agende esses comandos no servidor.
 
 ## Produção
 
-Para colocar o NotaX em um servidor próprio, **crie a conta inicial antes de abri-lo à internet**. Quem chegar primeiro a `/setup` fica com o papel mais alto.
+Para colocar o NotaX em um servidor próprio, crie a conta inicial antes de abri-lo à internet. Ela tem o papel mais alto, e o código de instalação impede que outra pessoa a crie no seu lugar.
 
 1. No servidor, execute `scripts/setup-env.sh` e preencha as variáveis `SMTP_*` do `.env`. Não mude as de endereço ainda: o padrão só aceita acessos do próprio servidor.
 2. Suba, em `deployments/docker`, **sem** o arquivo de desenvolvimento, que desviaria os e-mails para a caixa de testes:
@@ -296,7 +301,7 @@ Para colocar o NotaX em um servidor próprio, **crie a conta inicial antes de ab
    docker compose up -d --build --wait
    ```
 
-3. No seu computador, abra um túnel com `ssh -L 28343:localhost:28343 usuario@servidor`, acesse https://localhost:28343/setup e crie a conta.
+3. No seu computador, abra um túnel com `ssh -L 28343:localhost:28343 usuario@servidor`, acesse https://localhost:28343/setup e crie a conta com o código mostrado no servidor por `docker compose exec api /server setup-code`.
 4. Em **Instalação → Acesso**, desligue "Criar conta" se só convidados devem entrar. Em instalações novas, ela vem ligada.
 5. Aponte um domínio para o servidor e libere as portas 80 e 443.
 6. No `.env`, defina `SITE_ADDRESS=notas.exemplo.com`, `APP_URL=https://notas.exemplo.com`, `BIND_ADDRESS=0.0.0.0`, `HTTP_PORT=80` e `HTTPS_PORT=443`, e repita o comando do passo 2. O certificado HTTPS é emitido automaticamente.

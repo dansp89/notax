@@ -31,6 +31,8 @@ import (
 
 const password = "senha-de-teste-123"
 
+const testSecret = "chave-usada-somente-nos-testes-da-api"
+
 type fakeMail struct {
 	mu   sync.Mutex
 	sent map[string][]string
@@ -129,7 +131,7 @@ func setupEmpty(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { files.Close() })
-	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", AppSecret: "chave-usada-somente-nos-testes-da-api", TrustProxy: true, CertificateRoots: testRoots()}, pool, cache, mail, files, pages, national)
+	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", AppSecret: testSecret, TrustProxy: true, CertificateRoots: testRoots()}, pool, cache, mail, files, pages, national)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -46,12 +46,21 @@ paths:
     post:
       tags: [Autenticação]
       summary: Criar a primeira conta da instalação
-      description: Só funciona enquanto não existe nenhuma conta. A conta criada recebe o papel `develop`.
+      description: |
+        Só funciona enquanto não existe nenhuma conta. A conta criada recebe o papel `develop`.
+        O código é mostrado no servidor por `docker compose exec api /server setup-code`.
       operationId: setup
       security: []
       requestBody:
         required: true
-        content: { application/json: { schema: { $ref: '#/components/schemas/RegisterInput' } } }
+        content:
+          application/json:
+            schema:
+              allOf:
+                - $ref: '#/components/schemas/RegisterInput'
+                - type: object
+                  required: [setupCode]
+                  properties: { setupCode: { type: string, examples: [ABCD-EFGH-IJKL-MNOP] } }
       responses:
         '201': { $ref: '#/components/responses/Auth' }
         default: { $ref: '#/components/responses/Error' }

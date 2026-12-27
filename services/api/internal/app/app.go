@@ -50,7 +50,7 @@ type App struct {
 func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, smtp mailer.Mailer, files storage.FileStorage, pages application.PageFetcher, national nfe.SEFAZ) (*App, error) {
 	limiter := ratelimit.New(cache, func(ctx context.Context, key string) (int, error) { return settings.Int(ctx, pool, key) })
 	mail := email.NewService(pool, limiter, smtp, cfg)
-	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, workspace.CreateInitial)
+	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, cfg.AppSecret, workspace.CreateInitial)
 	if err != nil {
 		return nil, err
 	}

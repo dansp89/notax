@@ -39,8 +39,14 @@ func main() {
 				os.Exit(1)
 			}
 			return
+		case "setup-code":
+			if err := runSetupCode(); err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				os.Exit(1)
+			}
+			return
 		default:
-			fmt.Fprintln(os.Stderr, "uso: server [healthcheck | demo]")
+			fmt.Fprintln(os.Stderr, "uso: server [healthcheck | setup-code | demo]")
 			os.Exit(2)
 		}
 	}

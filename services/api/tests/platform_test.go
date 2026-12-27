@@ -3,12 +3,22 @@ package tests
 import (
 	"context"
 	"testing"
+
+	"notax/api/internal/core/secret"
 )
+
+func setupCode() string {
+	c, err := secret.SetupCode(testSecret)
+	if err != nil {
+		panic(err)
+	}
+	return c
+}
 
 func (e *env) develop() *client {
 	e.Helper()
 	c := e.client()
-	r := c.expect(201, "", c.do("POST", "/setup", m{"name": "Develop", "email": "develop@exemplo.com", "password": password, "clientType": "mobile"}))
+	r := c.expect(201, "", c.do("POST", "/setup", m{"name": "Develop", "email": "develop@exemplo.com", "password": password, "clientType": "mobile", "setupCode": setupCode()}))
 	c.token, c.email = r.str("token"), "develop@exemplo.com"
 	return c
 }
