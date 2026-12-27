@@ -12,6 +12,7 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -53,7 +54,7 @@ func (c *client) unzip(ws string, pkg m) (map[string][]byte, m) {
 	w := c.download(ws, "/accounting/packages/"+pkg["id"].(string)+"/download")
 	data := w.Body.Bytes()
 	if sum := sha256.Sum256(data); w.Code != 200 || hex.EncodeToString(sum[:]) != pkg["sha256"] || float64(len(data)) != pkg["size"] ||
-		w.Header().Get("Content-Type") != "application/zip" || w.Header().Get("Content-Disposition") != fmt.Sprintf("attachment; filename=notax-2026-12-v%v.zip", pkg["version"]) {
+		w.Header().Get("Content-Type") != "application/zip" || w.Header().Get("Content-Disposition") != "attachment; filename="+pkg["fileName"].(string) || !packageNamePattern.MatchString(pkg["fileName"].(string)) {
 		c.Fatalf("download: %d %v", w.Code, w.Header())
 	}
 	z, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
@@ -70,10 +71,11 @@ func (c *client) unzip(ws string, pkg m) (map[string][]byte, m) {
 		if err != nil {
 			c.Fatal(err)
 		}
-		if _, repeated := files[f.Name]; repeated {
-			c.Fatalf("arquivo repetido: %s", f.Name)
+		root, name, _ := strings.Cut(f.Name, "/")
+		if _, repeated := files[name]; repeated || !strings.HasPrefix(pkg["fileName"].(string), root+"_") {
+			c.Fatalf("arquivo repetido ou fora da pasta: %s", f.Name)
 		}
-		files[f.Name] = b
+		files[name] = b
 	}
 	var manifest m
 	if err := json.Unmarshal(files["manifest.json"], &manifest); err != nil {
@@ -93,9 +95,11 @@ func (c *client) unzip(ws string, pkg m) (map[string][]byte, m) {
 	return files, manifest
 }
 
+var packageNamePattern = regexp.MustCompile(`^[A-Za-z0-9-]+_2026-12_\d{4}-\d\d-\d\d_\d\dh\d\dm\d\d\.zip$`)
+
 func (e *env) csv(files map[string][]byte, name string) [][]string {
 	e.Helper()
-	b, bom := bytes.CutPrefix(files[name], []byte("\ufeff"))
+	b, bom := bytes.CutPrefix(files["03_Planilhas/"+name], []byte("\ufeff"))
 	r := csv.NewReader(bytes.NewReader(b))
 	r.Comma = ';'
 	rows, err := r.ReadAll()
@@ -206,11 +210,12 @@ func TestCloseReopenAndVersions(t *testing.T) {
 		names = append(names, n)
 	}
 	slices.Sort(names)
-	want := []string{"compras.csv", "documentos.csv", "historico.csv", "itens.csv", "manifest.json", "pendencias.csv", "resumo.pdf", "tributos.csv", "xml/" + k + ".xml"}
+	want := []string{"00_Resumo_2026-12.pdf", "01_Notas_Fiscais/2026-12-24_NFCe-1_Mercado-Ficticio_BRL-3,33.pdf", "01_Notas_Fiscais/2026-12-sem-data_NFCe-2_Emitente-11222333000181_BRL-1.234,50_incompleta.pdf",
+		"02_XML_Originais/" + k + ".xml", "03_Planilhas/compras.csv", "03_Planilhas/documentos.csv", "03_Planilhas/historico.csv", "03_Planilhas/itens.csv", "03_Planilhas/pendencias.csv", "03_Planilhas/tributos.csv", "manifest.json"}
 	if !slices.Equal(names, want) {
 		t.Errorf("%v", names)
 	}
-	if string(files["xml/"+k+".xml"]) != xml || !bytes.HasPrefix(files["resumo.pdf"], []byte("%PDF-")) {
+	if string(files["02_XML_Originais/"+k+".xml"]) != xml || !bytes.HasPrefix(files["00_Resumo_2026-12.pdf"], []byte("%PDF-")) {
 		t.Error("XML alterado ou PDF inválido")
 	}
 	if manifest["version"] != 1.0 || manifest["packageId"] != first["id"] || manifest["summary"].(m)["totalAmount"] != "1237.83" {
@@ -231,9 +236,9 @@ func TestCloseReopenAndVersions(t *testing.T) {
 		t.Errorf("%q", p)
 	}
 	if len(e.csv(files, "pendencias.csv")) != 3 { // sem XML, sem data, dado manual
-		t.Errorf("%s", files["pendencias.csv"])
+		t.Errorf("%s", files["03_Planilhas/pendencias.csv"])
 	}
-	if h := e.csv(files, "historico.csv"); len(h) < 3 || bytes.Contains(files["historico.csv"], []byte("segredo")) {
+	if h := e.csv(files, "historico.csv"); len(h) < 3 || bytes.Contains(files["03_Planilhas/historico.csv"], []byte("segredo")) {
 		t.Errorf("%q", h)
 	}
 
@@ -244,7 +249,7 @@ func TestCloseReopenAndVersions(t *testing.T) {
 	if n := c.period(ws)["changedAfterClosing"]; n != 2.0 { // uma nova e uma completada
 		t.Errorf("changedAfterClosing = %v", n)
 	}
-	if again, _ := c.unzip(ws, first); !bytes.Equal(again["documentos.csv"], files["documentos.csv"]) {
+	if again, _ := c.unzip(ws, first); !bytes.Equal(again["03_Planilhas/documentos.csv"], files["03_Planilhas/documentos.csv"]) {
 		t.Error("o pacote entregue mudou")
 	}
 

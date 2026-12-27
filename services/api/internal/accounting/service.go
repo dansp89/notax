@@ -55,7 +55,7 @@ func (s *Service) require(ctx context.Context, a Actor, p authorization.Permissi
 const periodSelect = `
 	SELECT p.id, p.competence, p.status, p.closed_at, u.name,
 	       (SELECT count(*) FROM fiscal_documents d WHERE d.workspace_id = p.workspace_id AND d.competence = p.competence),
-	       (SELECT COALESCE(sum(d.total_amount), 0.00)::text FROM fiscal_documents d WHERE d.workspace_id = p.workspace_id AND d.competence = p.competence),
+	       (SELECT COALESCE(sum(d.total_amount) FILTER (WHERE d.fiscal_status <> 'cancelled'), 0.00)::text FROM fiscal_documents d WHERE d.workspace_id = p.workspace_id AND d.competence = p.competence),
 	       CASE WHEN p.status = 'closed' THEN (
 	           SELECT count(*) FROM fiscal_documents d
 	           WHERE d.workspace_id = p.workspace_id AND d.competence = p.competence AND NOT EXISTS (
@@ -180,9 +180,10 @@ func review(ctx context.Context, tx pgx.Tx, ws identity.ID, competence string) (
 		return compare(a.Code, b.Code)
 	})
 
-	// As somas ficam no PostgreSQL, em NUMERIC.
+	// As somas ficam no PostgreSQL, em NUMERIC. Notas canceladas continuam na lista,
+	// como pendência, mas não são compras.
 	if err := tx.QueryRow(ctx, `
-		SELECT COALESCE(sum(total_amount), 0.00)::text,
+		SELECT COALESCE(sum(total_amount) FILTER (WHERE fiscal_status <> 'cancelled'), 0.00)::text,
 		       (SELECT count(*) FROM fiscal_document_items i JOIN fiscal_documents x ON x.workspace_id = i.workspace_id AND x.id = i.document_id
 		        WHERE x.workspace_id = $1 AND x.competence = $2),
 		       encode(sha256(convert_to(COALESCE(string_agg(id || ':' || version, ',' ORDER BY id), ''), 'UTF8')), 'hex')
@@ -194,10 +195,10 @@ func review(ctx context.Context, tx pgx.Tx, ws identity.ID, competence string) (
 		SELECT d.issuer_tax_id,
 		       -- O nome vindo da nota prevalece sobre um digitado para o mesmo CNPJ.
 		       (array_agg(COALESCE(p.trade_name, p.name) ORDER BY d.data_source IN ('sefaz', 'xml') DESC, d.id DESC) FILTER (WHERE COALESCE(p.trade_name, p.name) IS NOT NULL))[1],
-		       count(*), COALESCE(sum(d.total_amount), 0.00)::text
+		       count(*), COALESCE(sum(d.total_amount) FILTER (WHERE d.fiscal_status <> 'cancelled'), 0.00)::text
 		FROM fiscal_documents d LEFT JOIN fiscal_parties p ON p.document_id = d.id AND p.role = 'issuer'
 		WHERE d.workspace_id = $1 AND d.competence = $2
-		GROUP BY d.issuer_tax_id ORDER BY sum(d.total_amount) DESC NULLS LAST, d.issuer_tax_id`, ws, competence)
+		GROUP BY d.issuer_tax_id ORDER BY sum(d.total_amount) FILTER (WHERE d.fiscal_status <> 'cancelled') DESC NULLS LAST, d.issuer_tax_id`, ws, competence)
 	if err != nil {
 		return r, nil, err
 	}
@@ -207,7 +208,7 @@ func review(ctx context.Context, tx pgx.Tx, ws identity.ID, competence string) (
 	if rows, err = tx.Query(ctx, `
 		SELECT t.tax, sum(t.amount)::text
 		FROM fiscal_taxes t JOIN fiscal_documents d ON d.workspace_id = t.workspace_id AND d.id = t.document_id
-		WHERE d.workspace_id = $1 AND d.competence = $2 AND t.amount IS NOT NULL
+		WHERE d.workspace_id = $1 AND d.competence = $2 AND t.amount IS NOT NULL AND d.fiscal_status <> 'cancelled'
 		GROUP BY t.tax ORDER BY t.tax`, ws, competence); err != nil {
 		return r, nil, err
 	}
@@ -271,7 +272,7 @@ func (s *Service) Close(ctx context.Context, a Actor, id identity.ID, in CloseIn
 		}
 
 		b := &builder{ctx: ctx, tx: tx, files: s.files, docs: docs, meta: manifest{
-			Format: "notax-accounting-package", FormatVersion: 1, PackageID: identity.New(), Competence: competence,
+			Format: "notax-accounting-package", FormatVersion: 2, PackageID: identity.New(), Competence: competence,
 			Workspace: manifestWorkspace{ID: a.WorkspaceID, Name: workspace}, GeneratedBy: a.Name, GeneratedAt: time.Now().UTC().Truncate(time.Second), Summary: r.Summary}}
 		if err := tx.QueryRow(ctx, `SELECT COALESCE(max(version), 0) + 1 FROM accounting_packages WHERE period_id = $1`, id).Scan(&b.meta.Version); err != nil {
 			return err
@@ -353,8 +354,8 @@ func (s *Service) Reopen(ctx context.Context, a Actor, id identity.ID) (Period, 
 }
 
 const packageSelect = `
-	SELECT k.id, k.period_id, p.competence, k.version, k.size_bytes, encode(k.sha256, 'hex'), k.summary, u.name, k.created_at
-	FROM accounting_packages k JOIN fiscal_periods p ON p.id = k.period_id LEFT JOIN users u ON u.id = k.created_by
+	SELECT k.id, k.period_id, p.competence, k.version, k.size_bytes, encode(k.sha256, 'hex'), k.summary, u.name, k.created_at, w.name
+	FROM accounting_packages k JOIN fiscal_periods p ON p.id = k.period_id JOIN workspaces w ON w.id = k.workspace_id LEFT JOIN users u ON u.id = k.created_by
 	WHERE k.workspace_id = $1 `
 
 func (s *Service) Packages(ctx context.Context, a Actor, periodID string, page httpx.Page) (httpx.List[Package], error) {
@@ -371,7 +372,7 @@ func (s *Service) Packages(ctx context.Context, a Actor, periodID string, page h
 	if err != nil {
 		return httpx.List[Package]{}, err
 	}
-	items, err := pgx.CollectRows(rows, pgx.RowToStructByPos[Package])
+	items, err := pgx.CollectRows(rows, scanPackage)
 	return httpx.NewList(items, page, func(p Package) identity.ID { return p.ID }), err
 }
 
@@ -387,7 +388,7 @@ func (s *Service) getPackage(ctx context.Context, ws, id identity.ID) (Package, 
 	if err != nil {
 		return Package{}, err
 	}
-	p, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByPos[Package])
+	p, err := pgx.CollectExactlyOneRow(rows, scanPackage)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return p, apperr.NotFound()
 	}

@@ -172,7 +172,7 @@ func TestAccountantPortal(t *testing.T) {
 		t.Errorf("XML: %d", w.Code)
 	}
 	w := a.raw("/accounting-package/download")
-	if sum := sha256.Sum256(w.Body.Bytes()); w.Code != 200 || hex.EncodeToString(sum[:]) != pkg["sha256"] || w.Header().Get("Content-Disposition") != "attachment; filename=notax-2026-12-v1.zip" {
+	if sum := sha256.Sum256(w.Body.Bytes()); w.Code != 200 || hex.EncodeToString(sum[:]) != pkg["sha256"] || w.Header().Get("Content-Disposition") != "attachment; filename="+pkg["fileName"].(string) {
 		t.Errorf("ZIP: %d %v", w.Code, w.Header())
 	}
 

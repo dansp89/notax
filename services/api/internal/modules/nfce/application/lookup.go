@@ -15,6 +15,7 @@ import (
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/jobs"
 	"notax/api/internal/modules/nfce/domain"
+	"notax/api/internal/modules/nfce/infrastructure/sefaz"
 	"notax/api/internal/modules/nfce/infrastructure/uf"
 	"notax/api/internal/settings"
 )
@@ -32,6 +33,12 @@ const (
 // PageFetcher busca uma página oficial.
 type PageFetcher interface {
 	Fetch(ctx context.Context, address string) ([]byte, error)
+}
+
+// ConsultationClient implements the official form flow, including its CAPTCHA session.
+type ConsultationClient interface {
+	StartConsultation(ctx context.Context, formURL string) (sefaz.Challenge, error)
+	SubmitConsultation(ctx context.Context, sessionID, accessKey, captcha string) ([]byte, string, error)
 }
 
 type lookupPayload struct {
@@ -57,7 +64,7 @@ func (s *Service) Retry(ctx context.Context, a Actor, id identity.ID) (Detail, e
 	if _, err := s.authorize(ctx, a, authorization.DocumentsCapture); err != nil {
 		return Detail{}, err
 	}
-	if err := documents.Exists(ctx, s.pool, a.WorkspaceID, domain.Model, id); err != nil {
+	if err := documents.Exists(ctx, s.pool, a.WorkspaceID, []string{domain.Model}, id); err != nil {
 		return Detail{}, err
 	}
 	if err := s.limiter.Allow(ctx, ruleLookup, a.UserID.String()); err != nil {

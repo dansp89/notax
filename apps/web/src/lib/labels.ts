@@ -68,6 +68,7 @@ const pendings: Record<string, string> = {
   MANUAL_DATA: 'Com dados informados manualmente',
   FISCAL_STATUS_UNKNOWN: 'XML sem protocolo de autorização',
   ITEMS_TOTAL_MISMATCH: 'Soma dos itens diferente do total',
+  CANCELLED: 'Cancelada, fora dos totais',
   SEFAZ_NOTICE: 'Com aviso na página da SEFAZ',
 }
 export const pendingLabel = (code: string) => pendings[code] ?? code

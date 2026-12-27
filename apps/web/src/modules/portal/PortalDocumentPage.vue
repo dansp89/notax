@@ -46,6 +46,7 @@ const save = (f: SharedDocumentDetail['files'][number]) => guarded(() => downloa
           <li v-for="p in doc.pending" :key="p">{{ pendingLabel(p) }}</li>
         </ul>
       </UiAlert>
+      <UiAlert v-if="doc.fiscalStatus === 'cancelled'" tone="error">Nota cancelada pelo emitente, segundo a SEFAZ.</UiAlert>
       <UiAlert v-if="doc.fiscalStatus === 'authorized'">{{ authorizationLabel(doc) }}</UiAlert>
       <DocumentContent :document="doc" />
       <UiCard v-if="doc.files.length" title="XML original">

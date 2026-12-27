@@ -10,6 +10,7 @@ import { selectWorkspace, session } from '../../lib/session'
 import GeneralCard from './GeneralCard.vue'
 
 const MembersCard = defineAsyncComponent(() => import('../users/MembersCard.vue'))
+const DistributionCard = defineAsyncComponent(() => import('./DistributionCard.vue'))
 const AuditList = defineAsyncComponent(() => import('../audit/AuditList.vue'))
 
 const props = defineProps<{ id: string; tab?: string }>()
@@ -19,7 +20,12 @@ const panels = computed<Panel[]>(() => {
   return [
     { id: 'geral', label: 'Geral', cards: [{ is: GeneralCard, props: own }] },
     { id: 'pessoas', label: 'Pessoas', cards: [{ is: MembersCard, props: own }] },
-    ...(['owner', 'admin'].includes(workspace.value?.role ?? '') ? [{ id: 'auditoria', label: 'Auditoria', cards: [{ is: AuditList, props: own }] }] : []),
+    ...(['owner', 'admin'].includes(workspace.value?.role ?? '')
+      ? [
+          { id: 'busca', label: 'Busca automática', cards: [{ is: DistributionCard, props: own }] },
+          { id: 'auditoria', label: 'Auditoria', cards: [{ is: AuditList, props: own }] },
+        ]
+      : []),
   ]
 })
 </script>

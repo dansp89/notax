@@ -44,6 +44,33 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 		}
 		return httpx.WriteJSON(w, status, out)
 	}))
+	handle("POST /nfce/sefaz/consultations/challenge", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		out, err := s.StartSEFAZConsultation(r.Context(), a)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("POST /nfce/sefaz/consultations", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		var in struct {
+			SessionID string `json:"sessionId"`
+			AccessKey string `json:"accessKey"`
+			Captcha   string `json:"captcha"`
+		}
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		page, contentType, err := s.SubmitSEFAZConsultation(r.Context(), a, in.SessionID, in.AccessKey, in.Captcha)
+		if err != nil {
+			return err
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Content-Security-Policy", "sandbox; default-src 'none'; img-src data: https://sistemas.sefaz.am.gov.br; style-src 'unsafe-inline' https://sistemas.sefaz.am.gov.br")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.WriteHeader(http.StatusOK)
+		_, _ = w.Write(page)
+		return nil
+	}))
 	handle("POST /nfce/captures/batch", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
 		var in struct {
 			Items []application.BatchItem `json:"items"`

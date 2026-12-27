@@ -114,7 +114,7 @@ func (s *Service) Routes(handle func(string, http.HandlerFunc), require func(htt
 			return err
 		}
 		defer file.Close()
-		httpx.Attachment(w, p.FileName(), "application/zip", p.Size)
+		httpx.Attachment(w, p.FileName, "application/zip", p.Size)
 		_, _ = io.Copy(w, file) // falha aqui significa conexão encerrada pelo cliente
 		return nil
 	}))

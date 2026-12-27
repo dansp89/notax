@@ -4,8 +4,9 @@ package accounting
 
 import (
 	"encoding/json"
-	"fmt"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 
 	"notax/api/internal/core/decimal"
 	"notax/api/internal/core/identity"
@@ -21,6 +22,7 @@ const (
 	PendingIssueDate = "MISSING_ISSUE_DATE"
 	PendingManual    = "MANUAL_DATA"
 	PendingStatus    = "FISCAL_STATUS_UNKNOWN"
+	PendingCancelled = "CANCELLED"
 )
 
 // Period é uma competência com seus números atuais.
@@ -86,10 +88,15 @@ type Package struct {
 	Summary       json.RawMessage `json:"summary"`
 	CreatedByName *string         `json:"createdByName"`
 	CreatedAt     time.Time       `json:"createdAt"`
+	FileName      string          `json:"fileName"` // nome sugerido no download
 }
 
-// FileName é o nome sugerido no download.
-func (p Package) FileName() string { return fmt.Sprintf("notax-%s-v%d.zip", p.Competence, p.Version) }
+// scanPackage lê o nome do workspace na última coluna e o troca pelo do arquivo.
+func scanPackage(r pgx.CollectableRow) (Package, error) {
+	p, err := pgx.RowToStructByPos[Package](r)
+	p.FileName = packageName(p.FileName, p.Competence, p.CreatedAt)
+	return p, err
+}
 
 // pendencies lista o que falta ou merece conferência em uma nota.
 func pendencies(d documents.Summary) []string {
@@ -108,6 +115,9 @@ func pendencies(d documents.Summary) []string {
 	}
 	if d.DataSource == documents.SourceXML && d.FiscalStatus == documents.FiscalUnknown {
 		out = append(out, PendingStatus)
+	}
+	if d.FiscalStatus == documents.FiscalCancelled {
+		out = append(out, PendingCancelled)
 	}
 	return append(out, d.Warnings...)
 }

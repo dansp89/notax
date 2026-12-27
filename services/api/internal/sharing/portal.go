@@ -318,6 +318,7 @@ type SharedPackage struct {
 	Size          int64           `json:"size"`
 	SHA256        string          `json:"sha256"`
 	CreatedAt     time.Time       `json:"createdAt"`
+	FileName      string          `json:"fileName"`
 	Summary       json.RawMessage `json:"summary"`
 	ExpiresAt     time.Time       `json:"expiresAt"`
 }
@@ -327,7 +328,7 @@ func (s *Service) Package(ctx context.Context, a Access) (SharedPackage, error) 
 	if err != nil {
 		return SharedPackage{}, err
 	}
-	out := SharedPackage{Competence: p.Competence, Version: p.Version, Size: p.Size, SHA256: p.SHA256, CreatedAt: p.CreatedAt, Summary: p.Summary, ExpiresAt: a.ExpiresAt}
+	out := SharedPackage{Competence: p.Competence, Version: p.Version, Size: p.Size, SHA256: p.SHA256, CreatedAt: p.CreatedAt, FileName: p.FileName, Summary: p.Summary, ExpiresAt: a.ExpiresAt}
 	err = s.pool.QueryRow(ctx, `SELECT name FROM workspaces WHERE id = $1`, a.WorkspaceID).Scan(&out.WorkspaceName)
 	return out, err
 }

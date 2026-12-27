@@ -25,6 +25,8 @@ import (
 	"notax/api/internal/infrastructure/storage"
 	"notax/api/internal/modules/nfce/application"
 	"notax/api/internal/modules/nfce/transport"
+	nfe "notax/api/internal/modules/nfe/application"
+	nfetransport "notax/api/internal/modules/nfe/transport"
 	"notax/api/internal/platform"
 	"notax/api/internal/settings"
 	"notax/api/internal/sharing"
@@ -34,14 +36,15 @@ import (
 const Prefix = "/api/v1"
 
 type App struct {
-	Handler http.Handler
-	Worker  *jobs.Worker
-	Lookups *jobs.Worker // consultas externas, que podem demorar
-	Routes  []string     // "MÉTODO /caminho", para conferência com o contrato OpenAPI
-	pool    *pgxpool.Pool
+	Handler      http.Handler
+	Worker       *jobs.Worker
+	Lookups      *jobs.Worker // consultas externas, que podem demorar
+	Distribution *nfe.Service // busca automática de NF-e
+	Routes       []string     // "MÉTODO /caminho", para conferência com o contrato OpenAPI
+	pool         *pgxpool.Pool
 }
 
-func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, mail mailer.Mailer, files storage.FileStorage, pages application.PageFetcher) (*App, error) {
+func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, mail mailer.Mailer, files storage.FileStorage, pages application.PageFetcher, national nfe.SEFAZ) (*App, error) {
 	limiter := ratelimit.New(cache)
 	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, workspace.CreateInitial)
 	if err != nil {
@@ -54,7 +57,8 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	maps.Copy(handlers, workspaces.JobHandlers())
 	maps.Copy(handlers, shares.JobHandlers())
 	notes := application.NewService(pool, limiter, files, pages)
-	a := &App{pool: pool, Worker: jobs.NewWorker(pool, handlers), Lookups: jobs.NewWorker(pool, notes.JobHandlers())}
+	distribution := nfe.NewService(pool, limiter, notes, national, cfg.AppSecret)
+	a := &App{pool: pool, Distribution: distribution, Worker: jobs.NewWorker(pool, handlers), Lookups: jobs.NewWorker(pool, notes.JobHandlers())}
 
 	mux := http.NewServeMux()
 	handle := func(pattern string, h http.HandlerFunc) {
@@ -69,6 +73,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	platform.Routes(pool, auth, handle)
 	audittransport.Routes(pool, handle, auth.Require)
 	transport.Routes(notes, handle, auth.Require)
+	nfetransport.Routes(distribution, handle, auth.Require)
 
 	mux.HandleFunc("/", httpx.Handle(func(http.ResponseWriter, *http.Request) error { return apperr.NotFound() }))
 	mux.HandleFunc("GET /healthz", httpx.Handle(func(w http.ResponseWriter, _ *http.Request) error { return httpx.NoContent(w) }))

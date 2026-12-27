@@ -23,7 +23,7 @@ func (s *Service) Update(ctx context.Context, a Actor, id identity.ID, c documen
 	}
 	var out Detail
 	err := pgx.BeginFunc(ctx, s.pool, func(tx pgx.Tx) error {
-		changes, err := documents.Apply(ctx, tx, a.WorkspaceID, a.UserID, domain.Model, id, c)
+		changes, err := documents.Apply(ctx, tx, a.WorkspaceID, a.UserID, domain.Models, id, c)
 		if err != nil {
 			return err
 		}
@@ -57,7 +57,7 @@ func (s *Service) readable(ctx context.Context, a Actor, id identity.ID) error {
 	if _, err := s.authorize(ctx, a, authorization.DocumentsRead); err != nil {
 		return err
 	}
-	return documents.Exists(ctx, s.pool, a.WorkspaceID, domain.Model, id)
+	return documents.Exists(ctx, s.pool, a.WorkspaceID, domain.Models, id)
 }
 
 // Download confere o hash antes de entregar: um arquivo corrompido ou adulterado

@@ -11,6 +11,7 @@ const base = 'inline-block rounded-md px-2 py-0.5 text-xs font-medium whitespace
     <span :class="[base, ['xml', 'sefaz'].includes(document.dataSource) ? 'bg-brand/12 text-brand' : 'bg-line/60 text-ink']">
       {{ labels[document.dataSource] }}
     </span>
+    <span v-if="document.fiscalStatus === 'cancelled'" :class="[base, 'bg-danger/10 text-danger']">Cancelada</span>
     <span v-if="document.processingStatus === 'reviewed'" :class="[base, 'bg-brand text-on-brand']">Revisada</span>
   </span>
 </template>

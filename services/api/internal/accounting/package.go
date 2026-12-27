@@ -71,6 +71,7 @@ type builder struct {
 	meta     manifest
 	versions []documentVersion
 	zip      *zip.Writer
+	names    map[string]bool // nomes já usados na pasta das notas
 }
 
 // store grava o que write produzir, calculando tamanho e hash sem manter tudo em memória.
@@ -99,8 +100,13 @@ func (c *counter) Write(p []byte) (int, error) {
 	return len(p), nil
 }
 
+// create abre um arquivo dentro da pasta do workspace, a única na raiz do ZIP.
+func (b *builder) create(path string) (io.Writer, error) {
+	return b.zip.CreateHeader(&zip.FileHeader{Name: workspaceSlug(b.meta.Workspace.Name) + "/" + path, Method: zip.Deflate, Modified: b.meta.GeneratedAt.In(manaus)})
+}
+
 func (b *builder) add(path string, data []byte) error {
-	w, err := b.zip.CreateHeader(&zip.FileHeader{Name: path, Method: zip.Deflate, Modified: b.meta.GeneratedAt})
+	w, err := b.create(path)
 	if err != nil {
 		return err
 	}
@@ -122,7 +128,7 @@ func (b *builder) write(out io.Writer) error {
 	history := newTable("Data e hora (Manaus)", "Chave de acesso", "Usuário", "Campo", "Valor anterior", "Novo valor")
 
 	for _, s := range b.docs {
-		d, err := documents.Get(b.ctx, b.tx, b.meta.Workspace.ID, s.Model, s.ID)
+		d, err := documents.Get(b.ctx, b.tx, b.meta.Workspace.ID, []string{s.Model}, s.ID)
 		if err != nil {
 			return err
 		}
@@ -148,6 +154,13 @@ func (b *builder) write(out io.Writer) error {
 		if err := b.history(history, d.ID, key); err != nil {
 			return err
 		}
+		pdf, err := notePDF(d, b.meta.GeneratedAt)
+		if err != nil {
+			return err
+		}
+		if err := b.add(notesFolder+b.unique(noteName(d.Summary))+".pdf", pdf); err != nil {
+			return err
+		}
 		files, err := b.originals(d)
 		if err != nil {
 			return err
@@ -163,11 +176,11 @@ func (b *builder) write(out io.Writer) error {
 	for _, i := range b.meta.Summary.Issuers {
 		purchases.row(taxID(i.TaxID), str(i.Name), strconv.Itoa(i.DocumentCount), number(&i.TotalAmount))
 	}
-	pdf, err := summaryPDF(b.meta)
+	pdf, err := summaryPDF(b.meta, b.docs)
 	if err != nil {
 		return err
 	}
-	if err := b.add("resumo.pdf", pdf); err != nil {
+	if err := b.add(summaryName(b.meta.Competence), pdf); err != nil {
 		return err
 	}
 	for _, f := range []struct {
@@ -178,7 +191,7 @@ func (b *builder) write(out io.Writer) error {
 		if err != nil {
 			return err
 		}
-		if err := b.add(f.name, data); err != nil {
+		if err := b.add(sheetsFolder+f.name, data); err != nil {
 			return err
 		}
 	}
@@ -187,7 +200,7 @@ func (b *builder) write(out io.Writer) error {
 	if err != nil {
 		return err
 	}
-	w, err := b.zip.CreateHeader(&zip.FileHeader{Name: "manifest.json", Method: zip.Deflate, Modified: b.meta.GeneratedAt})
+	w, err := b.create("manifest.json")
 	if err != nil {
 		return err
 	}
@@ -225,7 +238,7 @@ func (b *builder) originals(d documents.Detail) ([]snapshotFile, error) {
 			name += "-" + strconv.Itoa(n+1)
 		}
 		name += ".xml"
-		if err := b.add("xml/"+name, data); err != nil {
+		if err := b.add(xmlFolder+name, data); err != nil {
 			return nil, err
 		}
 		out = append(out, snapshotFile{ID: f.ID, Name: name, Size: f.Size, SHA256: hex.EncodeToString(f.SHA256)})
@@ -366,9 +379,12 @@ var (
 	sourceLabels  = map[string]string{"access_key": "Chave de acesso", "qr_code": "QR Code", "sefaz": "Consulta à SEFAZ", "xml": "XML"}
 	fiscalLabels  = map[string]string{"unknown": "Não comprovada", "authorized": "Autorizada segundo o XML", "sefaz_page": "Autorizada segundo a SEFAZ", "cancelled": "Cancelada"}
 	taxLabels     = map[string]string{"IBS_UF": "IBS estadual", "IBS_MUN": "IBS municipal"}
+	paymentLabels = map[string]string{"01": "Dinheiro", "02": "Cheque", "03": "Cartão de crédito", "04": "Cartão de débito", "05": "Crédito loja",
+		"10": "Vale alimentação", "11": "Vale refeição", "12": "Vale presente", "13": "Vale combustível", "15": "Boleto", "16": "Depósito", "17": "Pix",
+		"18": "Transferência ou carteira digital", "19": "Fidelidade ou cashback", "90": "Sem pagamento", "99": "Outros"}
 	pendingLabels = map[string]string{
 		PendingXML: "Sem o XML da nota", PendingTotal: "Valor total não informado", PendingIssueDate: "Data de emissão não informada",
-		PendingManual: "Contém dados informados manualmente", PendingStatus: "XML sem protocolo de autorização",
+		PendingManual: "Contém dados informados manualmente", PendingStatus: "XML sem protocolo de autorização", PendingCancelled: "Nota cancelada, fora dos totais",
 		documents.WarningItemsTotal: "Soma dos itens diferente do total declarado", documents.WarningNotice: "Com aviso na página da SEFAZ",
 	}
 )

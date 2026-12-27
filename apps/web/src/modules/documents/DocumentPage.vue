@@ -83,6 +83,7 @@ const lookupErrors: Record<string, string> = {
         <p v-if="doc.reviewedAt" class="text-sm text-muted">Revisada por {{ doc.reviewedByName }} em {{ formatDateTime(doc.reviewedAt) }}.</p>
       </header>
 
+      <UiAlert v-if="doc.fiscalStatus === 'cancelled'" tone="error">Esta nota foi cancelada pelo emitente, segundo a SEFAZ. Ela não entra nos totais da contabilidade.</UiAlert>
       <UiAlert v-if="doc.dataSource === 'sefaz'" tone="success">
         <p>Dados lidos da página da SEFAZ. Ela não informa os tributos de cada item nem substitui o XML.</p>
         <p class="mt-2"><RouterLink :to="{ name: 'capture' }" class="py-1 font-medium text-brand underline">Importar XML</RouterLink></p>

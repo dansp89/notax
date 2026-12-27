@@ -23,6 +23,7 @@ import (
 	"notax/api/internal/infrastructure/storage"
 	"notax/api/internal/modules/nfce/infrastructure/sefaz"
 	"notax/api/internal/modules/nfce/infrastructure/uf"
+	nfe "notax/api/internal/modules/nfe/sefaz"
 )
 
 func main() {
@@ -66,13 +67,18 @@ func serve() error {
 	}
 	defer files.Close()
 
-	a, err := app.New(ctx, cfg, pool, cache, mailer.NewSMTP(cfg.SMTP), files, sefaz.NewClient(uf.PageHosts...))
+	national, err := nfe.NewClient()
+	if err != nil {
+		return err
+	}
+	a, err := app.New(ctx, cfg, pool, cache, mailer.NewSMTP(cfg.SMTP), files, sefaz.NewClient(uf.PageHosts...), national)
 	if err != nil {
 		return err
 	}
 	var wg sync.WaitGroup
 	wg.Go(func() { a.Worker.Run(ctx) })
 	wg.Go(func() { a.Lookups.Run(ctx) })
+	wg.Go(func() { a.Distribution.Loop(ctx) })
 	wg.Go(func() { a.RunRetention(ctx) })
 
 	srv := &http.Server{

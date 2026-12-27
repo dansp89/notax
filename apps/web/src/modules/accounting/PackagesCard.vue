@@ -11,7 +11,7 @@ defineEmits<{ share: [item: AccountingPackage] }>()
 const { items, cursor, state: list, reload, more } = usePagedList<AccountingPackage>(() => (props.periodId ? `/accounting/packages?periodId=${props.periodId}` : '/accounting/packages'))
 const { state, run } = useAction()
 onMounted(reload)
-const save = (p: AccountingPackage) => run(() => download(`/accounting/packages/${p.id}/download`, `notax-${p.competence}-v${p.version}.zip`))
+const save = (p: AccountingPackage) => run(() => download(`/accounting/packages/${p.id}/download`, p.fileName))
 </script>
 
 <template>

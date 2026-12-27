@@ -13,7 +13,7 @@ const { items, cursor, state: list, reload, more } = usePagedList<SharedDocument
 const { state, run } = useAction()
 onMounted(reload)
 
-const save = () => run(() => download('/public/accounting-package/download', `notax-${props.shared.competence}-v${props.shared.version}.zip`))
+const save = () => run(() => download('/public/accounting-package/download', props.shared.fileName))
 const leave = () =>
   run(async () => {
     await api('POST', '/public/share-sessions/logout')

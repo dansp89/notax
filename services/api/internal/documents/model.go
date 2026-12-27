@@ -21,6 +21,7 @@ const (
 
 	FiscalUnknown    = "unknown"
 	FiscalAuthorized = "authorized"
+	FiscalCancelled  = "cancelled"
 
 	StatusSourceXML   = "xml_protocol"
 	StatusSourceSEFAZ = "sefaz_page"
