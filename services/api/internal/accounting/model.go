@@ -14,8 +14,9 @@ import (
 )
 
 const (
-	StatusOpen   = "open"
-	StatusClosed = "closed"
+	StatusOpen    = "open"
+	StatusClosing = "closing" // o pacote está sendo gerado
+	StatusClosed  = "closed"
 
 	PendingData      = "MISSING_DATA"
 	PendingTotal     = "MISSING_TOTAL"
@@ -36,6 +37,10 @@ type Period struct {
 	TotalAmount   decimal.Decimal `json:"totalAmount"`
 	// ChangedAfterClosing conta as notas novas ou completadas depois do último pacote.
 	ChangedAfterClosing int `json:"changedAfterClosing"`
+	// ClosingDone conta as notas que já entraram no pacote em geração.
+	ClosingDone int `json:"closingDone"`
+	// ClosingError explica por que o último fechamento não terminou.
+	ClosingError *string `json:"closingError"`
 }
 
 // Summary consolida uma competência.

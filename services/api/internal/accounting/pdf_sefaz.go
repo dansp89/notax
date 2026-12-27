@@ -4,6 +4,9 @@ import (
 	"bytes"
 	_ "embed" // logo da NFC-e
 	"fmt"
+	"image"
+	"image/draw"
+	"image/png"
 	"strconv"
 	"strings"
 	"time"
@@ -17,7 +20,23 @@ import (
 // Marca pública da NFC-e, a mesma que a consulta da SEFAZ-AM mostra.
 //
 //go:embed nfce-logo.png
-var nfceLogo []byte
+var nfceLogoFile []byte
+
+// nfceLogo tem o fundo já branco: com transparência, cada PDF teria de reprocessá-la.
+var nfceLogo = func() []byte {
+	in, err := png.Decode(bytes.NewReader(nfceLogoFile))
+	if err != nil {
+		panic(err) // impossível: o arquivo está embutido
+	}
+	flat := image.NewRGBA(in.Bounds())
+	draw.Draw(flat, flat.Bounds(), image.White, image.Point{}, draw.Src)
+	draw.Draw(flat, flat.Bounds(), in, in.Bounds().Min, draw.Over)
+	var out bytes.Buffer
+	if err := png.Encode(&out, flat); err != nil {
+		panic(err)
+	}
+	return out.Bytes()
+}()
 
 // Layout é o desenho do PDF da nota. O conteúdo é o mesmo nos dois.
 type Layout string
@@ -66,9 +85,9 @@ func SEFAZPDF(d documents.Detail, o PDFOptions, at time.Time) ([]byte, error) {
 	if d.FiscalStatus == documents.FiscalCancelled {
 		p.paragraph("B", 10, 5, red, "C", "NOTA CANCELADA")
 	}
-	png, top := fpdf.ImageOptions{ImageType: "PNG"}, p.GetY()
-	p.RegisterImageOptionsReader("nfce", png, bytes.NewReader(nfceLogo))
-	p.ImageOptions("nfce", slipLeft+slipPad, top+0.8, logoWidth, 0, false, png, 0, "")
+	kind, top := fpdf.ImageOptions{ImageType: "PNG"}, p.GetY()
+	p.RegisterImageOptionsReader("nfce", kind, bytes.NewReader(nfceLogo))
+	p.ImageOptions("nfce", slipLeft+slipPad, top+0.8, logoWidth, 0, false, kind, 0, "")
 	p.SetY(top + 2)
 	p.centered("B", 8.5, 4, slipBlue, issuerLegalName(d))
 	p.centered("", 6.5, 3.2, slipInk, "CNPJ: "+taxID(d.IssuerTaxID))

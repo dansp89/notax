@@ -952,8 +952,11 @@ paths:
       tags: [Contabilidade]
       summary: Fechar a competência e gerar o pacote
       description: |
-        O pacote nasce do fechamento, na mesma transação. Notas mudadas desde a conferência resultam em `PERIOD_CHANGED`;
-        pendências exigem `acknowledgePending`. Restrito a proprietários e administradores.
+        O pacote é gerado em segundo plano, sem limite de notas. A competência fica em `closing`, com o andamento em
+        `closingDone`, e só passa a `closed` junto com o pacote. Consulte-a até mudar; se voltar a `open`, `closingError`
+        traz o motivo. Durante a geração, as notas não podem ser editadas (`PERIOD_CLOSING`), e `reopen` a cancela.
+        Notas mudadas desde a conferência resultam em `PERIOD_CHANGED`; pendências exigem `acknowledgePending`.
+        Restrito a proprietários e administradores.
       operationId: closeFiscalPeriod
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -962,8 +965,8 @@ paths:
         required: true
         content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriodCloseInput' } } }
       responses:
-        '200':
-          description: Competência fechada
+        '202':
+          description: Fechamento iniciado
           content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriod' } } }
         default: { $ref: '#/components/responses/Error' }
   /fiscal-periods/{id}/reopen:
@@ -971,7 +974,7 @@ paths:
       tags: [Contabilidade]
       summary: Reabrir a competência
       description: |
-        Os pacotes gerados não mudam. O próximo fechamento cria outra versão. Restrito a proprietários e administradores.
+        Os pacotes gerados não mudam. O próximo fechamento cria outra versão. Em uma competência em `closing`, cancela a geração. Restrito a proprietários e administradores.
       operationId: reopenFiscalPeriod
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
@@ -2105,16 +2108,18 @@ components:
         acknowledgePending: { type: boolean, default: false }
     FiscalPeriod:
       type: object
-      required: [id, competence, status, closedAt, closedByName, documentCount, totalAmount, changedAfterClosing]
+      required: [id, competence, status, closedAt, closedByName, documentCount, totalAmount, changedAfterClosing, closingDone, closingError]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         competence: { $ref: '#/components/schemas/Competence' }
-        status: { type: string, enum: [open, closed] }
+        status: { type: string, enum: [open, closing, closed] }
         closedAt: { type: [string, 'null'], format: date-time }
         closedByName: { type: [string, 'null'] }
         documentCount: { type: integer }
         totalAmount: { $ref: '#/components/schemas/DecimalString' }
         changedAfterClosing: { type: integer, description: Notas novas ou completadas depois do último pacote. }
+        closingDone: { type: integer, description: 'Em `closing`, quantas notas já entraram no pacote.' }
+        closingError: { type: [string, 'null'], description: Por que o último fechamento não terminou. }
     FiscalPeriodSummary:
       type: object
       required: [competence, documentCount, completeCount, reviewedCount, withoutTotalCount, itemCount, totalAmount, issuers, taxes, pendingDocumentCount, pending]

@@ -176,6 +176,8 @@ Minha-Empresa_2026-12_2027-01-05_09h30m00.zip
     └── manifest.json            hash de cada arquivo
 ```
 
+O pacote é gerado em segundo plano, com o andamento na tela, e não há limite de notas por mês: o que conta é o espaço em disco do servidor. Se o servidor reiniciar no meio, a geração recomeça sozinha.
+
 O download pode trazer o layout NotaX, o da SEFAZ ou ambos. Um pacote gerado não muda: para corrigir, reabra o mês e feche de novo, o que cria outra versão.
 
 ### 4. Entregar ao contador
@@ -368,7 +370,6 @@ Os cupons podem conter dados pessoais. Quem instala o NotaX responde por eles, i
 - Pela chave digitada, a SEFAZ-AM exige o código da imagem. O NotaX não contorna essa verificação.
 - A consulta depende do site da SEFAZ-AM, que pode mudar ou ficar fora do ar. As condições de uso automatizado ainda não foram confirmadas com o órgão.
 - A leitura do cupom inteiro por foto não existe: é preciso que o QR Code esteja legível.
-- São no máximo 5.000 notas por fechamento.
 
 ## Ajude a incluir o seu estado
 

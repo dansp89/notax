@@ -129,6 +129,20 @@ func ExtendDeadlines(w http.ResponseWriter, d time.Duration) error {
 	return nil
 }
 
+// Stream envia um arquivo de qualquer tamanho. O prazo vale para cada trecho: um
+// download longo continua enquanto o cliente estiver recebendo.
+func Stream(w http.ResponseWriter, r io.Reader) {
+	const chunk = 1 << 20
+	for {
+		if err := ExtendDeadlines(w, 2*time.Minute); err != nil {
+			return
+		}
+		if _, err := io.CopyN(w, r, chunk); err != nil { // fim do arquivo ou conexão encerrada pelo cliente
+			return
+		}
+	}
+}
+
 // Page é uma paginação por cursor; o cursor é o ULID do último item recebido.
 type Page struct {
 	Limit  int

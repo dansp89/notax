@@ -3,6 +3,7 @@ package storage
 
 import (
 	"context"
+	"crypto/rand"
 	"errors"
 	"fmt"
 	"io"
@@ -14,6 +15,15 @@ type FileStorage interface {
 	Put(ctx context.Context, key string, r io.Reader) error
 	Open(ctx context.Context, key string) (io.ReadCloser, error)
 	Delete(ctx context.Context, key string) error
+	// Discard remove o que uma gravação interrompida tenha deixado; não haver nada não é erro.
+	Discard(ctx context.Context, key string) error
+	// Temp cria um arquivo de trabalho, que some ao ser fechado ou se o processo cair.
+	Temp(ctx context.Context) (TempFile, error)
+}
+
+type TempFile interface {
+	io.ReadWriteSeeker
+	io.Closer
 }
 
 // Local grava em um diretório. os.Root impede que qualquer chave saia dele,
@@ -69,3 +79,25 @@ func (l *Local) Put(_ context.Context, key string, r io.Reader) (err error) {
 func (l *Local) Open(_ context.Context, key string) (io.ReadCloser, error) { return l.root.Open(key) }
 
 func (l *Local) Delete(_ context.Context, key string) error { return l.root.Remove(key) }
+
+func (l *Local) Discard(_ context.Context, key string) error {
+	for _, name := range []string{key + ".tmp", key} {
+		if err := l.root.Remove(name); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+	}
+	return nil
+}
+
+// Temp apaga o nome logo após abrir: o conteúdo só existe enquanto o arquivo está em uso.
+func (l *Local) Temp(context.Context) (TempFile, error) {
+	name := "tmp-" + rand.Text()
+	f, err := l.root.OpenFile(name, os.O_RDWR|os.O_CREATE|os.O_EXCL, 0o600)
+	if err != nil {
+		return nil, err
+	}
+	if err := l.root.Remove(name); err != nil {
+		return nil, errors.Join(err, f.Close())
+	}
+	return f, nil
+}

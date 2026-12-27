@@ -8,12 +8,17 @@ import (
 	"time"
 
 	"codeberg.org/go-pdf/fpdf"
+	"golang.org/x/text/encoding/charmap"
 
 	"notax/api/internal/core/decimal"
 	"notax/api/internal/documents"
 )
 
-const maxPDFIssuers = 200
+// O resumo é para ler: além destes números, ele aponta para as planilhas, que têm tudo.
+const (
+	maxPDFIssuers = 200
+	maxPDFNotes   = 5000
+)
 
 func money(d decimal.Decimal) string {
 	whole, frac, _ := strings.Cut(string(d), ".")
@@ -82,6 +87,20 @@ const (
 	pageBottom   = 297 - 18.0
 )
 
+// cp1252 é a codificação das fontes padrão do PDF, suficiente para o português. O que
+// não existe nela vira um ponto.
+func cp1252(s string) string {
+	out := make([]byte, 0, len(s))
+	for _, r := range s {
+		c, ok := charmap.Windows1252.EncodeRune(r)
+		if !ok {
+			c = '.'
+		}
+		out = append(out, c)
+	}
+	return string(out)
+}
+
 // page reúne o desenho comum ao resumo e às notas.
 type page struct {
 	*fpdf.Fpdf
@@ -91,7 +110,7 @@ type page struct {
 // newPage começa um PDF. side, opcional, devolve o texto lateral de cada folha.
 func newPage(title, footer string, side func(sheet int) []string, at time.Time) *page {
 	pdf := fpdf.New("P", "mm", "A4", "")
-	p := &page{pdf, pdf.UnicodeTranslatorFromDescriptor("")} // cp1252, suficiente para o português
+	p := &page{pdf, cp1252}
 	pdf.SetTitle(title, true)
 	pdf.SetCreator("NotaX", true)
 	pdf.SetCreationDate(at)
@@ -322,6 +341,9 @@ func summaryPDF(m manifest, docs []documents.Summary) ([]byte, error) {
 					color = red
 				}
 				add(color, date(d.IssueDate), modelName(d.Model)+" "+integer(d.Number), issuerName(d), shortStatus(d), total)
+			}
+			if rest := s.DocumentCount - len(docs); rest > 0 {
+				add(muted, "", "", fmt.Sprintf("Mais %d notas em documentos.csv", rest), "", "")
 			}
 		})
 	}

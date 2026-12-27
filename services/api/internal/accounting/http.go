@@ -1,7 +1,6 @@
 package accounting
 
 import (
-	"io"
 	"net/http"
 	"time"
 
@@ -96,14 +95,11 @@ func (s *Service) Routes(handle func(string, http.HandlerFunc), require func(htt
 		if err := httpx.DecodeJSON(w, r, &in); err != nil {
 			return err
 		}
-		if err := httpx.ExtendDeadlines(w, 5*time.Minute); err != nil {
-			return err
-		}
 		out, err := s.Close(r.Context(), a, id, in)
 		if err != nil {
 			return err
 		}
-		return httpx.WriteJSON(w, http.StatusOK, out)
+		return httpx.WriteJSON(w, http.StatusAccepted, out)
 	}))
 	handle("GET /accounting/packages", scoped(func(w http.ResponseWriter, r *http.Request, a Actor) error {
 		page, err := httpx.ParsePage(r)
@@ -128,7 +124,7 @@ func (s *Service) Routes(handle func(string, http.HandlerFunc), require func(htt
 		if err != nil {
 			return err
 		}
-		if err := httpx.ExtendDeadlines(w, 15*time.Minute); err != nil {
+		if err := httpx.ExtendDeadlines(w, time.Hour); err != nil {
 			return err
 		}
 		p, file, err := s.Download(r.Context(), a, id, format)
@@ -137,7 +133,7 @@ func (s *Service) Routes(handle func(string, http.HandlerFunc), require func(htt
 		}
 		defer file.Close()
 		httpx.Attachment(w, p.FileName, "application/zip", p.Size)
-		_, _ = io.Copy(w, file) // falha aqui significa conexão encerrada pelo cliente
+		httpx.Stream(w, file)
 		return nil
 	}))
 }

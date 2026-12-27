@@ -1,6 +1,7 @@
 package accounting
 
 import (
+	"hash/maphash"
 	"strconv"
 	"strings"
 	"time"
@@ -89,14 +90,17 @@ func NoteName(d documents.Summary) string {
 }
 
 // unique evita dois arquivos com o mesmo nome, sem distinguir maiúsculas, como no Windows.
+// Guarda só um hash de cada nome: uma coincidência apenas acrescenta um número.
 func (b *builder) unique(name string) string {
-	if b.names == nil {
-		b.names = map[string]bool{}
+	used := func(s string) bool {
+		h := maphash.String(b.seed, strings.ToLower(s))
+		_, ok := b.names[h]
+		b.names[h] = struct{}{}
+		return ok
 	}
 	out := name
-	for n := 2; b.names[strings.ToLower(out)]; n++ {
+	for n := 2; used(out); n++ {
 		out = name + "_" + strconv.Itoa(n)
 	}
-	b.names[strings.ToLower(out)] = true
 	return out
 }

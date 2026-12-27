@@ -23,11 +23,20 @@ type Querier interface {
 	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
 }
 
+// minConns vale mesmo em máquinas com poucos núcleos: cada fechamento em andamento
+// usa três conexões, e a API precisa das demais.
+const minConns = 16
+
 func Open(ctx context.Context, url string) (*pgxpool.Pool, error) {
-	pool, err := pgxpool.New(ctx, url)
+	cfg, err := pgxpool.ParseConfig(url)
 	if err != nil {
 		// O erro original pode conter a URL com a senha.
 		return nil, errors.New("DATABASE_URL inválida")
+	}
+	cfg.MaxConns = max(cfg.MaxConns, minConns)
+	pool, err := pgxpool.NewWithConfig(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("conectar ao PostgreSQL: %w", err)
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()

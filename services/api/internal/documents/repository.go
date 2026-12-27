@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -201,88 +202,138 @@ func compact(s string) string {
 
 // Get lê tudo em um único instantâneo, para nunca misturar versões do documento.
 func Get(ctx context.Context, tx pgx.Tx, ws identity.ID, models []string, id identity.ID) (Detail, error) {
-	var d Detail
-	err := tx.QueryRow(ctx, `SELECT `+summaryColumns+`, d.issued_at, d.products_amount::text, d.discount_amount::text,
+	found, err := Details(ctx, tx, ws, []identity.ID{id})
+	if err != nil {
+		return Detail{}, err
+	}
+	if len(found) == 0 || !slices.Contains(models, found[0].Model) {
+		return Detail{}, apperr.NotFound()
+	}
+	return found[0], nil
+}
+
+// Details lê várias notas completas, na ordem dos identificadores, com o mesmo
+// número de consultas de uma só. As que não existem ficam de fora.
+func Details(ctx context.Context, tx pgx.Tx, ws identity.ID, ids []identity.ID) ([]Detail, error) {
+	rows, err := tx.Query(ctx, `SELECT `+summaryColumns+`, d.issued_at, d.products_amount::text, d.discount_amount::text,
 			d.approx_taxes_amount::text, d.change_amount::text, d.authorization_protocol, d.authorized_at,
 			d.version, d.notes, d.reviewed_at, r.name, d.receipt`+
-		fromDocuments+`LEFT JOIN users r ON r.id = d.reviewed_by WHERE d.workspace_id = $1 AND d.id = $2 AND d.model = ANY($3)`, ws, id, models).
-		Scan(append(d.Summary.dest(), &d.IssuedAt, &d.ProductsAmount, &d.DiscountAmount, &d.ApproxTaxesAmount,
+		fromDocuments+`LEFT JOIN users r ON r.id = d.reviewed_by
+		WHERE d.workspace_id = $1 AND d.id = ANY($2::text[]) ORDER BY array_position($2::text[], d.id::text)`, ws, ids)
+	if err != nil {
+		return nil, err
+	}
+	out, err := pgx.CollectRows(rows, func(r pgx.CollectableRow) (Detail, error) {
+		d := Detail{Parties: []Party{}, Items: []Item{}, Payments: []Payment{}}
+		return d, r.Scan(append(d.Summary.dest(), &d.IssuedAt, &d.ProductsAmount, &d.DiscountAmount, &d.ApproxTaxesAmount,
 			&d.ChangeAmount, &d.AuthorizationProtocol, &d.AuthorizedAt,
 			&d.Version, &d.Notes, &d.ReviewedAt, &d.ReviewedByName, &d.Receipt)...)
-	if errors.Is(err, pgx.ErrNoRows) {
-		return d, apperr.NotFound()
-	}
+	})
 	if err != nil {
-		return d, err
+		return nil, err
 	}
-	if d.Parties, err = collect[Party](ctx, tx, `
-		SELECT role, name, trade_name, tax_id_type, tax_id, state_registration, city, uf
-		FROM fiscal_parties WHERE workspace_id = $1 AND document_id = $2 ORDER BY role`, ws, id); err != nil {
-		return d, err
+	docs := make(map[identity.ID]*Detail, len(out))
+	for i := range out {
+		docs[out[i].ID] = &out[i]
 	}
-	if d.Items, err = collect[Item](ctx, tx, `
-		SELECT id, position, code, gtin, description, ncm, cest, cfop, unit, quantity::text, unit_price::text,
+	type partyRow struct {
+		Document identity.ID
+		Party
+	}
+	if err := each(ctx, tx, `
+		SELECT document_id, role, name, trade_name, tax_id_type, tax_id, state_registration, city, uf
+		FROM fiscal_parties WHERE workspace_id = $1 AND document_id = ANY($2::text[]) ORDER BY document_id, role`, ws, ids, func(r partyRow) {
+		docs[r.Document].Parties = append(docs[r.Document].Parties, r.Party)
+	}); err != nil {
+		return nil, err
+	}
+	type itemRow struct {
+		Document identity.ID
+		Item
+	}
+	if err := each(ctx, tx, `
+		SELECT document_id, id, position, code, gtin, description, ncm, cest, cfop, unit, quantity::text, unit_price::text,
 		       gross_amount::text, discount_amount::text, approx_taxes_amount::text, included_in_total
-		FROM fiscal_document_items WHERE workspace_id = $1 AND document_id = $2 ORDER BY position`, ws, id); err != nil {
-		return d, err
+		FROM fiscal_document_items WHERE workspace_id = $1 AND document_id = ANY($2::text[]) ORDER BY document_id, position`, ws, ids, func(r itemRow) {
+		r.Taxes = []Tax{}
+		docs[r.Document].Items = append(docs[r.Document].Items, r.Item)
+	}); err != nil {
+		return nil, err
 	}
-	if d.Payments, err = collect[Payment](ctx, tx, `
-		SELECT position, method_code, amount::text
-		FROM fiscal_payments WHERE workspace_id = $1 AND document_id = $2 ORDER BY position`, ws, id); err != nil {
-		return d, err
+	type paymentRow struct {
+		Document identity.ID
+		Payment
 	}
-	index := make(map[identity.ID]int, len(d.Items))
-	for i := range d.Items {
-		d.Items[i].Taxes = []Tax{}
-		index[d.Items[i].ID] = i
+	if err := each(ctx, tx, `
+		SELECT document_id, position, method_code, amount::text
+		FROM fiscal_payments WHERE workspace_id = $1 AND document_id = ANY($2::text[]) ORDER BY document_id, position`, ws, ids, func(r paymentRow) {
+		docs[r.Document].Payments = append(docs[r.Document].Payments, r.Payment)
+	}); err != nil {
+		return nil, err
 	}
-	rows, err := tx.Query(ctx, `
+	items := map[identity.ID]*Item{}
+	for i := range out {
+		for j := range out[i].Items {
+			items[out[i].Items[j].ID] = &out[i].Items[j]
+		}
+	}
+	if rows, err = tx.Query(ctx, `
 		SELECT item_id, tax, situation_code, base_amount::text, rate::text, amount::text, details
-		FROM fiscal_taxes WHERE workspace_id = $1 AND document_id = $2 ORDER BY id`, ws, id)
-	if err != nil {
-		return d, err
+		FROM fiscal_taxes WHERE workspace_id = $1 AND document_id = ANY($2::text[]) ORDER BY id`, ws, ids); err != nil {
+		return nil, err
 	}
 	var itemID identity.ID
 	var t Tax
 	_, err = pgx.ForEachRow(rows, []any{&itemID, &t.Tax, &t.SituationCode, &t.BaseAmount, &t.Rate, &t.Amount, &t.Details}, func() error {
-		i := index[itemID]
-		d.Items[i].Taxes = append(d.Items[i].Taxes, t)
+		items[itemID].Taxes = append(items[itemID].Taxes, t)
 		t = Tax{}
 		return nil
 	})
-	return d, err
+	return out, err
 }
 
-func collect[T any](ctx context.Context, tx pgx.Tx, sql string, args ...any) ([]T, error) {
-	rows, err := tx.Query(ctx, sql, args...)
+func each[T any](ctx context.Context, tx pgx.Tx, sql string, ws identity.ID, ids []identity.ID, use func(T)) error {
+	rows, err := tx.Query(ctx, sql, ws, ids)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+	list, err := pgx.CollectRows(rows, pgx.RowToStructByPos[T])
+	for _, r := range list {
+		use(r)
+	}
+	return err
 }
 
-// ByCompetence devolve as notas de um mês em ordem de emissão; sem data, ao final.
-func ByCompetence(ctx context.Context, tx pgx.Tx, ws identity.ID, competence string, limit int) ([]Summary, error) {
-	rows, err := tx.Query(ctx, `SELECT `+summaryColumns+fromDocuments+`
-		WHERE d.workspace_id = $1 AND d.competence = $2 ORDER BY d.issue_date NULLS LAST, d.id LIMIT $3`, ws, competence, limit)
+// EachByCompetence percorre as notas de um mês sem carregá-las juntas na memória.
+func EachByCompetence(ctx context.Context, tx pgx.Tx, ws identity.ID, competence string, use func(Summary)) error {
+	rows, err := tx.Query(ctx, `SELECT `+summaryColumns+fromDocuments+`WHERE d.workspace_id = $1 AND d.competence = $2`, ws, competence)
 	if err != nil {
-		return nil, err
+		return err
 	}
-	return pgx.CollectRows(rows, func(r pgx.CollectableRow) (Summary, error) {
+	defer rows.Close()
+	for rows.Next() {
 		var s Summary
-		return s, r.Scan(s.dest()...)
-	})
+		if err := rows.Scan(s.dest()...); err != nil {
+			return err
+		}
+		use(s)
+	}
+	return rows.Err()
 }
 
-// OriginalFiles localiza os arquivos de uma nota para inclusão em um pacote.
-func OriginalFiles(ctx context.Context, tx pgx.Tx, ws, id identity.ID) ([]File, error) {
-	rows, err := tx.Query(ctx, `
-		SELECT id, storage_key, original_name, media_type, size_bytes, sha256
-		FROM fiscal_files WHERE workspace_id = $1 AND document_id = $2 ORDER BY id`, ws, id)
-	if err != nil {
-		return nil, err
+// OriginalFiles localiza os arquivos recebidos com as notas.
+func OriginalFiles(ctx context.Context, tx pgx.Tx, ws identity.ID, ids []identity.ID) (map[identity.ID][]File, error) {
+	type fileRow struct {
+		Document identity.ID
+		File
 	}
-	return pgx.CollectRows(rows, pgx.RowToStructByPos[File])
+	out := map[identity.ID][]File{}
+	err := each(ctx, tx, `
+		SELECT document_id, id, storage_key, original_name, media_type, size_bytes, sha256
+		FROM fiscal_files WHERE workspace_id = $1 AND document_id = ANY($2::text[]) ORDER BY id`, ws, ids, func(r fileRow) {
+		out[r.Document] = append(out[r.Document], r.File)
+	})
+	return out, err
 }
 
 // Cancel registra o cancelamento comunicado pela SEFAZ. Falso: nada mudou.

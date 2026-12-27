@@ -2,6 +2,7 @@ package accounting
 
 import (
 	"bytes"
+	"hash/maphash"
 	"os"
 	"strings"
 	"testing"
@@ -10,6 +11,7 @@ import (
 	"notax/api/internal/core/decimal"
 	"notax/api/internal/core/identity"
 	"notax/api/internal/documents"
+	"notax/api/internal/infrastructure/storage"
 )
 
 func TestFormatting(t *testing.T) {
@@ -34,11 +36,22 @@ func TestCSVCells(t *testing.T) {
 			t.Errorf("%q: %q", in, got)
 		}
 	}
-	tb := newTable("A", "B")
+	files, err := storage.OpenLocal(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer files.Close()
+	b := &builder{ctx: t.Context(), files: files}
+	defer b.close()
+	out, err := b.spool()
+	if err != nil {
+		t.Fatal(err)
+	}
+	tb := newTable(out, "A", "B")
 	tb.row("x;y", `z"w`)
-	got, err := tb.bytes()
-	if err != nil || string(got) != "\ufeffA;B\r\n\"x;y\";\"z\"\"w\"\r\n" {
-		t.Errorf("%q %v", got, err)
+	var got bytes.Buffer
+	if err := tb.copyTo(&got); err != nil || got.String() != "\ufeffA;B\r\n\"x;y\";\"z\"\"w\"\r\n" {
+		t.Errorf("%q %v", got.String(), err)
 	}
 }
 
@@ -62,7 +75,7 @@ func TestNames(t *testing.T) {
 			t.Errorf("%q: %s", in, got)
 		}
 	}
-	b := &builder{}
+	b := &builder{seed: maphash.MakeSeed(), names: map[uint64]struct{}{}}
 	if b.unique("a") != "a" || b.unique("A") != "A_2" || b.unique("a") != "a_3" {
 		t.Error("nomes repetidos")
 	}

@@ -41,6 +41,7 @@ type App struct {
 	Handler      http.Handler
 	Worker       *jobs.Worker
 	Lookups      *jobs.Worker // consultas externas, que podem demorar
+	Closings     *jobs.Worker // geração dos pacotes, sem limite de duração
 	Distribution *nfe.Service // busca automática de NF-e
 	Routes       []string     // "MÉTODO /caminho", para conferência com o contrato OpenAPI
 	pool         *pgxpool.Pool
@@ -61,7 +62,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	maps.Copy(handlers, shares.JobHandlers())
 	notes := application.NewService(pool, limiter, files, pages)
 	distribution := nfe.NewService(pool, limiter, notes, national, cfg.AppSecret)
-	a := &App{pool: pool, Distribution: distribution, Worker: jobs.NewWorker(pool, handlers), Lookups: jobs.NewWorker(pool, notes.JobHandlers())}
+	a := &App{pool: pool, Distribution: distribution, Worker: jobs.NewWorker(pool, handlers), Lookups: jobs.NewWorker(pool, notes.JobHandlers()), Closings: jobs.NewLongWorker(pool, packages.JobHandlers())}
 
 	sample, err := demo.New(ctx, cfg, pool, cache, files)
 	if err != nil {

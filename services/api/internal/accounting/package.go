@@ -2,17 +2,23 @@ package accounting
 
 import (
 	"archive/zip"
+	"bufio"
 	"bytes"
+	"compress/flate"
 	"context"
 	"crypto/sha256"
 	"encoding/csv"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"hash/crc32"
+	"hash/maphash"
 	"io"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 	_ "time/tzdata" // a imagem final não tem a base de fusos
 
@@ -56,23 +62,61 @@ type manifest struct {
 	Files         []manifestFile    `json:"files"`
 }
 
-type documentVersion struct {
-	id       identity.ID
-	version  int
-	snapshot json.RawMessage
-}
+// blockSize é quantas notas ficam na memória por vez.
+const blockSize = 200
 
-// builder monta o pacote a partir de um único instantâneo do banco.
+// builder monta o pacote em blocos, para que o tamanho do mês não importe: o ZIP
+// vai direto para o storage, e as planilhas, para arquivos temporários.
 type builder struct {
 	ctx      context.Context
-	tx       pgx.Tx
+	read     pgx.Tx // sempre o mesmo instante
+	write    pgx.Tx
 	files    storage.FileStorage
+	render   chan struct{}
+	progress func(ctx context.Context, done int) error
 	pdf      PDFOptions
-	docs     []documents.Summary
 	meta     manifest
-	versions []documentVersion
+	listed   []documents.Summary // notas que cabem no PDF do resumo
+	done     int
 	zip      *zip.Writer
-	names    map[string]bool // nomes já usados na pasta das notas
+	stamp    zip.FileHeader // data comum a todos os arquivos
+	seed     maphash.Seed
+	names    map[uint64]struct{} // nomes já usados na pasta das notas
+	index    *spool              // lista de arquivos do manifesto
+	entries  int
+	temps    []io.Closer
+}
+
+func (b *builder) close() {
+	for _, t := range b.temps {
+		_ = t.Close() // temporário: o conteúdo já foi copiado ou será descartado
+	}
+}
+
+// spool acumula texto em disco para copiá-lo ao ZIP no final.
+type spool struct {
+	file storage.TempFile
+	*bufio.Writer
+}
+
+func (b *builder) spool() (*spool, error) {
+	f, err := b.files.Temp(b.ctx)
+	if err != nil {
+		return nil, err
+	}
+	b.temps = append(b.temps, f)
+	return &spool{f, bufio.NewWriterSize(f, 64<<10)}, nil
+}
+
+func (s *spool) copyTo(w io.Writer) error {
+	if err := s.Flush(); err != nil {
+		return err
+	}
+	if _, err := s.file.Seek(0, io.SeekStart); err != nil {
+		return err
+	}
+	_, err := io.Copy(w, s.file)
+	return err
 }
 
 // store grava o que write produzir, calculando tamanho e hash sem manter tudo em memória.
@@ -103,142 +147,320 @@ func (c *counter) Write(p []byte) (int, error) {
 
 // create abre um arquivo dentro da pasta do workspace, a única na raiz do ZIP.
 func (b *builder) create(path string) (io.Writer, error) {
-	return b.zip.CreateHeader(&zip.FileHeader{Name: workspaceSlug(b.meta.Workspace.Name) + "/" + path, Method: zip.Deflate, Modified: b.meta.GeneratedAt.In(manaus)})
+	return b.zip.CreateHeader(&zip.FileHeader{Name: b.path(path), Method: zip.Deflate, Modified: b.meta.GeneratedAt.In(manaus)})
 }
 
-func (b *builder) add(path string, data []byte) error {
+func (b *builder) path(path string) string {
+	return workspaceSlug(b.meta.Workspace.Name) + "/" + path
+}
+
+// list inclui o arquivo no manifesto.
+func (b *builder) list(f manifestFile) error {
+	data, err := json.MarshalIndent(f, "    ", "  ")
+	if err != nil {
+		return err
+	}
+	if b.entries++; b.entries > 1 {
+		b.index.WriteString(",")
+	}
+	b.index.WriteString("\n    ")
+	_, err = b.index.Write(data) // bufio guarda o primeiro erro e o repete aqui
+	return err
+}
+
+// add grava um arquivo produzido por write, calculando tamanho e hash.
+func (b *builder) add(path string, write func(io.Writer) error) error {
 	w, err := b.create(path)
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write(data); err != nil {
+	h, n := sha256.New(), &counter{}
+	if err := write(io.MultiWriter(w, h, n)); err != nil {
 		return err
 	}
-	sum := sha256.Sum256(data)
-	b.meta.Files = append(b.meta.Files, manifestFile{Path: path, Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])})
-	return nil
+	return b.list(manifestFile{Path: path, Size: n.n, SHA256: hex.EncodeToString(h.Sum(nil))})
 }
 
-func (b *builder) write(out io.Writer) error {
-	b.zip = zip.NewWriter(out)
-	docs := newTable("Emissão", "Chave de acesso", "Número", "Série", "CNPJ/CPF do emitente", "Emitente", "Valor total", "Descontos",
-		"Tributos aproximados", "Origem dos dados", "Situação fiscal", "Protocolo", "Revisada por", "Campos manuais", "Observações")
-	items := newTable("Chave de acesso", "Item", "Código", "GTIN", "Descrição", "NCM", "CEST", "CFOP", "Unidade", "Quantidade", "Valor unitário", "Valor bruto", "Desconto", "Compõe o total")
-	taxes := newTable("Chave de acesso", "Item", "Tributo", "Situação tributária", "Base declarada", "Alíquota declarada (%)", "Valor declarado")
-	pending := newTable("Emissão", "Chave de acesso", "Emitente", "Pendência")
-	history := newTable("Data e hora (Manaus)", "Chave de acesso", "Usuário", "Campo", "Valor anterior", "Novo valor")
+// packed é um arquivo já comprimido, pronto para entrar no ZIP.
+type packed struct {
+	manifestFile
+	crc  uint32
+	data []byte
+}
 
-	for _, s := range b.docs {
-		d, err := documents.Get(b.ctx, b.tx, b.meta.Workspace.ID, []string{s.Model}, s.ID)
-		if err != nil {
-			return err
-		}
-		key := formatKey(d.AccessKey)
-		manual := make([]string, len(d.ManualFields))
-		for i, f := range d.ManualFields {
-			manual[i] = fieldLabel(f)
-		}
-		docs.row(date(d.IssueDate), key, integer(d.Number), integer(d.Series), taxID(d.IssuerTaxID), str(d.IssuerName), number(d.TotalAmount), number(d.DiscountAmount),
-			number(d.ApproxTaxesAmount), label(sourceLabels, d.DataSource), label(fiscalLabels, fiscalLabel(d.Summary)), str(d.AuthorizationProtocol), str(d.ReviewedByName),
-			strings.Join(manual, ", "), str(d.Notes))
-		for _, i := range d.Items {
-			pos := strconv.Itoa(i.Position)
-			items.row(key, pos, i.Code, str(i.GTIN), i.Description, str(i.NCM), str(i.CEST), str(i.CFOP), i.Unit, number(&i.Quantity), number(&i.UnitPrice),
-				number(&i.GrossAmount), number(i.DiscountAmount), map[bool]string{true: "Sim", false: "Não"}[i.IncludedInTotal])
-			for _, t := range i.Taxes {
-				taxes.row(key, pos, label(taxLabels, t.Tax), str(t.SituationCode), number(t.BaseAmount), number(t.Rate), number(t.Amount))
-			}
-		}
-		for _, code := range pendencies(d.Summary) {
-			pending.row(date(d.IssueDate), key, str(d.IssuerName), label(pendingLabels, code))
-		}
-		if err := b.history(history, d.ID, key); err != nil {
-			return err
-		}
-		pdf, err := NotePDF(d, b.pdf, b.meta.GeneratedAt)
-		if err != nil {
-			return err
-		}
-		name := b.unique(NoteName(d.Summary)) + ".pdf"
-		if err := b.add(notesFolder+name, pdf); err != nil {
-			return err
-		}
-		if HasSEFAZLayout(d) {
-			if pdf, err = SEFAZPDF(d, b.pdf, b.meta.GeneratedAt); err != nil {
-				return err
-			}
-			if err := b.add(notesFolder+sefazFolder+name, pdf); err != nil {
-				return err
-			}
-		}
-		files, err := b.originals(d)
-		if err != nil {
-			return err
-		}
-		data, err := json.Marshal(snapshot{Document: d, Pending: pendencies(d.Summary), Files: files})
-		if err != nil {
-			return err
-		}
-		b.versions = append(b.versions, documentVersion{d.ID, d.Version, data})
+// compressors reaproveita os compressores: cada um ocupa quase 1 MB. O conteúdo do PDF
+// já vem comprimido, então o nível mais rápido basta.
+var compressors = sync.Pool{New: func() any {
+	w, err := flate.NewWriter(nil, flate.BestSpeed)
+	if err != nil {
+		panic(err) // impossível: o nível é válido
 	}
+	return w
+}}
 
-	purchases := newTable("CNPJ/CPF do emitente", "Emitente", "Quantidade de notas", "Total de compras")
-	for _, i := range b.meta.Summary.Issuers {
-		purchases.row(taxID(i.TaxID), str(i.Name), strconv.Itoa(i.DocumentCount), number(&i.TotalAmount))
+func pack(path string, data []byte) (packed, error) {
+	sum := sha256.Sum256(data)
+	p := packed{manifestFile: manifestFile{Path: path, Size: int64(len(data)), SHA256: hex.EncodeToString(sum[:])}, crc: crc32.ChecksumIEEE(data)}
+	var out bytes.Buffer
+	w := compressors.Get().(*flate.Writer)
+	defer compressors.Put(w)
+	w.Reset(&out)
+	if _, err := w.Write(data); err != nil {
+		return p, err
 	}
-	pdf, err := summaryPDF(b.meta, b.docs)
+	err := w.Close()
+	p.data = out.Bytes()
+	return p, err
+}
+
+func (b *builder) addPacked(p packed) error {
+	h := b.stamp
+	h.Name, h.Method, h.CRC32 = b.path(p.Path), zip.Deflate, p.crc
+	h.CompressedSize64, h.UncompressedSize64 = uint64(len(p.data)), uint64(p.Size)
+	w, err := b.zip.CreateRaw(&h)
 	if err != nil {
 		return err
 	}
-	if err := b.add(summaryName(b.meta.Competence), pdf); err != nil {
+	if _, err := w.Write(p.data); err != nil {
+		return err
+	}
+	return b.list(p.manifestFile)
+}
+
+type sheets struct{ docs, purchases, items, taxes, pending, history *table }
+
+func (b *builder) build(out io.Writer) error {
+	b.zip, b.seed, b.names = zip.NewWriter(out), maphash.MakeSeed(), map[uint64]struct{}{}
+	// O próprio pacote zip converte a data; daqui só se aproveitam os campos dela.
+	stamp := zip.FileHeader{Name: "x", Modified: b.meta.GeneratedAt.In(manaus)}
+	if _, err := zip.NewWriter(io.Discard).CreateHeader(&stamp); err != nil {
+		return err
+	}
+	b.stamp = zip.FileHeader{Modified: stamp.Modified, ModifiedDate: stamp.ModifiedDate, ModifiedTime: stamp.ModifiedTime, Extra: stamp.Extra, CreatorVersion: stamp.CreatorVersion, ReaderVersion: stamp.ReaderVersion}
+	var err error
+	if b.index, err = b.spool(); err != nil {
+		return err
+	}
+	var t sheets
+	for _, x := range []struct {
+		to     **table
+		header []string
+	}{
+		{&t.docs, []string{"Emissão", "Chave de acesso", "Número", "Série", "CNPJ/CPF do emitente", "Emitente", "Valor total", "Descontos",
+			"Tributos aproximados", "Origem dos dados", "Situação fiscal", "Protocolo", "Revisada por", "Campos manuais", "Observações"}},
+		{&t.purchases, []string{"CNPJ/CPF do emitente", "Emitente", "Quantidade de notas", "Total de compras"}},
+		{&t.items, []string{"Chave de acesso", "Item", "Código", "GTIN", "Descrição", "NCM", "CEST", "CFOP", "Unidade", "Quantidade", "Valor unitário", "Valor bruto", "Desconto", "Compõe o total"}},
+		{&t.taxes, []string{"Chave de acesso", "Item", "Tributo", "Situação tributária", "Base declarada", "Alíquota declarada (%)", "Valor declarado"}},
+		{&t.pending, []string{"Emissão", "Chave de acesso", "Emitente", "Pendência"}},
+		{&t.history, []string{"Data e hora (Manaus)", "Chave de acesso", "Usuário", "Campo", "Valor anterior", "Novo valor"}},
+	} {
+		s, err := b.spool()
+		if err != nil {
+			return err
+		}
+		*x.to = newTable(s, x.header...)
+	}
+
+	// O cursor guarda a ordem de emissão no PostgreSQL; aqui chega um bloco por vez.
+	if _, err := b.read.Exec(b.ctx, `
+		DECLARE package_notes NO SCROLL CURSOR FOR
+		SELECT id FROM fiscal_documents WHERE workspace_id = $1 AND competence = $2 ORDER BY issue_date NULLS LAST, id`, b.meta.Workspace.ID, b.meta.Competence); err != nil {
+		return err
+	}
+	for {
+		rows, err := b.read.Query(b.ctx, fmt.Sprintf(`FETCH %d FROM package_notes`, blockSize))
+		if err != nil {
+			return err
+		}
+		ids, err := pgx.CollectRows(rows, pgx.RowTo[identity.ID])
+		if err != nil {
+			return err
+		}
+		if len(ids) == 0 {
+			break
+		}
+		if err := b.block(ids, t); err != nil {
+			return err
+		}
+		if err := b.progress(b.ctx, b.done); err != nil {
+			return err
+		}
+	}
+
+	for _, i := range b.meta.Summary.Issuers {
+		t.purchases.row(taxID(i.TaxID), str(i.Name), strconv.Itoa(i.DocumentCount), number(&i.TotalAmount))
+	}
+	pdf, err := summaryPDF(b.meta, b.listed)
+	if err != nil {
+		return err
+	}
+	if err := b.add(summaryName(b.meta.Competence), func(w io.Writer) error { _, err := w.Write(pdf); return err }); err != nil {
 		return err
 	}
 	for _, f := range []struct {
 		name string
 		t    *table
-	}{{"documentos.csv", docs}, {"compras.csv", purchases}, {"itens.csv", items}, {"tributos.csv", taxes}, {"pendencias.csv", pending}, {"historico.csv", history}} {
-		data, err := f.t.bytes()
-		if err != nil {
-			return err
-		}
-		if err := b.add(sheetsFolder+f.name, data); err != nil {
+	}{{"documentos.csv", t.docs}, {"compras.csv", t.purchases}, {"itens.csv", t.items}, {"tributos.csv", t.taxes}, {"pendencias.csv", t.pending}, {"historico.csv", t.history}} {
+		if err := b.add(sheetsFolder+f.name, f.t.copyTo); err != nil {
 			return err
 		}
 	}
-	// O manifesto é o último: descreve todos os outros arquivos.
+	// O manifesto é o último: descreve todos os outros arquivos. A lista deles, que
+	// pode ser enorme, é copiada do disco para dentro do JSON.
+	b.meta.Files = []manifestFile{}
 	data, err := json.MarshalIndent(b.meta, "", "  ")
 	if err != nil {
 		return err
+	}
+	head, ok := bytes.CutSuffix(data, []byte("]\n}"))
+	if !ok {
+		return errors.New("a lista de arquivos deve ser o último campo do manifesto")
 	}
 	w, err := b.create("manifest.json")
 	if err != nil {
 		return err
 	}
-	if _, err := w.Write(data); err != nil {
+	if _, err := w.Write(head); err != nil {
+		return err
+	}
+	if err := b.index.copyTo(w); err != nil {
+		return err
+	}
+	if _, err := io.WriteString(w, "\n  ]\n}"); err != nil {
 		return err
 	}
 	return b.zip.Close()
 }
 
+// block lê, desenha e grava um bloco de notas. Só o desenho é paralelo: a ordem no
+// pacote é sempre a de emissão.
+func (b *builder) block(ids []identity.ID, t sheets) error {
+	ws := b.meta.Workspace.ID
+	docs, err := documents.Details(b.ctx, b.read, ws, ids)
+	if err != nil {
+		return err
+	}
+	if len(docs) != len(ids) {
+		return errors.New("notas do bloco não encontradas")
+	}
+	originals, err := documents.OriginalFiles(b.ctx, b.read, ws, ids)
+	if err != nil {
+		return err
+	}
+	keys := make(map[identity.ID]string, len(docs))
+	names, out, errs := make([]string, len(docs)), make([]renderedNote, len(docs)), make([]error, len(docs))
+	for i, d := range docs {
+		keys[d.ID], names[i] = formatKey(d.AccessKey), b.unique(NoteName(d.Summary))+".pdf"
+	}
+	var wg sync.WaitGroup
+	for i := range docs {
+		b.render <- struct{}{}
+		wg.Go(func() {
+			defer func() {
+				if r := recover(); r != nil { // uma nota não pode derrubar o processo
+					errs[i] = fmt.Errorf("panic ao gerar a nota %s: %v", docs[i].ID, r)
+				}
+				<-b.render
+			}()
+			out[i], errs[i] = b.renderNote(docs[i], names[i], originals[docs[i].ID])
+		})
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+
+	for i, d := range docs {
+		key := keys[d.ID]
+		manual := make([]string, len(d.ManualFields))
+		for i, f := range d.ManualFields {
+			manual[i] = fieldLabel(f)
+		}
+		t.docs.row(date(d.IssueDate), key, integer(d.Number), integer(d.Series), taxID(d.IssuerTaxID), str(d.IssuerName), number(d.TotalAmount), number(d.DiscountAmount),
+			number(d.ApproxTaxesAmount), label(sourceLabels, d.DataSource), label(fiscalLabels, fiscalLabel(d.Summary)), str(d.AuthorizationProtocol), str(d.ReviewedByName),
+			strings.Join(manual, ", "), str(d.Notes))
+		for _, x := range d.Items {
+			pos := strconv.Itoa(x.Position)
+			t.items.row(key, pos, x.Code, str(x.GTIN), x.Description, str(x.NCM), str(x.CEST), str(x.CFOP), x.Unit, number(&x.Quantity), number(&x.UnitPrice),
+				number(&x.GrossAmount), number(x.DiscountAmount), map[bool]string{true: "Sim", false: "Não"}[x.IncludedInTotal])
+			for _, y := range x.Taxes {
+				t.taxes.row(key, pos, label(taxLabels, y.Tax), str(y.SituationCode), number(y.BaseAmount), number(y.Rate), number(y.Amount))
+			}
+		}
+		for _, code := range pendencies(d.Summary) {
+			t.pending.row(date(d.IssueDate), key, str(d.IssuerName), label(pendingLabels, code))
+		}
+		for _, p := range out[i].pdfs {
+			if err := b.addPacked(p); err != nil {
+				return err
+			}
+		}
+		if len(b.listed) < maxPDFNotes {
+			b.listed = append(b.listed, d.Summary)
+		}
+	}
+	if err := b.history(t.history, ids, keys); err != nil {
+		return err
+	}
+	start := b.done
+	b.done += len(docs)
+	_, err = b.write.CopyFrom(b.ctx, pgx.Identifier{"accounting_package_documents"},
+		[]string{"id", "workspace_id", "package_id", "document_id", "document_version", "position", "snapshot"},
+		pgx.CopyFromSlice(len(docs), func(i int) ([]any, error) {
+			return []any{identity.New().String(), ws.String(), b.meta.PackageID.String(), docs[i].ID.String(), docs[i].Version, start + i + 1, out[i].snapshot}, nil
+		}))
+	return err
+}
+
+type renderedNote struct {
+	pdfs     []packed
+	snapshot json.RawMessage
+}
+
+// renderNote faz o trabalho pesado de uma nota. Roda em paralelo: não usa as transações nem o ZIP.
+func (b *builder) renderNote(d documents.Detail, name string, originals []documents.File) (out renderedNote, err error) {
+	pdf, err := NotePDF(d, b.pdf, b.meta.GeneratedAt)
+	if err != nil {
+		return out, err
+	}
+	p, err := pack(notesFolder+name, pdf)
+	if err != nil {
+		return out, err
+	}
+	out.pdfs = append(out.pdfs, p)
+	if HasSEFAZLayout(d) {
+		if pdf, err = SEFAZPDF(d, b.pdf, b.meta.GeneratedAt); err != nil {
+			return out, err
+		}
+		if p, err = pack(notesFolder+sefazFolder+name, pdf); err != nil {
+			return out, err
+		}
+		out.pdfs = append(out.pdfs, p)
+	}
+	files, err := b.originals(d, originals)
+	if err != nil {
+		return out, err
+	}
+	out.snapshot, err = json.Marshal(snapshot{Document: d, Pending: pendencies(d.Summary), Files: files})
+	return out, err
+}
+
 // originals lista os arquivos recebidos com a nota, conferindo a integridade. Eles
 // ficam guardados no NotaX e não vão no ZIP: a contabilidade não os usa.
-func (b *builder) originals(d documents.Detail) ([]snapshotFile, error) {
-	files, err := documents.OriginalFiles(b.ctx, b.tx, b.meta.Workspace.ID, d.ID)
-	if err != nil {
-		return nil, err
-	}
+func (b *builder) originals(d documents.Detail, files []documents.File) ([]snapshotFile, error) {
 	out := []snapshotFile{}
 	for n, f := range files {
 		r, err := b.files.Open(b.ctx, f.StorageKey)
 		if err != nil {
 			return nil, err
 		}
-		data, err := io.ReadAll(io.LimitReader(r, f.Size+1))
+		h := sha256.New()
+		_, err = io.Copy(h, io.LimitReader(r, f.Size+1))
 		r.Close()
 		if err != nil {
 			return nil, err
 		}
-		if sum := sha256.Sum256(data); !bytes.Equal(sum[:], f.SHA256) {
+		if !bytes.Equal(h.Sum(nil), f.SHA256) {
 			return nil, fmt.Errorf("integridade do arquivo %s violada", f.ID)
 		}
 		name := d.ID.String()
@@ -253,17 +475,18 @@ func (b *builder) originals(d documents.Detail) ([]snapshotFile, error) {
 	return out, nil
 }
 
-func (b *builder) history(t *table, id identity.ID, key string) error {
-	rows, err := b.tx.Query(b.ctx, `
-		SELECT a.created_at, u.name, a.metadata->'changes' FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
-		WHERE a.workspace_id = $1 AND a.entity_id = $2 AND a.action = 'document.updated' ORDER BY a.id`, b.meta.Workspace.ID, id)
+func (b *builder) history(t *table, ids []identity.ID, keys map[identity.ID]string) error {
+	rows, err := b.read.Query(b.ctx, `
+		SELECT a.entity_id, a.created_at, u.name, a.metadata->'changes' FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
+		WHERE a.workspace_id = $1 AND a.entity_id = ANY($2::text[]) AND a.action = 'document.updated' ORDER BY array_position($2::text[], a.entity_id::text), a.id`, b.meta.Workspace.ID, ids)
 	if err != nil {
 		return err
 	}
+	var id identity.ID
 	var at time.Time
 	var name *string
 	var changes map[string]documents.Change
-	_, err = pgx.ForEachRow(rows, []any{&at, &name, &changes}, func() error {
+	_, err = pgx.ForEachRow(rows, []any{&id, &at, &name, &changes}, func() error {
 		fields := make([]string, 0, len(changes))
 		for f := range changes {
 			fields = append(fields, f)
@@ -282,7 +505,7 @@ func (b *builder) history(t *table, id identity.ID, key string) error {
 			case "totalAmount":
 				from, to = strings.Replace(from, ".", ",", 1), strings.Replace(to, ".", ",", 1)
 			}
-			t.row(at.In(manaus).Format("02/01/2006 15:04:05"), key, str(name), fieldLabel(f), from, to)
+			t.row(at.In(manaus).Format("02/01/2006 15:04:05"), keys[id], str(name), fieldLabel(f), from, to)
 		}
 		changes = nil
 		return nil
@@ -292,14 +515,13 @@ func (b *builder) history(t *table, id identity.ID, key string) error {
 
 // table escreve CSV para planilhas brasileiras: ponto e vírgula, vírgula decimal e UTF-8 com BOM.
 type table struct {
-	buf bytes.Buffer
+	out *spool
 	csv *csv.Writer
 }
 
-func newTable(header ...string) *table {
-	t := &table{}
-	t.buf.WriteString("\ufeff")
-	t.csv = csv.NewWriter(&t.buf)
+func newTable(out *spool, header ...string) *table {
+	t := &table{out: out, csv: csv.NewWriter(out)}
+	out.WriteString("\ufeff")
 	t.csv.Comma, t.csv.UseCRLF = ';', true
 	t.row(header...)
 	return t
@@ -309,12 +531,15 @@ func (t *table) row(cells ...string) {
 	for i, c := range cells {
 		cells[i] = safeCell(c)
 	}
-	_ = t.csv.Write(cells) // grava em memória; o erro é lido em bytes()
+	_ = t.csv.Write(cells) // o escritor guarda o primeiro erro, lido em copyTo
 }
 
-func (t *table) bytes() ([]byte, error) {
+func (t *table) copyTo(w io.Writer) error {
 	t.csv.Flush()
-	return t.buf.Bytes(), t.csv.Error()
+	if err := t.csv.Error(); err != nil {
+		return err
+	}
+	return t.out.copyTo(w)
 }
 
 // safeCell impede que um texto vindo de uma nota seja executado como fórmula.

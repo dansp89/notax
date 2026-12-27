@@ -41,7 +41,28 @@ func (c *client) review(ws, path string) m {
 
 func (c *client) closePeriod(ws, path string) response {
 	c.Helper()
-	return c.in(ws, "POST", path+"/close", m{"revision": c.review(ws, path)["revision"], "acknowledgePending": true})
+	r := c.in(ws, "POST", path+"/close", m{"revision": c.review(ws, path)["revision"], "acknowledgePending": true})
+	if r.status != 202 {
+		return r
+	}
+	if r.str("status") != "closing" {
+		c.Fatalf("%v", r.body)
+	}
+	c.runClosings()
+	return c.in(ws, "GET", path, nil)
+}
+
+func (e *env) runClosings() {
+	e.Helper()
+	for {
+		worked, err := e.app.Closings.RunOne(context.Background())
+		if err != nil {
+			e.Fatal(err)
+		}
+		if !worked {
+			return
+		}
+	}
 }
 
 func (c *client) packages(ws string) []any {
@@ -345,7 +366,8 @@ func TestSimultaneousClose(t *testing.T) {
 	}
 	wg.Wait()
 	slices.Sort(statuses)
-	if statuses[0] != 200 || statuses[1] != 409 || statuses[5] != 409 {
+	c.runClosings()
+	if statuses[0] != 202 || statuses[1] != 409 || statuses[5] != 409 {
 		t.Errorf("só um fechamento pode vencer: %v", statuses)
 	}
 	if len(c.packages(ws)) != 1 || e.storedFiles() != 2 { // XML e pacote
@@ -368,6 +390,11 @@ func TestCloseRacesWithReview(t *testing.T) {
 		wg.Go(func() { closed = c.in(ws, "POST", period+"/close", m{"revision": rev, "acknowledgePending": true}) })
 		wg.Go(func() { edited = c.in(ws, "PATCH", path, m{"version": version, "notes": fmt.Sprint(i)}) })
 		wg.Wait()
+		if closed.status == 202 {
+			c.expect(409, "PERIOD_CLOSING", c.in(ws, "PATCH", path, m{"version": version, "notes": "tarde"}))
+			c.runClosings()
+			closed.status = c.in(ws, "GET", period, nil).status
+		}
 		if (closed.status == 200) == (edited.status == 200) || max(closed.status, edited.status) != 409 {
 			t.Fatalf("rodada %d: fechar %d %s, editar %d %s", i, closed.status, closed.code(), edited.status, edited.code())
 		}
@@ -425,8 +452,7 @@ func TestPackageStorageFailures(t *testing.T) {
 	})
 	// Um XML adulterado impede o fechamento e não deixa arquivo parcial.
 	os.WriteFile(original, []byte("adulterado"), 0o600)
-	c.expect(500, "INTERNAL_ERROR", c.closePeriod(ws, path))
-	if c.period(ws)["status"] != "open" || len(c.packages(ws)) != 0 || e.storedFiles() != 1 {
+	if r := c.closePeriod(ws, path); r.str("status") != "open" || r.str("closingError") == "" || len(c.packages(ws)) != 0 || e.storedFiles() != 1 {
 		t.Errorf("falha deixou rastros: %d arquivos", e.storedFiles())
 	}
 	os.WriteFile(original, content, 0o600)

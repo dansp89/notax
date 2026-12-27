@@ -326,7 +326,7 @@ func (k desk) close(period identity.ID) identity.ID {
 	if !k.check(err) {
 		return ""
 	}
-	_, err = k.accounting.Close(k.ctx, k.books(), period, accounting.CloseInput{Revision: r.Revision, AcknowledgePending: true})
+	err = k.accounting.CloseNow(k.ctx, k.books(), period, accounting.CloseInput{Revision: r.Revision, AcknowledgePending: true})
 	k.check(err)
 	var id identity.ID
 	if k.err == nil {

@@ -32,13 +32,13 @@ func Delete(ctx context.Context, tx pgx.Tx, ws identity.ID, models []string, id 
 	if err != nil {
 		return d, nil, err
 	}
-	var closed bool
+	var period string
 	// Como em Apply: um fechamento simultâneo falha por conflito.
-	if err := tx.QueryRow(ctx, `UPDATE fiscal_periods SET status = status WHERE workspace_id = $1 AND competence = $2 RETURNING status = 'closed'`, ws, d.Competence).Scan(&closed); err != nil {
+	if err := tx.QueryRow(ctx, `UPDATE fiscal_periods SET status = status WHERE workspace_id = $1 AND competence = $2 RETURNING status`, ws, d.Competence).Scan(&period); err != nil {
 		return d, nil, err
 	}
-	if closed {
-		return d, nil, apperr.New(apperr.KindConflict, "PERIOD_CLOSED", "O mês desta nota está fechado. Reabra o fechamento para apagá-la.")
+	if err := editable(period, "apagá-la"); err != nil {
+		return d, nil, err
 	}
 	rows, err := tx.Query(ctx, `
 		DELETE FROM fiscal_files f WHERE f.workspace_id = $1 AND f.document_id = $2 AND NOT EXISTS (
@@ -53,4 +53,15 @@ func Delete(ctx context.Context, tx pgx.Tx, ws identity.ID, models []string, id 
 	}
 	_, err = tx.Exec(ctx, `DELETE FROM fiscal_documents WHERE workspace_id = $1 AND id = $2`, ws, id)
 	return d, keys, err
+}
+
+// editable recusa mudanças nas notas de um mês fechado ou em fechamento.
+func editable(period, verb string) error {
+	switch period {
+	case "closed":
+		return apperr.New(apperr.KindConflict, "PERIOD_CLOSED", "O mês desta nota está fechado. Reabra o fechamento para "+verb+".")
+	case "closing":
+		return apperr.New(apperr.KindConflict, "PERIOD_CLOSING", "O mês desta nota está sendo fechado. Aguarde ou cancele o fechamento para "+verb+".")
+	}
+	return nil
 }

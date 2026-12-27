@@ -83,7 +83,7 @@ export const authorizationLabel = (d: DocumentSummary) =>
   d.fiscalStatusSource === 'sefaz_page'
     ? 'Autorizada, segundo a página da SEFAZ.'
     : 'Autorizada, segundo o protocolo contido na nota. A assinatura digital não foi verificada.'
-export const countNotes = (n: number) => (n === 1 ? '1 nota' : `${n} notas`)
+export const countNotes = (n: number) => (n === 1 ? '1 nota' : `${n.toLocaleString('pt-BR')} notas`)
 
 const dateTime = new Intl.DateTimeFormat('pt-BR', { dateStyle: 'short', timeStyle: 'short' })
 export const formatDateTime = (iso: string) => dateTime.format(new Date(iso))

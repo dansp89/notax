@@ -248,8 +248,8 @@ A especificação exige estas funções, mas não lista suas rotas:
 ## 15. Decisões da etapa contábil
 
 - **Competência:** é criada junto com a primeira nota do mês. O mês vem da chave de acesso.
-- **Fechamento e pacote:** são uma só operação, na mesma transação. Por isso `POST /accounting/packages`, previsto na especificação, não existe.
-- **Conferência:** a API devolve uma `revision` com o resumo. Se alguma nota mudar antes do fechamento, a resposta é 409 e nada é gerado. Pendências exigem confirmação explícita.
+- **Fechamento e pacote:** são uma só operação. O pedido confere o mês e o põe em `closing`; o pacote é gerado em segundo plano, e o mês só passa a `closed` na transação que grava o pacote. Por isso `POST /accounting/packages`, previsto na especificação, não existe.
+- **Conferência:** a API devolve uma `revision` com o resumo. Se alguma nota mudar antes do pedido, a resposta é 409. Se mudar entre o pedido e o início da geração, o mês volta a aberto, com o motivo em `closingError`. Pendências exigem confirmação explícita.
 - **Mês fechado:** a edição manual exige reabertura. Capturas continuam aceitas, para nenhuma nota se perder; o pacote entregue não muda, e o mês sinaliza quantas notas chegaram ou mudaram depois.
 - **Imutabilidade:** o banco recusa alterações em pacotes. Cada novo fechamento cria outra versão, e o SHA-256 é conferido a cada download.
 - **Conteúdo:** uma pasta com o nome do workspace, contendo `00_Resumo_AAAA-MM.pdf`, `01_Notas_Fiscais` (um PDF por nota, com data, número, loja e valor no nome; a subpasta `Layout_SEFAZ` traz as mesmas NFC-e no formato da consulta da SEFAZ), `02_Planilhas` (CSV de documentos, compras, itens, tributos, pendências e histórico) e `manifest.json` com o hash de cada arquivo. As observações das notas vão para `documentos.csv`.
@@ -258,7 +258,8 @@ A especificação exige estas funções, mas não lista suas rotas:
 - **CSV:** ponto e vírgula, vírgula decimal e UTF-8 com BOM. Textos que uma planilha leria como fórmula recebem um apóstrofo.
 - **Tributos:** são somas do que as notas declaram, sempre com o aviso de que não são créditos.
 - **Papéis:** todos consultam e baixam; só proprietários e administradores fecham e reabrem.
-- **Limite:** 5.000 notas por fechamento, gerado durante a requisição. No limite, com 8 itens por nota, levou 17 segundos em uma máquina de desenvolvimento. Se isso incomodar, avaliar a fila de tarefas.
+- **Sem limite de notas:** o mês é lido em blocos de 200 por um cursor, sempre do mesmo instante do banco. Os PDF são desenhados em paralelo, com até metade dos núcleos, e gravados na ordem de emissão. O ZIP vai direto para o storage, e as planilhas e a lista do manifesto passam por arquivos temporários. A memória quase não cresce com o mês. Em uma máquina de desenvolvimento de 12 núcleos, 100 mil notas de um item levaram 2min26s, com 218 MB de memória no pico. O PDF do resumo lista as primeiras 5.000 notas e aponta para `documentos.csv`, que traz todas.
+- **Fila dos fechamentos:** é própria, com dois executores por instância. A reserva é renovada durante a geração. Ao encerrar o processo, o trabalho volta à fila na hora; em uma queda, em até dois minutos. Ele recomeça do zero, no máximo cinco vezes. Uma falha reabre o mês e apaga o que foi gravado. `reopen` durante a geração a cancela.
 
 ## 16. Decisões da etapa de compartilhamento
 

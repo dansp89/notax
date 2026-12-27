@@ -71,7 +71,7 @@ onMounted(() => {
       >
         <span class="block text-sm text-muted">Compras de {{ formatCompetence(period.competence) }}</span>
         <span class="mt-1 block text-3xl font-bold tracking-tight tabular-nums">{{ Number(period.totalAmount) ? formatMoney(period.totalAmount) : 'Sem valores' }}</span>
-        <span class="mt-1 block text-sm text-muted">{{ countNotes(period.documentCount) }} · {{ period.status === 'closed' ? 'Mês fechado' : 'Mês aberto' }}</span>
+        <span class="mt-1 block text-sm text-muted">{{ countNotes(period.documentCount) }} · {{ { open: 'Mês aberto', closing: 'Fechando o mês', closed: 'Mês fechado' }[period.status] }}</span>
       </RouterLink>
       <UiAlert v-if="summary.state.error" tone="error">{{ summary.state.error }}</UiAlert>
       <section v-if="recent.length" aria-labelledby="recentes">

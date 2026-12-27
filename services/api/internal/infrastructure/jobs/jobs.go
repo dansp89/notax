@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"sync"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -37,12 +38,21 @@ type Worker struct {
 	pool     *pgxpool.Pool
 	handlers map[string]Handler
 	kinds    []string
+	long     bool
 }
 
 // NewWorker cria um executor que só pega os tipos que sabe tratar. Trabalhos lentos
 // podem ter o seu próprio, para não atrasar os demais.
 func NewWorker(pool *pgxpool.Pool, handlers map[string]Handler) *Worker {
 	return &Worker{pool: pool, handlers: handlers, kinds: slices.Collect(maps.Keys(handlers))}
+}
+
+// NewLongWorker executa trabalhos sem limite de duração: a reserva é renovada enquanto
+// eles andam. Ao encerrar o processo, o trabalho volta à fila na hora.
+func NewLongWorker(pool *pgxpool.Pool, handlers map[string]Handler) *Worker {
+	w := NewWorker(pool, handlers)
+	w.long = true
+	return w
 }
 
 func (w *Worker) Run(ctx context.Context) {
@@ -87,9 +97,23 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 		return false, err
 	}
 
-	runCtx, cancel := context.WithTimeout(ctx, lease-10*time.Second)
-	runErr := w.handle(runCtx, kind, payload)
-	cancel()
+	var runErr error
+	if w.long {
+		runCtx, cancel := context.WithCancel(ctx)
+		var renewing sync.WaitGroup
+		renewing.Go(func() { w.renew(runCtx, cancel, id) })
+		runErr = w.handle(runCtx, kind, payload)
+		cancel()
+		renewing.Wait()
+		if runErr != nil && ctx.Err() != nil {
+			_, err = w.pool.Exec(context.WithoutCancel(ctx), `UPDATE jobs SET run_at = now(), attempts = attempts - 1 WHERE id = $1`, id)
+			return true, err
+		}
+	} else {
+		runCtx, cancel := context.WithTimeout(ctx, lease-10*time.Second)
+		runErr = w.handle(runCtx, kind, payload)
+		cancel()
+	}
 
 	if runErr == nil {
 		_, err = w.pool.Exec(ctx, `UPDATE jobs SET status = 'done', finished_at = now(), last_error = NULL WHERE id = $1`, id)
@@ -103,6 +127,31 @@ func (w *Worker) RunOne(ctx context.Context) (bool, error) {
 	backoff := time.Duration(1<<min(attempts, 10)) * 5 * time.Second
 	_, err = w.pool.Exec(ctx, `UPDATE jobs SET run_at = now() + $2::interval, last_error = $3 WHERE id = $1`, id, backoff, runErr.Error())
 	return true, err
+}
+
+// renew mantém a reserva. Sem conseguir renová-la, interrompe o trabalho antes que
+// outro processo o comece.
+func (w *Worker) renew(ctx context.Context, stop context.CancelFunc, id identity.ID) {
+	tick := time.NewTicker(lease / 6)
+	defer tick.Stop()
+	last := time.Now()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-tick.C:
+		}
+		try, cancel := context.WithTimeout(ctx, lease/6)
+		tag, err := w.pool.Exec(try, `UPDATE jobs SET run_at = now() + $2::interval WHERE id = $1 AND status = 'pending'`, id, lease)
+		cancel()
+		switch {
+		case err == nil && tag.RowsAffected() == 1:
+			last = time.Now()
+		case err == nil || time.Since(last) > lease/2: // o trabalho foi apagado ou o banco não responde
+			stop()
+			return
+		}
+	}
 }
 
 func (w *Worker) handle(ctx context.Context, kind string, payload json.RawMessage) (err error) {

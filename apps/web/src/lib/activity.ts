@@ -19,6 +19,7 @@ const actions: Record<string, string> = {
   'distribution.updated': 'Configurou a busca automática',
   'distribution.requested': 'Pediu uma busca de notas',
   'period.closed': 'Fechou o mês',
+  'period.closing_cancelled': 'Cancelou o fechamento do mês',
   'period.reopened': 'Reabriu o mês',
   'package.downloaded': 'Baixou o pacote contábil',
   'share.created': 'Compartilhou o pacote de',

@@ -15,6 +15,7 @@ onMounted(reload)
 const groups = computed(() =>
   [
     { title: 'Fechados, com notas novas', items: items.value.filter((p) => p.changedAfterClosing), pill: 'Refazer', tone: 'danger' as const },
+    { title: 'Em fechamento', items: items.value.filter((p) => p.status === 'closing'), pill: 'Gerando', tone: 'brand' as const },
     { title: 'Abertos', items: items.value.filter((p) => p.status === 'open' && p.documentCount), pill: 'Aberto', tone: 'neutral' as const },
     { title: 'Fechados', items: items.value.filter((p) => p.status === 'closed' && !p.changedAfterClosing), pill: 'Fechado', tone: 'brand' as const },
   ].filter((g) => g.items.length),

@@ -86,6 +86,9 @@ func serve() error {
 	var wg sync.WaitGroup
 	wg.Go(func() { a.Worker.Run(ctx) })
 	wg.Go(func() { a.Lookups.Run(ctx) })
+	for range 2 { // um mês enorme não segura os fechamentos dos demais
+		wg.Go(func() { a.Closings.Run(ctx) })
+	}
 	wg.Go(func() { a.Distribution.Loop(ctx) })
 	wg.Go(func() { a.RunRetention(ctx) })
 

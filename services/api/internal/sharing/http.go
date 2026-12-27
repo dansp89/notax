@@ -1,7 +1,6 @@
 package sharing
 
 import (
-	"io"
 	"net/http"
 	"time"
 
@@ -220,7 +219,7 @@ func (s *Service) portalRoutes(handle func(string, http.HandlerFunc)) {
 		if err := s.limiter.Allow(r.Context(), ruleDownload, a.ShareID.String()); err != nil {
 			return err
 		}
-		if err := httpx.ExtendDeadlines(w, 15*time.Minute); err != nil {
+		if err := httpx.ExtendDeadlines(w, time.Hour); err != nil {
 			return err
 		}
 		p, file, err := s.packages.OpenPackage(r.Context(), a.WorkspaceID, a.PackageID)
@@ -232,7 +231,7 @@ func (s *Service) portalRoutes(handle func(string, http.HandlerFunc)) {
 			return err
 		}
 		httpx.Attachment(w, p.FileName, "application/zip", p.Size)
-		_, _ = io.Copy(w, file) // falha aqui significa conexão encerrada pelo cliente
+		httpx.Stream(w, file)
 		return nil
 	}))
 }

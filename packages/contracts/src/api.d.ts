@@ -819,8 +819,11 @@ export interface paths {
         put?: never;
         /**
          * Fechar a competência e gerar o pacote
-         * @description O pacote nasce do fechamento, na mesma transação. Notas mudadas desde a conferência resultam em `PERIOD_CHANGED`;
-         *     pendências exigem `acknowledgePending`. Restrito a proprietários e administradores.
+         * @description O pacote é gerado em segundo plano, sem limite de notas. A competência fica em `closing`, com o andamento em
+         *     `closingDone`, e só passa a `closed` junto com o pacote. Consulte-a até mudar; se voltar a `open`, `closingError`
+         *     traz o motivo. Durante a geração, as notas não podem ser editadas (`PERIOD_CLOSING`), e `reopen` a cancela.
+         *     Notas mudadas desde a conferência resultam em `PERIOD_CHANGED`; pendências exigem `acknowledgePending`.
+         *     Restrito a proprietários e administradores.
          */
         post: operations["closeFiscalPeriod"];
         delete?: never;
@@ -840,7 +843,7 @@ export interface paths {
         put?: never;
         /**
          * Reabrir a competência
-         * @description Os pacotes gerados não mudam. O próximo fechamento cria outra versão. Restrito a proprietários e administradores.
+         * @description Os pacotes gerados não mudam. O próximo fechamento cria outra versão. Em uma competência em `closing`, cancela a geração. Restrito a proprietários e administradores.
          */
         post: operations["reopenFiscalPeriod"];
         delete?: never;
@@ -1971,7 +1974,7 @@ export interface components {
             id: components["schemas"]["Ulid"];
             competence: components["schemas"]["Competence"];
             /** @enum {string} */
-            status: "open" | "closed";
+            status: "open" | "closing" | "closed";
             /** Format: date-time */
             closedAt: string | null;
             closedByName: string | null;
@@ -1979,6 +1982,10 @@ export interface components {
             totalAmount: components["schemas"]["DecimalString"];
             /** @description Notas novas ou completadas depois do último pacote. */
             changedAfterClosing: number;
+            /** @description Em `closing`, quantas notas já entraram no pacote. */
+            closingDone: number;
+            /** @description Por que o último fechamento não terminou. */
+            closingError: string | null;
         };
         FiscalPeriodSummary: {
             competence: components["schemas"]["Competence"];
@@ -3775,8 +3782,8 @@ export interface operations {
             };
         };
         responses: {
-            /** @description Competência fechada */
-            200: {
+            /** @description Fechamento iniciado */
+            202: {
                 headers: {
                     [name: string]: unknown;
                 };
