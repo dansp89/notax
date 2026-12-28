@@ -9,10 +9,12 @@ import { followLookup } from '../../lib/lookup'
 import { platform } from '../../lib/platform'
 import { workspace } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
-import SefazLink from '../documents/SefazLink.vue'
+import SefazConsult from '../documents/SefazConsult.vue'
 import { chunkFiles, isTooLarge } from './chunkFiles'
 import { decodePhoto } from './decodeQr'
 import DropZone from './DropZone.vue'
+import { groupKey } from './findKey'
+import KeyPhoto from './KeyPhoto.vue'
 import { loadPhoto, PHOTO_TYPES } from './loadPhoto'
 import PendingCard from './PendingCard.vue'
 import QrScanner from './QrScanner.vue'
@@ -26,6 +28,7 @@ interface Entry {
   document?: DocumentSummary
   /** Preenchido enquanto a nota ainda não tem os itens. */
   detail?: DocumentDetail
+  completing?: boolean
 }
 
 const methods: { id: Method; label: string }[] = [
@@ -36,8 +39,8 @@ const messages = { created: 'Nota capturada.', completed: 'Nota já conhecida, a
 
 const method = ref<Method>('qr')
 const key = ref('')
-const captcha = ref('')
-const challenge = ref<{ sessionId: string; image: string; mediaType: string } | null>(null)
+/** Chave em consulta na SEFAZ. Vazia quando não há nenhuma. */
+const consulting = ref('')
 const entries = ref<Entry[]>([])
 /** As falhas primeiro: em um lote grande, são elas que pedem atenção. */
 const listed = computed(() => [...entries.value].sort((a, b) => Number(b.failed) - Number(a.failed)))
@@ -86,29 +89,24 @@ function capture(type: 'qr_code' | 'access_key', value: string) {
   })
 }
 
-async function loadChallenge() {
-  challenge.value = null
-  captcha.value = ''
-  challenge.value = await api<{ sessionId: string; image: string; mediaType: string }>('POST', '/nfce/sefaz/consultations/challenge')
+/** A chave fotografada já segue para a consulta: falta só o código da imagem. */
+function useKey(value: string) {
+  key.value = groupKey(value)
+  consulting.value = key.value
 }
-const startSefazConsultation = () => run(loadChallenge)
 
-function submitSefazConsultation() {
-  const sessionId = challenge.value?.sessionId
-  if (!sessionId || captcha.value.trim().length !== 4) return
-  return run(async () => {
-    const accessKey = key.value.trim()
-    try {
-      show(await api<CaptureResult>('POST', '/nfce/sefaz/consultations', { sessionId, accessKey, captcha: captcha.value.trim() }))
-    } catch (e) {
-      // Cada imagem vale para um envio: a próxima já aparece, junto com o motivo da recusa.
-      await loadChallenge().catch(() => {})
-      throw e
-    }
-    challenge.value = null
-    captcha.value = ''
-    if (key.value.trim() === accessKey) key.value = ''
-  })
+function consulted(result: CaptureResult) {
+  show(result)
+  if (key.value.trim() === consulting.value) key.value = ''
+  consulting.value = ''
+}
+
+function completed(entry: Entry, { document }: CaptureResult) {
+  entry.completing = false
+  entry.detail = undefined
+  entry.document = document
+  entry.title = issuerLabel(document)
+  entry.message = lookupMessages.done
 }
 
 const isXml = (f: File) => /\.xml$/i.test(f.name) || /^(text|application)\/xml$/.test(f.type)
@@ -148,7 +146,7 @@ async function importPhoto(file: File): Promise<boolean> {
   } catch {
     return failed('Não foi possível abrir esta foto. Use JPG, PNG, HEIC, AVIF ou WebP.')
   }
-  if (!value) return failed('Nenhum QR Code encontrado. Aproxime o código e evite reflexos, ou digite a chave de acesso.')
+  if (!value) return failed('Nenhum QR Code encontrado. Aproxime o código e evite reflexos, ou fotografe a chave de acesso, na aba Chave.')
   // Uma falha não interrompe o lote: a lista mostra quais fotos enviar de novo.
   for (let attempt = 0; ; attempt++) {
     try {
@@ -225,6 +223,7 @@ async function queueFiles(selected: File[]) {
           <QrScanner :busy="state.busy" @read="capture('qr_code', $event)" />
         </div>
         <div v-else class="grid grid-cols-1 gap-4">
+          <KeyPhoto :busy="state.busy" @read="useKey" />
           <UiInput
             v-model="key"
             label="Chave de acesso"
@@ -232,21 +231,13 @@ async function queueFiles(selected: File[]) {
             autocapitalize="characters"
             spellcheck="false"
             maxlength="60"
-            hint="Os 44 caracteres impressos perto do QR Code. Consulte na SEFAZ para salvar os itens; Capturar guarda só a identificação."
+            hint="Ou digite os 44 caracteres impressos perto do QR Code. Consulte na SEFAZ para salvar os itens; Capturar guarda só a identificação."
           />
-          <div class="flex flex-wrap gap-2">
+          <div v-if="!consulting" class="flex flex-wrap gap-2">
             <UiButton type="button" variant="secondary" class="justify-self-start" :busy="state.busy" :disabled="!key.trim()" @click="capture('access_key', key)">Capturar</UiButton>
-            <UiButton type="button" class="justify-self-start" :busy="state.busy" :disabled="!key.trim()" @click="startSefazConsultation">Consultar na SEFAZ</UiButton>
+            <UiButton type="button" class="justify-self-start" :busy="state.busy" :disabled="!key.trim()" @click="consulting = key.trim()">Consultar na SEFAZ</UiButton>
           </div>
-          <form v-if="challenge" class="grid grid-cols-1 gap-4 rounded-xl border border-line p-4" novalidate @submit.prevent="submitSefazConsultation">
-            <p class="text-sm text-muted">Digite os quatro caracteres da imagem da SEFAZ. A nota é salva com os itens e os valores.</p>
-            <img :src="challenge.image" alt="Imagem da SEFAZ com o código" class="max-h-24 w-fit rounded border border-line" />
-            <UiInput v-model="captcha" label="Código da imagem" autocomplete="off" autocapitalize="characters" maxlength="4" spellcheck="false" :error="state.fields.captcha" />
-            <div class="flex flex-wrap gap-2">
-              <UiButton type="submit" :busy="state.busy" :disabled="captcha.trim().length !== 4">Buscar e salvar</UiButton>
-              <UiButton variant="secondary" :busy="state.busy" @click="startSefazConsultation">Trocar imagem</UiButton>
-            </div>
-          </form>
+          <SefazConsult v-if="consulting" :key="consulting" :access-key="consulting" @saved="consulted" @close="consulting = ''" />
         </div>
       </UiCard>
       <PendingCard v-if="platform.native" />
@@ -268,7 +259,10 @@ async function queueFiles(selected: File[]) {
                 <RouterLink :to="{ name: 'document', params: { id: e.document.id } }" class="py-2 underline-offset-4 hover:underline">Ver nota</RouterLink>
               </div>
             </div>
-            <SefazLink v-if="e.detail && e.detail.dataSource !== 'sefaz' && e.detail.lookup?.status !== 'pending'" :document="e.detail" class="mt-2" />
+            <template v-if="e.detail && !['xml', 'sefaz'].includes(e.detail.dataSource) && e.detail.lookup?.status !== 'pending' && e.detail.accessKey">
+              <SefazConsult v-if="e.completing" class="mt-3" :access-key="e.detail.accessKey" @saved="completed(e, $event)" @close="e.completing = false" />
+              <UiButton v-else variant="secondary" class="mt-2" @click="e.completing = true">Trazer os itens da SEFAZ</UiButton>
+            </template>
           </li>
         </ul>
       </UiCard>

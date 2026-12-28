@@ -37,11 +37,12 @@ paths:
             application/json:
               schema:
                 type: object
-                required: [required, registrationEnabled, passwordResetEnabled]
+                required: [required, registrationEnabled, passwordResetEnabled, showServer]
                 properties:
                   required: { type: boolean, description: Falta criar a primeira conta. }
                   registrationEnabled: { type: boolean }
                   passwordResetEnabled: { type: boolean }
+                  showServer: { type: boolean, description: Mostrar o endereço do servidor na tela de entrada do aplicativo. }
         default: { $ref: '#/components/responses/Error' }
     post:
       tags: [Autenticação]

@@ -16,5 +16,11 @@ const sharedFiles = (names: string[]): Plugin => ({
 export default defineConfig({
   plugins: [vue(), tailwindcss(), sharedFiles(['theme.js', 'favicon.svg'])],
   publicDir: '../web/public',
-  build: { target: 'es2023', emptyOutDir: true, copyPublicDir: false },
+  build: {
+    target: 'es2023',
+    emptyOutDir: true,
+    copyPublicDir: false,
+    // O Android descompacta e renomeia arquivos .gz ao montar o pacote: o idioma do leitor de texto leva outra extensão.
+    rolldownOptions: { output: { assetFileNames: ({ names }) => (names[0]?.endsWith('.gz') ? 'assets/[name]-[hash].bin' : 'assets/[name]-[hash][extname]') } },
+  },
 })

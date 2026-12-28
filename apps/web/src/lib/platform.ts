@@ -40,6 +40,8 @@ export interface NativePlatform {
   setProfile(json: string | null): Promise<void>
   /** Abre o leitor do aparelho. Nulo quando a pessoa desiste. */
   scan(): Promise<string | null>
+  /** Apaga as fotos que a câmera do aparelho deixou na pasta do aplicativo. */
+  forgetPhotos(): Promise<void>
   captures: CaptureStore
   /** Avisa quando o aplicativo volta para a frente ou a conexão retorna. */
   onWake(handler: () => void): void

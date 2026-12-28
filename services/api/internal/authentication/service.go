@@ -133,6 +133,7 @@ type Access struct {
 	Required             bool `json:"required"`
 	RegistrationEnabled  bool `json:"registrationEnabled"`
 	PasswordResetEnabled bool `json:"passwordResetEnabled"`
+	ShowServer           bool `json:"showServer"`
 }
 
 func (s *Service) Access(ctx context.Context) (a Access, err error) {
@@ -142,7 +143,10 @@ func (s *Service) Access(ctx context.Context) (a Access, err error) {
 	if a.RegistrationEnabled, err = settings.Bool(ctx, s.pool, settings.RegistrationEnabled); err != nil {
 		return a, err
 	}
-	a.PasswordResetEnabled, err = settings.Bool(ctx, s.pool, settings.PasswordResetEnabled)
+	if a.PasswordResetEnabled, err = settings.Bool(ctx, s.pool, settings.PasswordResetEnabled); err != nil {
+		return a, err
+	}
+	a.ShowServer, err = settings.Bool(ctx, s.pool, settings.ShowServer)
 	return a, err
 }
 

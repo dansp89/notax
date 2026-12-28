@@ -133,8 +133,12 @@ func TestPlatformSettings(t *testing.T) {
 	if r := c.do("POST", "/auth/password-reset", m{"email": "develop@exemplo.com"}); r.status >= 300 {
 		t.Errorf("recuperação religada: %d", r.status)
 	}
+	patch(200, "", m{"auth.show_server": false})
+	if b := c.expect(200, "", c.do("GET", "/setup", nil)).body; b["showServer"] != false {
+		t.Errorf("servidor escondido: %v", b)
+	}
 	c.expect(403, "REGISTRATION_DISABLED", c.do("POST", "/auth/register", m{"name": "X", "email": "x@exemplo.com", "password": password}))
-	if n := e.count(`SELECT count(*) FROM audit_logs WHERE action = 'setting.changed'`); n != 3 {
+	if n := e.count(`SELECT count(*) FROM audit_logs WHERE action = 'setting.changed'`); n != 4 {
 		t.Errorf("só a configuração alterada vai para a auditoria: %d", n)
 	}
 }

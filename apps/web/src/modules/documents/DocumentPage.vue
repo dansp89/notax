@@ -16,7 +16,7 @@ import HistoryCard from './HistoryCard.vue'
 import PdfCard from './PdfCard.vue'
 import { removeDocument } from './removeDocument'
 import ReviewCard from './ReviewCard.vue'
-import SefazLink from './SefazLink.vue'
+import SefazConsult from './SefazConsult.vue'
 import StatusText from './StatusText.vue'
 
 const props = defineProps<{ id: string }>()
@@ -73,6 +73,12 @@ const retry = () =>
     follow()
   })
 
+const consulting = ref(false)
+async function consulted() {
+  consulting.value = false
+  await run(async () => updated(await api<DocumentDetail>('GET', path)))
+}
+
 const router = useRouter()
 async function remove() {
   if (!doc.value || !(await removeDocument(doc.value))) return
@@ -117,13 +123,15 @@ const lookupErrors: Record<string, string> = {
         </p>
         <UiButton v-if="doc.lookup && canEdit" variant="secondary" class="mt-3" :busy="state.busy" @click="retry">Buscar de novo na SEFAZ</UiButton>
         <p class="mt-2"><RouterLink :to="{ name: 'capture' }" class="py-1 font-medium text-brand underline">Capturar de outra forma</RouterLink></p>
-        <SefazLink :document="doc" class="mt-1" />
+        <template v-if="canEdit && doc.accessKey">
+          <SefazConsult v-if="consulting" class="mt-3" :access-key="doc.accessKey" @saved="consulted" @close="consulting = false" />
+          <UiButton v-else :variant="doc.lookup ? 'secondary' : 'primary'" class="mt-3" @click="consulting = true">Trazer os itens da SEFAZ</UiButton>
+        </template>
       </UiAlert>
       <UiAlert v-else-if="doc.dataSource === 'xml' && doc.fiscalStatus === 'unknown'">Esta nota não traz um protocolo de autorização. A situação fiscal dela não está comprovada.</UiAlert>
       <UiAlert v-else-if="doc.fiscalStatus === 'authorized'" tone="success">{{ authorizationLabel(doc) }}</UiAlert>
       <UiAlert v-if="doc.warnings.includes('SEFAZ_NOTICE')" tone="error">
         <p>A página da SEFAZ traz um aviso sobre esta nota, que pode ter sido cancelada. Confira antes de usá-la.</p>
-        <SefazLink :document="doc" class="mt-1" />
       </UiAlert>
       <UiAlert v-if="doc.warnings.includes('ITEMS_TOTAL_MISMATCH')" tone="error">A soma dos itens é diferente do total declarado na nota.</UiAlert>
 

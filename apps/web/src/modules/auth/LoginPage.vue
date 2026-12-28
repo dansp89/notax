@@ -29,7 +29,7 @@ const submit = () =>
       <RouterLink v-if="access.registrationEnabled" :to="{ name: 'register' }" class="py-2 font-medium text-brand underline-offset-4 hover:underline">Criar conta</RouterLink>
       <RouterLink v-if="access.passwordResetEnabled" :to="{ name: 'forgot' }" class="py-2 font-medium text-brand underline-offset-4 hover:underline">Esqueci a senha</RouterLink>
     </p>
-    <RouterLink v-if="server" :to="{ name: 'server' }" class="rounded-xl bg-line/40 px-4 py-3 text-center text-sm text-muted">
+    <RouterLink v-if="server && access.showServer" :to="{ name: 'server' }" class="rounded-xl bg-line/40 px-4 py-3 text-center text-sm text-muted">
       Servidor: <span class="font-medium break-all text-ink">{{ server }}</span>
     </RouterLink>
   </form>

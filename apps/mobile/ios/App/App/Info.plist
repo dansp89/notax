@@ -23,9 +23,9 @@
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>NSCameraUsageDescription</key>
-	<string>O NotaX usa a câmera para ler o QR Code impresso nas notas.</string>
+	<string>O NotaX usa a câmera para ler o QR Code e a chave de acesso impressos nas notas.</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>O NotaX lê o QR Code da foto que você escolher.</string>
+	<string>O NotaX lê o QR Code ou a chave de acesso da foto que você escolher.</string>
 	<key>UIApplicationSceneManifest</key>
 	<dict>
 		<key>UIApplicationSupportsMultipleScenes</key>

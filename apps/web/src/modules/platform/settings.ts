@@ -1,6 +1,7 @@
 export const labels: Record<string, string> = {
   'auth.registration_enabled': 'Mostrar "Criar conta" na tela de entrada',
   'auth.password_reset_enabled': 'Mostrar "Esqueci a senha" na tela de entrada',
+  'auth.show_server': 'Mostrar o endereço do servidor na entrada do aplicativo',
   'auth.session_idle_minutes': 'Sessão sem uso (minutos)',
   'auth.session_max_minutes': 'Duração máxima da sessão (minutos)',
   'auth.invite_days': 'Validade dos convites e do primeiro acesso (dias)',
@@ -39,11 +40,12 @@ export const hints: Record<string, string> = {
   'workspace.direct_add': 'Desligado, a pessoa recebe um convite e decide se entra. Quem administra a instalação sempre adiciona na hora.',
   'auth.registration_enabled': 'Desligado, só entra quem você cadastrar ou convidar.',
   'auth.password_reset_enabled': 'Desligado, só você envia links de acesso, em Usuários. Se esquecer a sua própria senha, não haverá como recuperá-la por aqui.',
+  'auth.show_server': 'Só aparece no aplicativo do celular. Desligado, o endereço fica escondido enquanto o servidor responder.',
 }
 
 /** Cada configuração aparece em uma única subaba. */
 export const groups = {
-  entry: ['auth.registration_enabled', 'auth.password_reset_enabled'],
+  entry: ['auth.registration_enabled', 'auth.password_reset_enabled', 'auth.show_server'],
   sessions: ['auth.session_idle_minutes', 'auth.session_max_minutes'],
   links: ['auth.invite_days', 'auth.password_reset_minutes', 'auth.email_verification_minutes'],
   people: ['workspace.direct_add'],

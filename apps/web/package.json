@@ -12,9 +12,12 @@
   "dependencies": {
     "@notax/contracts": "workspace:*",
     "@notax/ui": "workspace:*",
+    "@tesseract.js-data/eng": "1.0.0",
     "jsqr": "1.4.0",
     "libheif-js": "1.23.7",
     "sweetalert2": "11.26.35",
+    "tesseract.js": "7.0.0",
+    "tesseract.js-core": "7.0.0",
     "vue": "3.5.48",
     "vue-router": "5.7.7"
   },

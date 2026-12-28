@@ -36,6 +36,13 @@
         </provider>
     </application>
 
+    <!-- Para o aplicativo encontrar a câmera do aparelho. -->
+    <queries>
+        <intent>
+            <action android:name="android.media.action.IMAGE_CAPTURE" />
+        </intent>
+    </queries>
+
     <!-- Permissions -->
 
     <uses-permission android:name="android.permission.INTERNET" />

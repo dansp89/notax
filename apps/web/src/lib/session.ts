@@ -55,7 +55,7 @@ async function restoreProfile(): Promise<boolean> {
 }
 
 /** O que a tela de entrada oferece; a conta develop decide em Instalação. */
-export const access = reactive({ required: false, registrationEnabled: false, passwordResetEnabled: false })
+export const access = reactive({ required: false, registrationEnabled: false, passwordResetEnabled: false, showServer: true })
 export async function loadAccess() {
   return Object.assign(access, await api<typeof access>('GET', '/setup'))
 }

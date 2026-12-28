@@ -26,6 +26,7 @@ export async function createNativePlatform(): Promise<Platform> {
   const prefs = preferences(db)
   await SecureStorage.setDefaultKeychainAccess(KeychainAccess.whenUnlockedThisDeviceOnly)
   closeWithBackButton()
+  void forgetPhotos() // se o aplicativo fechou no meio de uma leitura
 
   const native = {
     server: (await prefs.get('server')) ?? import.meta.env.VITE_NOTAX_SERVER ?? '',
@@ -43,6 +44,7 @@ export async function createNativePlatform(): Promise<Platform> {
     profile: () => prefs.get('profile'),
     setProfile: (json: string | null) => prefs.set('profile', json),
     scan,
+    forgetPhotos,
     captures: captureStore(db),
     onWake(handler: () => void) {
       void App.addListener('resume', handler)
@@ -78,6 +80,12 @@ async function scan(): Promise<string | null> {
     if ((e as { code?: string }).code === 'OS-PLUG-BARC-0006') return null // a pessoa fechou a câmera
     throw e
   }
+}
+
+/** O Android guarda cada foto tirada nesta pasta, que é só do aplicativo. O iOS cuida das dele. */
+async function forgetPhotos() {
+  if (Capacitor.getPlatform() !== 'android') return
+  await Filesystem.rmdir({ path: 'Pictures', directory: Directory.External, recursive: true }).catch(() => {}) // nada a apagar
 }
 
 /** Entrega o arquivo ao sistema, que oferece salvar ou enviar a outro aplicativo. */

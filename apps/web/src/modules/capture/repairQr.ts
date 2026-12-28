@@ -39,7 +39,7 @@ export function* repairQr(image: Pixels): Generator<Pixels> {
   }
 }
 
-function toGray({ data, width, height }: Pixels) {
+export function toGray({ data, width, height }: Pixels) {
   const gray = new Uint8Array(width * height)
   for (let i = 0; i < gray.length; i++) gray[i] = (data[i * 4]! * 77 + data[i * 4 + 1]! * 150 + data[i * 4 + 2]! * 29) >> 8
   return gray

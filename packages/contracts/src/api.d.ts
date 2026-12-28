@@ -2497,6 +2497,8 @@ export interface operations {
                         required: boolean;
                         registrationEnabled: boolean;
                         passwordResetEnabled: boolean;
+                        /** @description Mostrar o endereço do servidor na tela de entrada do aplicativo. */
+                        showServer: boolean;
                     };
                 };
             };

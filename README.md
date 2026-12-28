@@ -43,7 +43,7 @@ O NotaX lê os cupons fiscais de compra (NFC-e), busca os dados na SEFAZ, organi
 
 ## O que ele faz
 
-- **Captura** por câmera, fotos do QR Code (várias de uma vez) ou chave de acesso.
+- **Captura** por câmera, fotos do QR Code (várias de uma vez) ou chave de acesso, digitada ou lida de uma foto.
 - **Dados da SEFAZ-AM:** loja, itens, valores, pagamento e protocolo de autorização.
 - **Organização** por mês, com busca, filtros, revisão, observações e histórico de cada nota.
 - **PDF de cada nota** em dois layouts, NotaX e SEFAZ, com rodapé e identificação lateral opcionais.
@@ -154,7 +154,7 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 
 2. Em **Instalação → Notas → Captura**, ligue a busca dos dados na SEFAZ. **Ela vem desligada**, e sem ela o QR Code apenas identifica a nota, sem itens nem valores.
 3. Em **Instalação → E-mail**, configure o servidor SMTP e use os botões de teste. Sem isso, o contador não recebe o código de acesso.
-4. Em **Instalação → Acesso**, decida se a tela de entrada mostra "Criar conta" e "Esqueci a senha".
+4. Em **Instalação → Acesso**, decida se a tela de entrada mostra "Criar conta", "Esqueci a senha" e, no aplicativo, o endereço do servidor.
 5. Em **Workspaces**, ajuste o nome e o logotipo, e convide as pessoas.
 
 ## Como usar
@@ -165,7 +165,7 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 |---|---|
 | **Câmera** | Aponte para o QR Code do cupom |
 | **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP |
-| **Chave de acesso** | Digite os 44 caracteres e escolha **Consultar na SEFAZ**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita |
+| **Chave de acesso** | Fotografe os números, ou digite os 44 caracteres e escolha **Consultar na SEFAZ**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita ali mesmo, sem sair do NotaX |
 
 Pelo QR Code, os dados chegam em segundo plano, uma nota por vez. Em um lote de fotos, uma falha não interrompe as demais, e as fotos com problema ficam no topo da lista. O limite inicial é de 120 capturas por minuto; acima disso, o lote espera e continua.
 
@@ -456,7 +456,7 @@ As decisões técnicas e os motivos de cada uma estão na [arquitetura](docs/arc
 | Sintoma | O que fazer |
 |---|---|
 | A nota fica como "Só identificada" | Confira se a busca na SEFAZ está ligada em **Instalação → Notas → Captura**. Na nota, use **Buscar de novo na SEFAZ** |
-| "Nenhum QR Code encontrado" | Aproxime o código, evite reflexos ou digite a chave de acesso |
+| "Nenhum QR Code encontrado" | Aproxime o código, evite reflexos ou fotografe a chave de acesso, na aba **Chave** |
 | O e-mail não chega | Veja em **Instalação → E-mail** qual servidor está em uso e envie um teste. No ambiente de desenvolvimento, os e-mails ficam em http://localhost:28325 |
 | A nota é de outro estado | Ainda não é atendida. Você pode [ajudar a incluir o seu estado](#ajude-a-incluir-o-seu-estado) |
 | O aplicativo não encontra o servidor | O endereço precisa usar HTTPS com certificado válido e ser acessível pelo celular |
@@ -481,7 +481,7 @@ Os cupons podem conter dados pessoais. Quem instala o NotaX responde por eles, i
 - Só NFC-e do Amazonas. A NF-e entra apenas pela busca automática com certificado digital.
 - Pela chave digitada, a SEFAZ-AM exige o código da imagem. O NotaX não contorna essa verificação.
 - A consulta depende do site da SEFAZ-AM, que pode mudar ou ficar fora do ar. As condições de uso automatizado ainda não foram confirmadas com o órgão.
-- A leitura do cupom inteiro por foto não existe: é preciso que o QR Code esteja legível.
+- Itens e valores não são lidos da foto: ela serve para achar o QR Code ou a chave de acesso, e um dos dois precisa estar legível.
 
 ## Ajude a incluir o seu estado
 
@@ -511,3 +511,5 @@ Os cupons recebidos servem para entender o formato. Os testes que entram no repo
 [MIT](LICENSE)
 
 A leitura de fotos HEIC usa a biblioteca [libheif-js](https://github.com/catdad-experiments/libheif-js), sob a LGPL-3.0. Ela é distribuída sem alterações, em um arquivo separado, carregado só quando uma foto precisa dele.
+
+A chave de acesso é lida da foto pela [Tesseract.js](https://github.com/naptha/tesseract.js), sob a Apache-2.0. Ela roda no aparelho, e a foto não é enviada a nenhum servidor.
