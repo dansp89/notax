@@ -53,6 +53,21 @@ func (s *Service) Routes(handle func(string, http.HandlerFunc), require func(htt
 		}
 		return httpx.WriteJSON(w, http.StatusOK, out)
 	}))
+	handle("GET /accounting/metrics", scoped(func(w http.ResponseWriter, r *http.Request, a Actor) error {
+		q := r.URL.Query()
+		out, err := s.Metrics(r.Context(), a, MetricsFilter{From: q.Get("from"), To: q.Get("to"), By: q.Get("by"), Issuer: q.Get("issuer"), Model: q.Get("model")})
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("GET /accounting/metrics/options", scoped(func(w http.ResponseWriter, r *http.Request, a Actor) error {
+		out, err := s.MetricsOptions(r.Context(), a)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
 	handle("GET /fiscal-periods", scoped(func(w http.ResponseWriter, r *http.Request, a Actor) error {
 		page, err := httpx.ParsePage(r)
 		if err != nil {

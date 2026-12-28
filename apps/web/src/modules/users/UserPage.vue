@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import NameBadge from '../../components/NameBadge.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TabBar from '../../components/TabBar.vue'
@@ -8,6 +9,7 @@ import { api, type PlatformUser, type PlatformUserDetail } from '../../lib/api'
 import { formatDateTime, roleHints, roleOptions, systemRoleLabels } from '../../lib/labels'
 import { session } from '../../lib/session'
 import { saveAll, useSave } from '../../lib/saving'
+import { once, one } from '../../lib/live'
 import { useAction } from '../../lib/useAction'
 import { useRoles } from './useRoles'
 import { userStatus } from './userStatus'
@@ -27,7 +29,7 @@ const iAmDevelop = computed(() => session.user?.systemRole === 'develop')
 /** A develop só muda no próprio perfil; um superadministrador, só pela develop. */
 const locked = computed(() => isDevelop.value || (isSuper.value && !iAmDevelop.value))
 const page = useAction()
-const load = async () => void (user.value = await api<PlatformUserDetail>('GET', path))
+const load = async () => void (user.value = await once(one<PlatformUserDetail>(path)))
 function reset() {
   form.name = user.value?.name ?? ''
   form.email = user.value?.email ?? ''
@@ -104,6 +106,7 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
 <template>
   <div class="grid grid-cols-1 gap-5">
     <UiAlert v-if="page.state.error" tone="error">{{ page.state.error }}</UiAlert>
+    <LoadingShimmer v-if="!user && !page.state.error" kind="detail" />
     <template v-if="user">
       <header class="flex flex-wrap items-center gap-x-4 gap-y-3 px-1">
         <NameBadge :name="user.name" class="!size-14 text-xl" />

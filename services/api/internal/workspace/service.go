@@ -18,6 +18,7 @@ import (
 	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/infrastructure/ratelimit"
+	"notax/api/internal/infrastructure/storage"
 	"notax/api/internal/settings"
 )
 
@@ -56,11 +57,12 @@ type Service struct {
 	limiter *ratelimit.Limiter
 	auth    *authentication.Service
 	mail    *email.Service
+	files   storage.FileStorage
 	appURL  string
 }
 
-func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, auth *authentication.Service, mail *email.Service, appURL string) *Service {
-	return &Service{pool, limiter, auth, mail, appURL}
+func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, auth *authentication.Service, mail *email.Service, files storage.FileStorage, appURL string) *Service {
+	return &Service{pool, limiter, auth, mail, files, appURL}
 }
 
 func create(ctx context.Context, tx pgx.Tx, userID identity.ID, name, ip string) (Workspace, error) {

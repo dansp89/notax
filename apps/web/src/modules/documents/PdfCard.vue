@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import TabBar from '../../components/TabBar.vue'
 import { ApiError, file, type DocumentDetail } from '../../lib/api'
@@ -61,7 +62,10 @@ const save = () => run(() => platform.saveFile(pdf.value!, `${props.document.mod
       <PdfOptionsForm :workspace-id="workspace.id" @saved="load" />
     </div>
     <UiAlert v-if="state.error" tone="error" class="mt-3">{{ state.error }}</UiAlert>
-    <p v-if="!url && !state.error" role="status" class="p-3 text-sm text-muted">Gerando o PDF…</p>
+    <div v-if="!url && !state.error" class="grid gap-3 pt-3">
+      <p class="px-1 text-sm text-muted">Gerando o PDF…</p>
+      <LoadingShimmer kind="sheet" label="Gerando o PDF" />
+    </div>
     <UiButton v-else-if="!url" variant="secondary" class="mt-3" @click="load">Tentar novamente</UiButton>
     <div v-else :id="`painel-${layout}`" role="tabpanel" :aria-labelledby="both ? `aba-${layout}` : undefined" class="mt-3">
       <!-- Sem a lista de miniaturas, a folha usa toda a largura. -->

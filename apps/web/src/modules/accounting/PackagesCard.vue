@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { download, type AccountingPackage } from '../../lib/api'
 import { countNotes, formatCompetence, formatDateTime, formatMoney } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
@@ -22,6 +23,7 @@ const save = (p: AccountingPackage) =>
 </script>
 
 <template>
+  <LoadingShimmer v-if="!list.loaded && !list.error" />
   <UiAlert v-if="!periodId && list.loaded && !items.length && !list.error">
     Nenhum pacote ainda.
     <RouterLink :to="{ name: 'periods' }" class="font-medium text-brand underline">Fechar um mês</RouterLink>

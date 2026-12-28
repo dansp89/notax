@@ -25,6 +25,7 @@ const groups = computed(() => {
       title: 'Contabilidade',
       links: [
         { name: 'periods', label: 'Meses', icon: 'calendar' },
+        { name: 'metrics', label: 'Métricas', icon: 'chart' },
         { name: 'deliveries', label: 'Entregas', icon: 'send' },
       ],
     },

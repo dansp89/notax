@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, useTemplateRef, watch } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput, UiTextarea } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TabBar from '../../components/TabBar.vue'
 import { api, type EmailTemplate } from '../../lib/api'
 import { saveAll, useSave } from '../../lib/saving'
 import { session } from '../../lib/session'
+import { once, one } from '../../lib/live'
 import { useAction } from '../../lib/useAction'
 import EmailPreview from './EmailPreview.vue'
 
@@ -24,7 +26,7 @@ const dirty = (t: EmailTemplate) => !!drafts[t.key] && !same(drafts[t.key]!, t)
 const reset = (t: EmailTemplate) => (drafts[t.key] = { subject: t.subject, body: t.body })
 onMounted(() =>
   run(async () => {
-    items.value = (await api<{ items: EmailTemplate[] }>('GET', '/platform/email/templates')).items
+    items.value = (await once(one<{ items: EmailTemplate[] }>('/platform/email/templates'))).items
     items.value.forEach(reset)
     key.value = items.value[0]!.key
   }),
@@ -105,6 +107,7 @@ watch(key, () => (done.value = ''))
       <StatusPill v-if="current" :tone="current.updatedAt ? 'brand' : 'neutral'" class="mb-3.5">{{ current.updatedAt ? 'Personalizado' : 'Texto padrão' }}</StatusPill>
     </div>
     <UiAlert v-if="state.error" tone="error" class="mt-4">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!current && !state.error" kind="form" class="mt-4" />
     <template v-if="current && draft">
       <p class="mt-2 text-sm text-muted">{{ current.when }}</p>
       <!-- Em telas largas, os dois lados aparecem juntos. -->

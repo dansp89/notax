@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, reactive, ref } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
-import { api, ApiError, listAll, type Invite, type Member } from '../../lib/api'
+import { api, ApiError, type Invite, type Member } from '../../lib/api'
 import { confirmAction } from '../../lib/dialog'
 import { formatDateTime, roleHints, roleLabels, roleOptions } from '../../lib/labels'
+import { all, live } from '../../lib/live'
 import { onShown } from '../../lib/onShown'
 import { loadWorkspaces, session } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
@@ -31,8 +32,13 @@ onDeactivated(stop)
 /** O envio leva um instante: confere algumas vezes até o convite ter validade. */
 const load = async (tries = 5) => {
   stop()
-  ;[members.value, invites.value] = await Promise.all([listAll<Member>(`${base}/members`), canManage.value ? listAll<Invite>(`${base}/invites`) : []])
-  if (tries && invites.value.some((i) => !i.expiresAt)) timer = setTimeout(() => void load(tries - 1).catch(() => {}), 2000)
+  const showInvites = (list: Invite[]) => {
+    invites.value = list
+    stop()
+    if (tries && list.some((i) => !i.expiresAt)) timer = setTimeout(() => void load(tries - 1).catch(() => {}), 2000)
+  }
+  if (!canManage.value) invites.value = []
+  await Promise.all([live(all<Member>(`${base}/members`), (list) => void (members.value = list)), canManage.value && live(all<Invite>(`${base}/invites`), showInvites)])
 }
 onShown(() => list.run(() => load()))
 
@@ -82,7 +88,7 @@ async function remove(m: Member) {
   const me = isMe(m)
   const question = me
     ? { title: 'Sair deste workspace?', text: 'Você deixa de ver as notas dele, e os links que você criou para o contador deixam de valer.', confirm: 'Sair', danger: true }
-    : { title: `Remover ${m.name}?`, text: 'A pessoa perde o acesso a este workspace, e os links que ela criou para o contador deixam de valer.', confirm: 'Remover', danger: true }
+    : { title: `Remover ${m.name}?`, text: 'A pessoa perde o acesso só a este workspace. A conta dela não é apagada e continua nos outros. Os links que ela criou aqui para o contador deixam de valer.', confirm: 'Remover', danger: true }
   if (!(await confirmAction(question, () => api('DELETE', `${base}/members/${m.id}`)))) return
   return list.run(() => (me ? loadWorkspaces() : load()))
 }
@@ -124,7 +130,10 @@ async function remove(m: Member) {
 
     <UiCard>
       <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
-        <h2 class="font-semibold">Pessoas com acesso</h2>
+        <div class="min-w-0 flex-1 basis-56">
+          <h2 class="font-semibold">Pessoas com acesso</h2>
+          <p v-if="canManage" class="text-sm text-muted">Remover tira só o acesso a este workspace. A conta continua existindo.</p>
+        </div>
         <UiButton v-if="canManage && !adding" @click="((adding = true), (done = ''))">Adicionar pessoa</UiButton>
       </div>
       <ul class="-my-3 divide-y divide-line">

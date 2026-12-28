@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { defineAsyncComponent } from 'vue'
+import { lazy } from '../../components/lazy'
 import type { Panel } from '../../components/PanelCards.vue'
 import TabbedPanels from '../../components/TabbedPanels.vue'
 import PlatformSettingsCard from './PlatformSettingsCard.vue'
 import { session } from '../../lib/session'
 import { groups } from './settings'
 
-const EmailServerCard = defineAsyncComponent(() => import('./EmailServerCard.vue'))
-const EmailTemplatesCard = defineAsyncComponent(() => import('./EmailTemplatesCard.vue'))
-const DemoCard = defineAsyncComponent(() => import('./DemoCard.vue'))
+const EmailServerCard = lazy(() => import('./EmailServerCard.vue'))
+const EmailTemplatesCard = lazy(() => import('./EmailTemplatesCard.vue'))
+const DemoCard = lazy(() => import('./DemoCard.vue'))
 
 defineProps<{ tab?: string; sub?: string }>()
 const isDevelop = session.user?.systemRole === 'develop'

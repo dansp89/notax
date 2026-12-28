@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiInput } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import ListGroup from '../../components/ListGroup.vue'
 import NameBadge from '../../components/NameBadge.vue'
@@ -49,6 +50,7 @@ const count = (n: number) => (n === 1 ? '1 workspace' : `${n} workspaces`)
       </button>
     </div>
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!state.loaded && !state.error" kind="rows" :count="6" />
     <UiAlert v-else-if="state.loaded && !items.length">Nenhuma conta encontrada.</UiAlert>
     <ListGroup v-if="items.length" tag="ul" :aria-busy="state.busy">
       <li v-for="u in items" :key="u.id">

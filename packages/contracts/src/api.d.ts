@@ -363,7 +363,12 @@ export interface paths {
         get: operations["getWorkspace"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * Apagar workspace
+         * @description Apaga as notas, os fechamentos, os pacotes, os links do contador, os convites e a auditoria. Não há como desfazer.
+         *     As contas dos membros continuam existindo. Exige repetir o nome do workspace. Restrito à conta develop.
+         */
+        delete: operations["deleteWorkspace"];
         options?: never;
         head?: never;
         /** Renomear workspace */
@@ -858,6 +863,44 @@ export interface paths {
          * @description Os pacotes gerados não mudam. O próximo fechamento cria outra versão. Em uma competência em `closing`, cancela a geração. Restrito a proprietários e administradores.
          */
         post: operations["reopenFiscalPeriod"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting/metrics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Somar as notas de um intervalo
+         * @description Totais, evolução, emitentes e formas de pagamento, com os filtros aplicados a tudo. Notas canceladas ficam fora dos valores.
+         *     Sem `from` e `to`, vale todo o histórico.
+         */
+        get: operations["getMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/accounting/metrics/options": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Listar os filtros das métricas */
+        get: operations["getMetricsOptions"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2045,6 +2088,58 @@ export interface components {
             /** @description Muda sempre que uma nota do mês muda. */
             revision: string;
         };
+        MetricsTotals: {
+            documentCount: number;
+            totalAmount: components["schemas"]["DecimalString"];
+        };
+        Metrics: components["schemas"]["MetricsTotals"] & {
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            /** @enum {string} */
+            by: "day" | "month" | "year";
+            /** @description Média das notas com valor. */
+            averageAmount: components["schemas"]["DecimalString"] | null;
+            /** @description Notas sem valor, fora do total. */
+            withoutTotalCount: number;
+            /** @description Notas canceladas, fora do total. */
+            cancelledCount: number;
+            /** @description Notas sem o dia da emissão: contam no mês, mas não aparecem na série por dia. */
+            withoutDateCount: number;
+            withoutDateAmount: components["schemas"]["DecimalString"];
+            /** @description O intervalo anterior, de mesmo tamanho. Se o atual ainda não terminou, vai até o mesmo dia. Nulo em todo o histórico. */
+            previous: (components["schemas"]["MetricsTotals"] & {
+                /** Format: date */
+                from: string;
+                /** Format: date */
+                to: string;
+            }) | null;
+            /** @description Todos os dias, meses ou anos do intervalo, inclusive os sem notas. */
+            series: (components["schemas"]["MetricsTotals"] & {
+                /** Format: date */
+                start: string;
+            })[];
+            /** @description Até 100, do maior valor para o menor. */
+            issuers: (components["schemas"]["MetricsTotals"] & {
+                taxId: string | null;
+                name: string | null;
+            })[];
+            issuerCount: number;
+            /** @description Valores pagos por forma de pagamento, sem o troco. */
+            payments: (components["schemas"]["MetricsTotals"] & {
+                /** @description Código tPag, ou nulo quando a nota não informa. */
+                method: string | null;
+            })[];
+        };
+        MetricsOptions: {
+            competences: components["schemas"]["Competence"][];
+            issuers: {
+                taxId: string;
+                name: string | null;
+            }[];
+            models: string[];
+        };
         AccountingPackage: {
             id: components["schemas"]["Ulid"];
             periodId: components["schemas"]["Ulid"];
@@ -2928,6 +3023,31 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["Workspace"];
                 };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deleteWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceInput"];
+            };
+        };
+        responses: {
+            /** @description Workspace apagado */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
@@ -3836,6 +3956,62 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["FiscalPeriod"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMetrics: {
+        parameters: {
+            query?: {
+                /** @description Primeiro dia. Exige `to`. */
+                from?: string;
+                /** @description Último dia. Exige `from`. */
+                to?: string;
+                /** @description Agrupamento da série. Se omitido, depende do tamanho do intervalo. Por dia, no máximo um ano. */
+                by?: "day" | "month" | "year";
+                /** @description CNPJ ou CPF do emitente, sem pontuação. */
+                issuer?: string;
+                model?: "55" | "65" | "nfse";
+            };
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Métricas */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Metrics"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getMetricsOptions: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Só o que tem notas */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MetricsOptions"];
                 };
             };
             default: components["responses"]["Error"];

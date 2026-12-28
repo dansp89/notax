@@ -21,6 +21,22 @@
   color: var(--muted);
   font-size: 1rem;
 }
+.swal2-popup .swal2-input-label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
+}
+.swal2-popup .swal2-input {
+  border: 1px solid color-mix(in srgb, var(--field) 60%, transparent);
+  border-radius: 0.75rem;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 1rem;
+}
+.swal2-popup .swal2-input:focus {
+  border-color: var(--brand);
+  box-shadow: none;
+  outline: 2px solid var(--brand);
+}
 .swal2-popup .swal2-actions button {
   min-height: 2.75rem;
   font-weight: 600;

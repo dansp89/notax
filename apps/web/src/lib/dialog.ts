@@ -6,6 +6,8 @@ interface Question {
   text?: string
   confirm: string
   danger?: boolean
+  /** Para o que não tem volta: o texto que a pessoa precisa digitar. */
+  typed?: string
 }
 
 /**
@@ -24,13 +26,18 @@ export async function confirmAction(q: Question, action: () => Promise<unknown>)
     cancelButtonText: 'Cancelar',
     showCancelButton: true,
     reverseButtons: true,
-    focusCancel: true,
+    focusCancel: !q.typed,
+    ...(q.typed && { input: 'text' as const, inputLabel: `Para confirmar, digite: ${q.typed}`, inputAttributes: { autocomplete: 'off', autocapitalize: 'off', spellcheck: 'false' } }),
     heightAuto: false,
     customClass: { confirmButton: q.danger ? 'dialog-danger' : '' },
     showLoaderOnConfirm: true,
     allowOutsideClick: () => !Swal.isLoading(),
     allowEscapeKey: () => !Swal.isLoading(),
-    preConfirm: async () => {
+    preConfirm: async (value?: string) => {
+      if (q.typed && value?.trim() !== q.typed) {
+        Swal.showValidationMessage('O texto não confere.')
+        return false
+      }
       try {
         await action()
         return true

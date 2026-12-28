@@ -1,10 +1,12 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TabBar from '../../components/TabBar.vue'
 import { api, ApiError, type AccountingPackage, type FiscalPeriod, type FiscalPeriodReview } from '../../lib/api'
 import { countNotes, competenceTitle, formatDateTime, formatMoney } from '../../lib/labels'
+import { forget, live, one } from '../../lib/live'
 import { workspace } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 import PackagesCard from './PackagesCard.vue'
@@ -37,10 +39,14 @@ function share(item: AccountingPackage) {
 const canManage = computed(() => workspace.value?.role === 'owner' || workspace.value?.role === 'admin')
 const documents = computed(() => ({ name: 'documents', query: { competence: period.value?.competence } }))
 async function load() {
-  // A conferência vem primeiro: se algo mudar depois dela, o fechamento é recusado.
-  review.value = await api<FiscalPeriodReview>('GET', `${base}/summary`)
-  period.value = await api<FiscalPeriod>('GET', base)
-  acknowledged.value = false
+  // O fechamento envia a revisão desta conferência: se algo mudou depois dela, a API o recusa.
+  await Promise.all([
+    live(one<FiscalPeriodReview>(`${base}/summary`), (r) => {
+      review.value = r
+      acknowledged.value = false
+    }),
+    live(one<FiscalPeriod>(base), (p) => void (period.value = p)),
+  ])
 }
 onMounted(() => run(load))
 
@@ -55,7 +61,10 @@ async function follow() {
   try {
     const now = await api<FiscalPeriod>('GET', base)
     if (now.status === 'closing') period.value = now
-    else await load()
+    else {
+      forget() // o servidor terminou: o que estava guardado é de antes
+      await load()
+    }
   } catch {
     delay = 5000 // sem conexão: a geração continua no servidor
   }
@@ -85,6 +94,7 @@ const reopen = () => change('/reopen')
 <template>
   <div class="grid grid-cols-1 gap-4">
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!(period && review) && !state.error" kind="detail" :count="5" />
     <template v-if="period && review">
       <Teleport defer to="#page-heading">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between md:gap-6">

@@ -1,5 +1,6 @@
 import { computed, reactive } from 'vue'
 import { api, ApiError, listAll, setApiWorkspace, type AuthResult, type User, type Workspace } from './api'
+import { forget } from './live'
 import { platform } from './platform'
 
 const WORKSPACE_KEY = 'notax:workspace'
@@ -19,8 +20,10 @@ export async function loadSession() {
   const { native } = platform
   if (!native || native.token) {
     try {
-      session.user = await api<User>('GET', '/auth/me')
-      await loadWorkspaces()
+      const [user, workspaces] = await Promise.all([api<User>('GET', '/auth/me'), listAll<Workspace>('/workspaces')])
+      session.user = user
+      setWorkspaces(workspaces)
+      await saveProfile()
       session.offline = false
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
@@ -62,6 +65,16 @@ export async function loadWorkspaces() {
   await saveProfile()
 }
 
+/** Volta ao último workspace antes de saber se ele ainda existe. A lista, ao chegar, confirma ou troca. */
+export function resumeWorkspace(): boolean {
+  const { native } = platform
+  const last = localStorage.getItem(WORKSPACE_KEY)
+  if (!last || (native && !native.token)) return false
+  session.workspaceId = last
+  setApiWorkspace(last)
+  return true
+}
+
 function setWorkspaces(workspaces: Workspace[]) {
   session.workspaces = workspaces
   const wanted = session.workspaceId || localStorage.getItem(WORKSPACE_KEY)
@@ -95,6 +108,7 @@ export async function logout() {
 }
 
 export function clearSession() {
+  forget()
   session.user = null
   session.workspaces = []
   session.workspaceId = ''

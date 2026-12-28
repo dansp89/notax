@@ -57,7 +57,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	packages := accounting.NewService(pool, limiter, files)
 	return &Demo{
 		pool: pool, files: files, auth: auth,
-		workspaces: workspace.NewService(pool, limiter, auth, mail, cfg.AppURL),
+		workspaces: workspace.NewService(pool, limiter, auth, mail, files, cfg.AppURL),
 		notes:      application.NewService(pool, limiter, files, nil, cfg.CertificateRoots),
 		accounting: packages,
 		shares:     sharing.NewService(pool, limiter, mail, packages, cfg.AppURL, cfg.AppSecret),

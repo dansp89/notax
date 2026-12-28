@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import type { ShareAccess } from '../../lib/api'
 import { formatDateTime } from '../../lib/labels'
 import { usePagedList } from '../../lib/usePagedList'
@@ -24,6 +25,7 @@ const actions: Record<string, string> = {
 <template>
   <div class="mt-3 rounded-lg bg-canvas p-3 text-sm">
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!state.loaded && !state.error" kind="lines" :count="2" />
     <p v-if="state.loaded && !items.length" class="text-muted">O link ainda não foi aberto.</p>
     <ol class="grid gap-2">
       <li v-for="a in items" :key="a.id" class="flex flex-wrap justify-between gap-x-4">

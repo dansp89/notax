@@ -56,7 +56,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	}
 	packages := accounting.NewService(pool, limiter, files)
 	shares := sharing.NewService(pool, limiter, mail, packages, cfg.AppURL, cfg.AppSecret)
-	workspaces := workspace.NewService(pool, limiter, auth, mail, cfg.AppURL)
+	workspaces := workspace.NewService(pool, limiter, auth, mail, files, cfg.AppURL)
 	handlers := auth.JobHandlers()
 	maps.Copy(handlers, workspaces.JobHandlers())
 	maps.Copy(handlers, shares.JobHandlers())

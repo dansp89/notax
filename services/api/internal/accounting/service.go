@@ -39,11 +39,12 @@ type Service struct {
 	files   storage.FileStorage
 	render  chan struct{} // vagas para gerar PDF, divididas entre os fechamentos em andamento
 	hashing chan struct{} // pacotes conferidos ao mesmo tempo, antes de cada download
+	metrics *ratelimit.Gate
 }
 
 func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, files storage.FileStorage) *Service {
 	// Metade dos núcleos fica livre para o resto da API.
-	return &Service{pool: pool, limiter: limiter, files: files, render: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2)), hashing: make(chan struct{}, 4)}
+	return &Service{pool: pool, limiter: limiter, files: files, render: make(chan struct{}, max(1, runtime.GOMAXPROCS(0)/2)), hashing: make(chan struct{}, 4), metrics: ratelimit.NewGate(4, 2)}
 }
 
 type Actor struct {

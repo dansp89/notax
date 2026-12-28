@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, reactive, ref, useId } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import ListSection from '../../components/ListSection.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { api, type NfeDistribution, type NfePending, type Page } from '../../lib/api'
@@ -79,6 +80,10 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
 <template>
   <div class="grid grid-cols-1 gap-5">
     <UiAlert v-if="load.state.error" tone="error">{{ load.state.error }}</UiAlert>
+    <template v-if="!data && !load.state.error">
+      <LoadingShimmer />
+      <LoadingShimmer />
+    </template>
     <template v-if="data">
       <UiAlert v-if="!data.available" tone="error">A busca automática está desligada nesta instalação. Quem administra pode ligá-la em Instalação, na aba Notas.</UiAlert>
       <UiAlert>

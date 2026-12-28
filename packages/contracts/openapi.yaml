@@ -383,6 +383,19 @@ paths:
           description: Workspace alterado
           content: { application/json: { schema: { $ref: '#/components/schemas/Workspace' } } }
         default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Workspaces]
+      summary: Apagar workspace
+      description: |
+        Apaga as notas, os fechamentos, os pacotes, os links do contador, os convites e a auditoria. Não há como desfazer.
+        As contas dos membros continuam existindo. Exige repetir o nome do workspace. Restrito à conta develop.
+      operationId: deleteWorkspace
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/WorkspaceInput' } } }
+      responses:
+        '204': { description: Workspace apagado }
+        default: { $ref: '#/components/responses/Error' }
   /workspaces/{id}/image:
     parameters: [{ $ref: '#/components/parameters/Id' }]
     get:
@@ -1001,6 +1014,38 @@ paths:
         '200':
           description: Competência aberta
           content: { application/json: { schema: { $ref: '#/components/schemas/FiscalPeriod' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /accounting/metrics:
+    get:
+      tags: [Contabilidade]
+      summary: Somar as notas de um intervalo
+      description: |
+        Totais, evolução, emitentes e formas de pagamento, com os filtros aplicados a tudo. Notas canceladas ficam fora dos valores.
+        Sem `from` e `to`, vale todo o histórico.
+      operationId: getMetrics
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - { name: from, in: query, schema: { type: string, format: date }, description: Primeiro dia. Exige `to`. }
+        - { name: to, in: query, schema: { type: string, format: date }, description: Último dia. Exige `from`. }
+        - { name: by, in: query, schema: { type: string, enum: [day, month, year] }, description: 'Agrupamento da série. Se omitido, depende do tamanho do intervalo. Por dia, no máximo um ano.' }
+        - { name: issuer, in: query, schema: { type: string, maxLength: 14 }, description: 'CNPJ ou CPF do emitente, sem pontuação.' }
+        - { name: model, in: query, schema: { type: string, enum: ['55', '65', nfse] } }
+      responses:
+        '200':
+          description: Métricas
+          content: { application/json: { schema: { $ref: '#/components/schemas/Metrics' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /accounting/metrics/options:
+    get:
+      tags: [Contabilidade]
+      summary: Listar os filtros das métricas
+      operationId: getMetricsOptions
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Só o que tem notas
+          content: { application/json: { schema: { $ref: '#/components/schemas/MetricsOptions' } } }
         default: { $ref: '#/components/responses/Error' }
   /accounting/pdf-options:
     parameters: [{ $ref: '#/components/parameters/WorkspaceId' }]
@@ -2187,6 +2232,83 @@ components:
           required: [revision]
           properties:
             revision: { type: string, description: Muda sempre que uma nota do mês muda. }
+    MetricsTotals:
+      type: object
+      required: [documentCount, totalAmount]
+      properties:
+        documentCount: { type: integer }
+        totalAmount: { $ref: '#/components/schemas/DecimalString' }
+    Metrics:
+      allOf:
+        - $ref: '#/components/schemas/MetricsTotals'
+        - type: object
+          required: [from, to, by, averageAmount, withoutTotalCount, cancelledCount, withoutDateCount, withoutDateAmount, previous, series, issuers, issuerCount, payments]
+          properties:
+            from: { type: string, format: date }
+            to: { type: string, format: date }
+            by: { type: string, enum: [day, month, year] }
+            averageAmount: { oneOf: [{ $ref: '#/components/schemas/DecimalString' }, { type: 'null' }], description: Média das notas com valor. }
+            withoutTotalCount: { type: integer, description: 'Notas sem valor, fora do total.' }
+            cancelledCount: { type: integer, description: 'Notas canceladas, fora do total.' }
+            withoutDateCount: { type: integer, description: 'Notas sem o dia da emissão: contam no mês, mas não aparecem na série por dia.' }
+            withoutDateAmount: { $ref: '#/components/schemas/DecimalString' }
+            previous:
+              description: 'O intervalo anterior, de mesmo tamanho. Se o atual ainda não terminou, vai até o mesmo dia. Nulo em todo o histórico.'
+              oneOf:
+                - allOf:
+                    - $ref: '#/components/schemas/MetricsTotals'
+                    - type: object
+                      required: [from, to]
+                      properties:
+                        from: { type: string, format: date }
+                        to: { type: string, format: date }
+                - { type: 'null' }
+            series:
+              type: array
+              description: 'Todos os dias, meses ou anos do intervalo, inclusive os sem notas.'
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/MetricsTotals'
+                  - type: object
+                    required: [start]
+                    properties:
+                      start: { type: string, format: date }
+            issuers:
+              type: array
+              description: 'Até 100, do maior valor para o menor.'
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/MetricsTotals'
+                  - type: object
+                    required: [taxId, name]
+                    properties:
+                      taxId: { type: [string, 'null'] }
+                      name: { type: [string, 'null'] }
+            issuerCount: { type: integer }
+            payments:
+              type: array
+              description: 'Valores pagos por forma de pagamento, sem o troco.'
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/MetricsTotals'
+                  - type: object
+                    required: [method]
+                    properties:
+                      method: { type: [string, 'null'], description: 'Código tPag, ou nulo quando a nota não informa.' }
+    MetricsOptions:
+      type: object
+      required: [competences, issuers, models]
+      properties:
+        competences: { type: array, items: { $ref: '#/components/schemas/Competence' } }
+        issuers:
+          type: array
+          items:
+            type: object
+            required: [taxId, name]
+            properties:
+              taxId: { type: string }
+              name: { type: [string, 'null'] }
+        models: { type: array, items: { type: string } }
     AccountingPackage:
       type: object
       required: [id, periodId, competence, version, size, sha256, summary, createdByName, createdAt, fileName]

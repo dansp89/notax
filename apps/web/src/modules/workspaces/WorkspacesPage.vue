@@ -7,9 +7,12 @@ import StatusPill from '../../components/StatusPill.vue'
 import { countNotes, countPeople, roleLabels } from '../../lib/labels'
 import { loadWorkspaces, session } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
+import IconButton from '../../components/IconButton.vue'
+import { removeWorkspace } from './removeWorkspace'
 
 const { state, run } = useAction()
 onMounted(() => run(loadWorkspaces)) // atualiza as quantidades
+const canDelete = computed(() => session.user?.systemRole === 'develop')
 const search = ref('')
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 const shown = computed(() => session.workspaces.filter((w) => normalize(w.name).includes(normalize(search.value.trim()))))
@@ -22,7 +25,7 @@ const shown = computed(() => session.workspaces.filter((w) => normalize(w.name).
     <UiInput v-if="session.workspaces.length > 6" v-model="search" label="Buscar workspace" type="search" autocomplete="off" />
     <UiAlert v-if="!shown.length">{{ search.trim() ? 'Nenhum workspace com este nome.' : 'Você ainda não participa de nenhum workspace.' }}</UiAlert>
     <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2">
-      <li v-for="w in shown" :key="w.id">
+      <li v-for="w in shown" :key="w.id" class="relative">
         <RouterLink
           :to="{ name: 'workspace', params: { id: w.id } }"
           class="flex h-full flex-col gap-4 rounded-2xl bg-surface p-5 shadow-card transition active:scale-[.98] hover:ring-2 hover:ring-brand/40 focus-visible:outline-2 focus-visible:outline-brand"
@@ -39,6 +42,7 @@ const shown = computed(() => session.workspaces.filter((w) => normalize(w.name).
             <span>{{ countNotes(w.documentCount) }}</span><span>{{ countPeople(w.memberCount) }}</span>
           </span>
         </RouterLink>
+        <IconButton v-if="canDelete" icon="trash" :label="`Apagar ${w.name}`" tone="danger" class="!absolute right-2 bottom-1.5" @click="removeWorkspace(w)" />
       </li>
     </ul>
   </div>

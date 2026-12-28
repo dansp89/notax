@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { useTemplateRef, watch } from 'vue'
-import { useRoute } from 'vue-router'
+import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import AppIcon, { type IconName } from '../components/AppIcon.vue'
 import BrandMark from '../components/BrandMark.vue'
 import IconButton from '../components/IconButton.vue'
@@ -8,6 +8,7 @@ import SaveBar from '../components/SaveBar.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import { hasChanges } from '../lib/saving'
 import { session, workspace } from '../lib/session'
+import { startWarming } from '../lib/warm'
 import SideMenu from './SideMenu.vue'
 
 const route = useRoute()
@@ -26,6 +27,11 @@ function glow(event: PointerEvent) {
   panel.style.setProperty('--x', `${event.clientX - box.left}px`)
   panel.style.setProperty('--y', `${event.clientY - box.top}px`)
 }
+const router = useRouter()
+let warming: ReturnType<typeof startWarming> | undefined
+onMounted(() => (warming = startWarming(router)))
+onBeforeUnmount(() => warming?.stop())
+watch(() => session.workspaceId, () => warming?.data())
 watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
 </script>
 

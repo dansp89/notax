@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { useRouter } from 'vue-router'
-import { UiAlert, UiCard, UiInput } from '@notax/ui'
+import { UiAlert, UiButton, UiCard, UiInput } from '@notax/ui'
 import AppIcon, { type IconName } from '../../components/AppIcon.vue'
 import PhotoPicker from '../../components/PhotoPicker.vue'
 import WorkspaceBadge from '../../components/WorkspaceBadge.vue'
@@ -10,6 +10,7 @@ import { countNotes, countPeople } from '../../lib/labels'
 import { loadWorkspaces, selectWorkspace, session } from '../../lib/session'
 import { saveAll, useSave } from '../../lib/saving'
 import { useAction } from '../../lib/useAction'
+import { removeWorkspace } from './removeWorkspace'
 
 const props = defineProps<{ workspaceId: string }>()
 const router = useRouter()
@@ -33,6 +34,11 @@ useSave({
   save,
   discard: () => (name.value = workspace.value?.name ?? ''),
 })
+
+const canDelete = computed(() => session.user?.systemRole === 'develop')
+async function erase() {
+  if (workspace.value && (await removeWorkspace(workspace.value))) await router.replace({ name: 'workspaces' })
+}
 
 const shortcuts: { route: string; icon: IconName; title: string; text: string }[] = [
   { route: 'documents', icon: 'receipt', title: 'Notas', text: countNotes(workspace.value?.documentCount ?? 0) },
@@ -76,6 +82,10 @@ async function open(route: string) {
         <UiInput v-model="name" label="Nome do workspace" maxlength="120" autocomplete="off" :error="state.fields.name" />
         <button type="submit" class="hidden" tabindex="-1">Salvar</button>
       </form>
+    </UiCard>
+    <UiCard v-if="canDelete && workspace" title="Apagar workspace">
+      <p class="mb-4 text-sm text-muted">Apaga as notas, os meses, os pacotes e os links do contador. As contas das pessoas continuam existindo. Não dá para desfazer.</p>
+      <UiButton variant="danger" class="-ml-5" @click="erase">Apagar este workspace</UiButton>
     </UiCard>
   </div>
 </template>

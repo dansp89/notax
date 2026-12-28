@@ -4,6 +4,7 @@ const paths = {
   scan: 'M4 8V4h4M16 4h4v4M20 16v4h-4M8 20H4v-4M8 12h8',
   receipt: 'M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6',
   calendar: 'M4 6h16v14H4zM4 10h16M8 3v4M16 3v4M9 15l2 2 4-4',
+  chart: 'M4 20h16M7 16v-5M12 16V5M17 16V9',
   settings: 'M4 7h10m4 0h2M4 17h2m4 0h10M14 4v6M10 14v6',
   building: 'M4 20V5l8-2v17M12 9h8v11M2.5 20h19M7.5 8h1M7.5 12h1M7.5 16h1M15.5 13h1M15.5 16.5h1',
   send: 'M21 3 10 14M21 3l-7 18-4-7-7-4z',

@@ -13,6 +13,7 @@
   --color-line: var(--line);
   --color-field: var(--field);
   --color-brand: var(--brand);
+  --color-chart: var(--chart);
   --color-brand-strong: var(--brand-strong);
   --color-on-brand: var(--on-brand);
   /* O laranja da marca é claro demais para letras pequenas: textos e ícones usam um tom próprio. */
@@ -32,7 +33,9 @@
   --muted: #5c5c5c;
   --line: #e3e3e3;
   --field: #858585;
+  --shimmer: #f7f7f7;
   --brand: #ea580c;
+  --chart: #ea580c;
   --brand-strong: #f97316;
   --brand-text: #a63804;
   --on-brand: #141414;
@@ -51,7 +54,9 @@
   --muted: #a8a8a8;
   --line: #2e2e2e;
   --field: #7a7a7a;
+  --shimmer: #474747;
   --brand: #fb7f24;
+  --chart: #f07320; /* áreas grandes pedem um tom abaixo do laranja dos botões */
   --brand-strong: #ff9a4d;
   --brand-text: #ff9a4d;
   --on-brand: #141414;
@@ -123,7 +128,49 @@ body:has(dialog[open]) {
   background: rgb(0 0 0 / 0.45);
 }
 
+.shimmer {
+  display: block;
+  border-radius: 0.5rem;
+  background: var(--line);
+}
+/* Uma espera curta não mostra nada: piscar o contorno pareceria mais lento. */
+.loading {
+  animation: loading-appear 0.15s 0.12s ease-out backwards;
+}
+@keyframes loading-appear {
+  from {
+    opacity: 0;
+  }
+}
+/* Antes de o programa chegar (index.html). */
+.boot {
+  display: grid;
+  min-height: 100dvh;
+  place-content: center;
+  justify-items: center;
+  gap: 1.25rem;
+}
+.boot img {
+  width: 3.5rem;
+}
+.boot .shimmer {
+  width: 9rem;
+  height: 0.375rem;
+}
+.moving {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 50;
+  height: 0.1875rem;
+  --shine: var(--brand);
+  --shimmer-base: transparent;
+}
+
 @media (prefers-reduced-motion: no-preference) {
+  .shimmer {
+    background: linear-gradient(100deg, transparent 35%, var(--shine, var(--shimmer)) 50%, transparent 65%) 0 0 / 250% 100% var(--shimmer-base, var(--line));
+    animation: shimmer 1.3s linear infinite;
+  }
   .menu-panel {
     transition: --glow 0.3s ease-out;
   }
@@ -132,6 +179,14 @@ body:has(dialog[open]) {
   }
   .drawer[open] {
     animation: drawer-enter 0.22s ease-out;
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 125% 0;
+  }
+  to {
+    background-position: -25% 0;
   }
 }
 @keyframes page-enter {

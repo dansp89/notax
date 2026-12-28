@@ -77,6 +77,8 @@ Todas as pessoas, lojas e notas das imagens são fictícias. Clique em uma image
   </tr>
 </table>
 
+<p align="center"><b>Métricas</b><br>Valores por mês, por ano ou entre datas, com filtro por loja<br><br><a href="docs/telas/computador-metricas.webp"><img src="docs/telas/computador-metricas.webp" alt="Métricas do ano com o total, as colunas de cada mês, as lojas e as formas de pagamento" width="100%"></a></p>
+
 ### No celular
 
 <table>
@@ -194,6 +196,14 @@ O download pode trazer o layout NotaX, o da SEFAZ ou ambos. Um pacote gerado nã
 
 Baixe o ZIP ou crie um link temporário. O contador abre o link, recebe um código por e-mail e vê somente aquele pacote, sem precisar de conta. O link tem validade, limite de acessos e pode ser revogado. Cada acesso fica registrado.
 
+### Acompanhar os valores
+
+Em **Métricas**, escolha um mês, um ano, todos os anos ou duas datas, e filtre por loja ou tipo de nota. A tela mostra o total, a comparação com o período anterior, o valor por dia, mês ou ano, onde foi gasto e como foi pago.
+
+- No mês ou ano em andamento, a comparação vai até o mesmo dia do período anterior.
+- Notas canceladas ou sem valor ficam fora do total, e a tela diz quantas são.
+- Tocar em uma coluna mostra o valor. Dali, dá para abrir o mês dia a dia.
+
 ## Papéis e permissões
 
 Na instalação:
@@ -207,14 +217,16 @@ Em cada workspace:
 
 | Permissão | Proprietário | Administrador | Membro | Leitor |
 |---|:-:|:-:|:-:|:-:|
-| Consultar notas, meses e pacotes | ✓ | ✓ | ✓ | ✓ |
+| Consultar notas, meses, métricas e pacotes | ✓ | ✓ | ✓ | ✓ |
 | Capturar, revisar e apagar notas | ✓ | ✓ | ✓ | |
 | Fechar e reabrir meses | ✓ | ✓ | | |
 | Compartilhar com a contabilidade | ✓ | ✓ | | |
 | Alterar o workspace e ver a auditoria | ✓ | ✓ | | |
 | Definir quem acessa | ✓ | | | |
 
-Uma pessoa pode participar de vários workspaces, com um papel diferente em cada um.
+Uma pessoa pode participar de vários workspaces, com um papel diferente em cada um. Removê-la de um deles tira só aquele acesso: a conta e os outros workspaces continuam como estão.
+
+Só a develop apaga um workspace, na lista ou na aba **Geral** dele, e precisa digitar o nome para confirmar. Saem as notas, os meses, os pacotes e os links do contador. As contas das pessoas ficam. Não há como desfazer: antes, faça um [backup](#backup-e-restauração).
 
 ## Configuração
 
@@ -327,7 +339,9 @@ O Coolify cuida do domínio, do HTTPS e das senhas, então não há `.env` para 
    | Base Directory | `/` |
    | Docker Compose Location | `/deployments/coolify/docker-compose.yml` |
 
-3. Em **Domains**, informe o domínio só no serviço **proxy**, com a porta interna 80: `https://notas.exemplo.com:80`. As pessoas acessam sem o `:80`. Deixe os outros serviços sem domínio.
+   **Confira o Build Pack antes do primeiro deploy.** Com Railpack ou Nixpacks, o Coolify compila só as telas e mostra o deploy como concluído, mas o site não abre. Com o valor certo, aparecem cinco serviços: `proxy`, `web`, `api`, `postgres` e `dragonfly`.
+
+3. Em **Domains**, informe o domínio só no serviço **proxy**, com a porta interna 80: `https://notas.exemplo.com:80`. As pessoas acessam sem o `:80`. Apague o endereço `sslip.io`, se o Coolify tiver criado um, e deixe os outros serviços sem domínio.
 4. Em **Environment Variables**, defina `APP_URL=https://notas.exemplo.com`, sem porta nem barra no fim. As senhas `SERVICE_PASSWORD_*` são geradas pelo Coolify: não as altere depois da primeira instalação.
 5. Clique em **Deploy**. A primeira vez demora mais, porque as imagens são compiladas no servidor.
 6. No terminal do servidor (o do contêiner da API não abre, porque a imagem dela não tem shell), veja o código de instalação:
@@ -340,7 +354,20 @@ O Coolify cuida do domínio, do HTTPS e das senhas, então não há `.env` para 
 
 As demais [variáveis](#por-variáveis-de-ambiente), como `SMTP_*` e `API_MEMORY`, também podem ser definidas no Coolify. As de endereço (`SITE_ADDRESS`, `BIND_ADDRESS` e portas) não são usadas ali. Deixe desligada a opção "Connect to predefined network", para que os serviços não se misturem com os de outros projetos.
 
-Se houver uma CDN na frente do Coolify, configure também os endereços dela como confiáveis no proxy do Coolify. Sem isso, todas as pessoas parecerão vir do mesmo endereço e dividirão os limites.
+Se o domínio passar por uma CDN, como a Cloudflare com a nuvem laranja, as pessoas parecerão vir dos endereços dela e dividirão os limites de acesso. O mais simples é deixar o registro como **DNS only** (nuvem cinza). Para manter a CDN, informe os [endereços dela](https://www.cloudflare.com/ips/) nos dois lugares:
+
+- no Traefik do Coolify, em `forwardedHeaders.trustedIPs` das entradas `http` e `https`, separados por vírgula;
+- na variável `TRUSTED_PROXIES` do NotaX, separados por espaço e depois de `private_ranges`.
+
+### Se o deploy no Coolify não funcionar
+
+| Sintoma | O que fazer |
+|---|---|
+| O log cita Railpack ou Nixpacks, ou avisa `No start command detected` | O Build Pack está errado. Em **Configuration → General**, troque para `Docker Compose`, preencha os campos do passo 2, salve, recarregue o arquivo Compose e refaça os passos 3 a 5. Se não for possível trocar, crie outro recurso |
+| O deploy para e pede `APP_URL` | Defina a variável, como no passo 4 |
+| "No available server", "This site is not available at the moment" ou erro 502, 503 ou 504 | Veja se os cinco serviços estão rodando e se o domínio está só no `proxy`, com `:80`. O domínio usado antes de trocar o Build Pack não passa sozinho para o `proxy`: preencha-o de novo e refaça o deploy |
+| Os links dos e-mails abrem o endereço errado | `APP_URL` precisa ser o endereço público, com `https://` e sem porta. Corrija e refaça o deploy |
+| O comando do código responde que falta um argumento | O contêiner da API não está rodando. Veja os registros do serviço `api` no Coolify |
 
 ### Backup no Coolify
 
@@ -370,6 +397,7 @@ docker start $api
 
 ```bash
 scripts/build-android.sh            # APK de desenvolvimento
+scripts/build-android.sh apk        # APK assinado, para instalar direto no celular
 scripts/build-android.sh release    # AAB para a loja
 ```
 
@@ -377,7 +405,14 @@ Requer Docker e [Bun](https://bun.sh). O resultado fica em `apps/mobile/android/
 
 - **Servidor:** na primeira abertura, o aplicativo pede o endereço, que precisa usar HTTPS com certificado válido. `NOTAX_SERVER=https://…` na compilação já deixa um endereço definido.
 - **Sem conexão:** as capturas ficam no aparelho e são enviadas quando a conexão volta, com o aplicativo aberto.
-- **Assinatura:** para a loja, defina `NOTAX_KEYSTORE`, `NOTAX_KEYSTORE_PASSWORD`, `NOTAX_KEY_ALIAS` e `NOTAX_KEY_PASSWORD`. Nunca coloque a chave no repositório.
+- **Assinatura:** para o APK assinado e para a loja, defina `NOTAX_KEYSTORE`, `NOTAX_KEYSTORE_PASSWORD`, `NOTAX_KEY_ALIAS` e `NOTAX_KEY_PASSWORD`. Nunca coloque a chave no repositório e guarde uma cópia dela com a senha: o Android só aceita atualizar o aplicativo com a mesma chave.
+- **Atualização:** aumente `versionCode` e `versionName` em `apps/mobile/android/app/build.gradle` antes de compilar.
+
+Se ainda não tiver uma chave, crie uma com o `keytool`, que vem com o Java, e guarde-a fora do projeto:
+
+```bash
+keytool -genkeypair -keystore ~/notax.jks -alias notax -keyalg RSA -keysize 4096 -validity 10950
+```
 
 Para testar com o ambiente local em um aparelho ligado por USB:
 

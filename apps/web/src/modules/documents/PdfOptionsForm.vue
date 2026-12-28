@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
 import { UiAlert, UiInput } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { api, type PdfOptions } from '../../lib/api'
 import { onShown } from '../../lib/onShown'
 import { saveAll, useSave } from '../../lib/saving'
+import { once, one } from '../../lib/live'
 import { useAction } from '../../lib/useAction'
 
 const props = defineProps<{ workspaceId: string }>()
@@ -34,7 +36,7 @@ function show(o: PdfOptions) {
   current.value = text(o)
 }
 onShown(() => {
-  if (!changed.value) void run(async () => show(await api<PdfOptions>('GET', '/accounting/pdf-options', undefined, scope)))
+  if (!changed.value) void run(async () => show(await once(one<PdfOptions>('/accounting/pdf-options', scope))))
 })
 const save = () =>
   run(async () => {
@@ -45,7 +47,8 @@ useSave({ dirty: () => changed.value, save, discard: () => show(before) })
 </script>
 
 <template>
-  <form class="grid gap-x-8 gap-y-4 lg:grid-cols-2" novalidate @submit.prevent="saveAll">
+  <LoadingShimmer v-if="!current && !state.error" kind="form" />
+  <form v-else class="grid gap-x-8 gap-y-4 lg:grid-cols-2" novalidate @submit.prevent="saveAll">
     <fieldset class="grid content-start gap-2">
       <label class="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
         <input v-model="form.footer" type="checkbox" class="size-5 shrink-0 accent-brand" />

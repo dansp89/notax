@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { nextTick, onMounted, reactive, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { api, type AccountingPackage, type Share, type ShareCreated } from '../../lib/api'
 import { competenceTitle, formatCompetence, formatDateTime } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
@@ -71,7 +72,8 @@ const revoke = (s: Share) =>
 </script>
 
 <template>
-  <UiCard v-if="periodId && list.loaded && !items.length && !package && !link && !list.error" title="Compartilhar com a contabilidade">
+  <LoadingShimmer v-if="!list.loaded && !list.error && !package" />
+  <UiCard v-else-if="periodId && list.loaded && !items.length && !package && !link && !list.error" title="Compartilhar com a contabilidade">
     <p class="text-sm text-muted">Nenhum link ainda. Na aba Exportar, escolha um pacote e toque em Compartilhar.</p>
   </UiCard>
   <div v-else-if="items.length || package || link || list.error" ref="card" class="scroll-mt-4">

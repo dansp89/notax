@@ -16,6 +16,8 @@ export type FiscalPeriod = Schemas['FiscalPeriod']
 export type FiscalPeriodReview = Schemas['FiscalPeriodReview']
 export type AccountingPackage = Schemas['AccountingPackage']
 export type FiscalPeriodSummary = Schemas['FiscalPeriodSummary']
+export type Metrics = Schemas['Metrics']
+export type MetricsOptions = Schemas['MetricsOptions']
 export type Share = Schemas['Share']
 export type ShareCreated = Schemas['ShareCreated']
 export type ShareAccess = Schemas['ShareAccess']
@@ -60,7 +62,14 @@ export function setUnauthenticatedHandler(handler: () => void) {
   onUnauthenticated = handler
 }
 
+let onChanged = () => {}
+/** Chamado depois de cada pedido que pode ter alterado dados. */
+export function setChangeHandler(handler: () => void) {
+  onChanged = handler
+}
+
 let workspaceId = ''
+export const currentScope = () => workspaceId
 export function setApiWorkspace(id: string) {
   workspaceId = id
 }
@@ -94,7 +103,11 @@ async function request(method: string, path: string, body?: unknown, options: Re
 }
 
 export async function api<T = void>(method: string, path: string, body?: unknown, options?: RequestOptions): Promise<T> {
-  return read<T>(await request(method, path, body, options))
+  try {
+    return await read<T>(await request(method, path, body, options))
+  } finally {
+    if (method !== 'GET') onChanged() // mesmo com erro: a resposta pode ter se perdido depois da alteração
+  }
 }
 
 /** Baixa um arquivo privado: a autorização vai na requisição, nunca em uma URL. */

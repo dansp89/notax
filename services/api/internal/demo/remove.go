@@ -9,6 +9,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 
 	"notax/api/internal/core/apperr"
+	"notax/api/internal/workspace"
 )
 
 // Domain é reservado para exemplos (RFC 2606): nenhuma pessoa tem um e-mail nele.
@@ -74,43 +75,33 @@ func (d *Demo) remove(ctx context.Context, force bool) (t Totals, err error) {
 		if t.Others > 0 && !force {
 			return apperr.New(apperr.KindConflict, CodeRealNotes, fmt.Sprintf("Contas reais incluíram notas nos workspaces do demo (%d). Confirme para apagá-las também.", t.Others))
 		}
-		rows, err := tx.Query(ctx, `
-			SELECT storage_key FROM fiscal_files WHERE workspace_id IN (SELECT id FROM demo_workspaces)
-			UNION ALL SELECT storage_key FROM accounting_packages WHERE workspace_id IN (SELECT id FROM demo_workspaces)`)
+		rows, err := tx.Query(ctx, `SELECT id FROM demo_workspaces`)
 		if err != nil {
-			return err
-		}
-		if keys, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
-			return err
-		}
-		if rows, err = tx.Query(ctx, `SELECT id FROM demo_workspaces`); err != nil {
 			return err
 		}
 		if workspaces, err = pgx.CollectRows(rows, pgx.RowTo[string]); err != nil {
 			return err
 		}
-		const inDemo = ` IN (SELECT id FROM demo_workspaces)`
+		inUse := func(err error) error {
+			if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.Code == "23503" {
+				return apperr.New(apperr.KindConflict, "DEMO_IN_USE", fmt.Sprintf("Uma conta do demo tem registros em um workspace real (tabela %s). Nada foi apagado.", pg.TableName))
+			}
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM jobs WHERE payload->>'userId' IN (SELECT id FROM demo_users) OR payload->>'email' LIKE '%@`+Domain+`'`); err != nil {
+			return err
+		}
+		if keys, err = workspace.Erase(ctx, tx, workspaces); err != nil {
+			return inUse(err)
+		}
 		for _, sql := range []string{
-			`DELETE FROM jobs WHERE payload->>'workspaceId'` + inDemo + ` OR payload->>'userId' IN (SELECT id FROM demo_users)
-				OR payload->>'email' LIKE '%@` + Domain + `'
-				OR payload->>'shareId' IN (SELECT id FROM share_links WHERE workspace_id` + inDemo + `)
-				OR payload->>'inviteId' IN (SELECT id FROM workspace_invites WHERE workspace_id` + inDemo + `)`,
-			`DELETE FROM share_links WHERE workspace_id` + inDemo,
-			`DELETE FROM accounting_package_documents WHERE workspace_id` + inDemo,
-			`DELETE FROM accounting_packages WHERE workspace_id` + inDemo,
-			`DELETE FROM fiscal_files WHERE workspace_id` + inDemo,
-			`DELETE FROM fiscal_documents WHERE workspace_id` + inDemo,
-			`DELETE FROM audit_logs WHERE workspace_id` + inDemo + ` OR (workspace_id IS NULL AND (actor_user_id IN (SELECT id FROM demo_users) OR entity_id IN (SELECT id FROM demo_users)))`,
+			`DELETE FROM audit_logs WHERE workspace_id IS NULL AND (actor_user_id IN (SELECT id FROM demo_users) OR entity_id IN (SELECT id FROM demo_users))`,
 			`DELETE FROM security_events WHERE user_id IN (SELECT id FROM demo_users)`,
-			`DELETE FROM workspaces WHERE id` + inDemo,
 			`DELETE FROM workspace_members WHERE user_id IN (SELECT id FROM demo_users)`,
 			`DELETE FROM users WHERE id IN (SELECT id FROM demo_users)`,
 		} {
 			if _, err := tx.Exec(ctx, sql); err != nil {
-				if pg, ok := errors.AsType[*pgconn.PgError](err); ok && pg.Code == "23503" {
-					return apperr.New(apperr.KindConflict, "DEMO_IN_USE", fmt.Sprintf("Uma conta do demo tem registros em um workspace real (tabela %s). Nada foi apagado.", pg.TableName))
-				}
-				return err
+				return inUse(err)
 			}
 		}
 		return nil
@@ -118,18 +109,7 @@ func (d *Demo) remove(ctx context.Context, force bool) (t Totals, err error) {
 	if err != nil {
 		return t, err
 	}
-	ctx = context.WithoutCancel(ctx) // o banco já foi limpo: os arquivos também precisam sair
-	var failed []error
-	for _, key := range keys {
-		if err := d.files.Delete(ctx, key); err != nil {
-			failed = append(failed, err)
-		}
-	}
-	for _, ws := range workspaces { // só saem se estiverem vazias
-		_ = d.files.Delete(ctx, ws+"/packages")
-		_ = d.files.Delete(ctx, ws)
-	}
-	if err := errors.Join(failed...); err != nil {
+	if err := workspace.RemoveFiles(ctx, d.files, workspaces, keys); err != nil {
 		return t, fmt.Errorf("o banco foi limpo, mas sobraram arquivos: %w", err)
 	}
 	return t, nil

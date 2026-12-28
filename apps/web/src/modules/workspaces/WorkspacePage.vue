@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent } from 'vue'
+import { computed } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
 import WorkspaceBadge from '../../components/WorkspaceBadge.vue'
+import { lazy } from '../../components/lazy'
 import type { Panel } from '../../components/PanelCards.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TabbedPanels from '../../components/TabbedPanels.vue'
@@ -9,10 +10,10 @@ import { roleLabels } from '../../lib/labels'
 import { selectWorkspace, session } from '../../lib/session'
 import GeneralCard from './GeneralCard.vue'
 
-const MembersCard = defineAsyncComponent(() => import('../users/MembersCard.vue'))
-const DistributionCard = defineAsyncComponent(() => import('./DistributionCard.vue'))
-const PdfOptionsCard = defineAsyncComponent(() => import('./PdfOptionsCard.vue'))
-const AuditList = defineAsyncComponent(() => import('../audit/AuditList.vue'))
+const MembersCard = lazy(() => import('../users/MembersCard.vue'))
+const DistributionCard = lazy(() => import('./DistributionCard.vue'))
+const PdfOptionsCard = lazy(() => import('./PdfOptionsCard.vue'))
+const AuditList = lazy(() => import('../audit/AuditList.vue'))
 
 const props = defineProps<{ id: string; tab?: string }>()
 const workspace = computed(() => session.workspaces.find((w) => w.id === props.id))

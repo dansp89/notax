@@ -2,6 +2,7 @@ package workspace
 
 import (
 	"net/http"
+	"time"
 
 	"notax/api/internal/authentication"
 	"notax/api/internal/core/identity"
@@ -72,6 +73,23 @@ func (s *Service) Routes(handle func(pattern string, h http.HandlerFunc), requir
 			return err
 		}
 		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("DELETE /workspaces/{id}", require(func(w http.ResponseWriter, r *http.Request) error {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return err
+		}
+		var in nameInput
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		if err := httpx.ExtendDeadlines(w, 3*time.Minute); err != nil {
+			return err
+		}
+		if err := s.Delete(r.Context(), user(r), id, in.Name); err != nil {
+			return err
+		}
+		return httpx.NoContent(w)
 	}))
 	handle("GET /workspaces/{id}/image", require(func(w http.ResponseWriter, r *http.Request) error {
 		id, err := httpx.PathID(r, "id")

@@ -2,6 +2,7 @@
 import { onMounted, reactive, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { UiAlert, UiButton, UiInput } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { api, type OpenedInvite } from '../../lib/api'
 import { roleLabels } from '../../lib/labels'
 import { authenticate, session } from '../../lib/session'
@@ -36,6 +37,7 @@ const submit = () =>
     <h1 class="text-2xl font-bold">Convite</h1>
     <UiAlert v-if="!linkToken" tone="error">Este link está incompleto. Abra o link recebido por e-mail.</UiAlert>
     <UiAlert v-else-if="open.state.error" tone="error">{{ open.state.error }}</UiAlert>
+    <LoadingShimmer v-if="linkToken && !invite && !open.state.error" kind="lines" :count="2" />
     <template v-if="joined">
       <UiAlert tone="success">Pronto. O workspace já aparece na sua conta.</UiAlert>
       <RouterLink :to="{ name: 'home' }" class="py-2 text-sm font-medium text-brand underline-offset-4 hover:underline">Ir para o NotaX</RouterLink>

@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { describeActivity } from '../../lib/activity'
 import type { HistoryEntry } from '../../lib/api'
 import { formatDateTime } from '../../lib/labels'
@@ -14,6 +15,7 @@ onMounted(reload)
 <template>
   <UiCard title="Histórico">
     <UiAlert v-if="state.error" tone="error" class="mb-4">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!state.loaded && !state.error" kind="lines" />
     <ol class="divide-y divide-line">
       <li v-for="h in items" :key="h.id" class="py-3">
         <p class="font-medium">{{ describeActivity(h.action, h.details, h.method).title }}</p>

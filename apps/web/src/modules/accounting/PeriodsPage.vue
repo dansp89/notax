@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import ListSection from '../../components/ListSection.vue'
 import PageIntro from '../../components/PageIntro.vue'
@@ -8,6 +9,7 @@ import StatusPill from '../../components/StatusPill.vue'
 import type { FiscalPeriod } from '../../lib/api'
 import { countNotes, competenceTitle, formatMoney } from '../../lib/labels'
 import { usePagedList } from '../../lib/usePagedList'
+import { prefetchPeriods } from '../../lib/warm'
 
 const { items, cursor, state, reload, more } = usePagedList<FiscalPeriod>(() => '/fiscal-periods')
 onMounted(reload)
@@ -20,12 +22,14 @@ const groups = computed(() =>
     { title: 'Fechados', items: items.value.filter((p) => p.status === 'closed' && !p.changedAfterClosing), pill: 'Fechado', tone: 'brand' as const },
   ].filter((g) => g.items.length),
 )
+watch(groups, (list) => prefetchPeriods(list.flatMap((g) => g.items)))
 </script>
 
 <template>
   <div class="grid grid-cols-1 gap-5">
     <PageIntro text="Confira as notas de cada mês e feche-o para gerar o pacote do contador." />
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!state.loaded && !state.error" kind="rows" :count="6" />
     <UiAlert v-if="state.loaded && !groups.length && !cursor && !state.error">
       Os meses aparecem aqui quando há notas.
       <RouterLink :to="{ name: 'capture' }" class="font-medium text-brand underline">Capturar a primeira</RouterLink>

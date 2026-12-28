@@ -1,11 +1,13 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { api, type EmailServer } from '../../lib/api'
 import { confirmAction } from '../../lib/dialog'
 import { saveAll, useSave } from '../../lib/saving'
 import { session } from '../../lib/session'
+import { once, one } from '../../lib/live'
 import { useAction } from '../../lib/useAction'
 
 const securities = [
@@ -27,7 +29,7 @@ const show = (s: EmailServer) => {
   server.value = s
   Object.assign(form, saved())
 }
-onMounted(() => run(async () => show(await api<EmailServer>('GET', '/platform/email/server'))))
+onMounted(() => run(async () => show(await once(one<EmailServer>('/platform/email/server')))))
 
 /** Trocar a segurança acompanha a porta, se ela era a habitual. */
 const security = computed({
@@ -75,6 +77,7 @@ const restore = () =>
         <h2 class="mr-auto font-semibold">Servidor de e-mail</h2>
         <StatusPill v-if="server" :tone="server.source === 'custom' ? 'brand' : 'neutral'">{{ server.source === 'custom' ? 'Definido aqui' : 'Definido na instalação' }}</StatusPill>
       </div>
+      <LoadingShimmer v-if="!server && !state.error" kind="form" :count="6" />
       <form v-if="server" class="grid items-start gap-4 sm:grid-cols-2" novalidate @submit.prevent="saveAll">
         <UiInput v-model="form.host" label="Servidor" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="smtp.exemplo.com" :error="state.fields.host" />
         <div class="grid items-start gap-4 sm:grid-cols-[minmax(0,1fr)_7rem]">

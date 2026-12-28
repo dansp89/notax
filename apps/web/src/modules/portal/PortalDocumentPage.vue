@@ -2,6 +2,7 @@
 import { onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { UiAlert } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { api, ApiError, type SharedDocumentDetail } from '../../lib/api'
 import { authorizationLabel, formatMoney, issuerLabel, pendingLabel } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
@@ -33,6 +34,7 @@ onMounted(() =>
   <div class="grid grid-cols-1 gap-5">
     <RouterLink :to="{ name: 'portal' }" class="justify-self-start py-1 text-sm font-medium text-brand underline-offset-4 hover:underline">Voltar para o pacote</RouterLink>
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!doc && !state.error" kind="detail" :count="6" />
     <template v-if="doc">
       <header>
         <h1 class="text-2xl font-bold break-words">{{ issuerLabel(doc) }}</h1>

@@ -1,16 +1,16 @@
 <script setup lang="ts">
 import { ref } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
-import { api, listAll, type Session } from '../../lib/api'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
+import { api, type Session } from '../../lib/api'
 import { formatDateTime } from '../../lib/labels'
+import { all, live } from '../../lib/live'
 import { onShown } from '../../lib/onShown'
 import { useAction } from '../../lib/useAction'
 
 const sessions = ref<Session[]>([])
 const { state, run } = useAction()
-const load = async () => {
-  sessions.value = await listAll<Session>('/auth/sessions')
-}
+const load = () => live(all<Session>('/auth/sessions'), (list) => void (sessions.value = list))
 onShown(() => run(load))
 const revoke = (id: string) =>
   run(async () => {
@@ -22,6 +22,7 @@ const revoke = (id: string) =>
 <template>
   <UiCard title="Sessões ativas">
     <UiAlert v-if="state.error" tone="error" class="mb-4">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!sessions.length && !state.error" kind="lines" :count="3" />
     <ul class="divide-y divide-line">
       <li v-for="s in sessions" :key="s.id" class="flex items-center justify-between gap-4 py-3">
         <div class="min-w-0">

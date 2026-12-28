@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { describeActivity } from '../../lib/activity'
 import type { AuditLog } from '../../lib/api'
 import { formatDateTime } from '../../lib/labels'
@@ -18,6 +19,7 @@ onShown(reload)
 <template>
   <div class="grid grid-cols-1 gap-5">
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!state.loaded && !state.error" kind="rows" :count="6" />
     <UiCard v-if="items.length">
       <ol class="-my-2 divide-y divide-line">
         <li v-for="l in items" :key="l.id" class="py-3 sm:flex sm:justify-between sm:gap-6">

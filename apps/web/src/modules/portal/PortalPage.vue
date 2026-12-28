@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref, watch } from 'vue'
 import { UiAlert } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { api, ApiError, type SharedPackage, type ShareOpened } from '../../lib/api'
 import { linkToken } from '../auth/linkToken'
 import CodeStep from './CodeStep.vue'
@@ -40,5 +41,5 @@ function leave() {
   <CodeStep v-if="step === 'code'" :recipient="recipient" @verified="load" />
   <PackageView v-else-if="step === 'package' && shared" :shared="shared" @left="leave" />
   <UiAlert v-else-if="step === 'closed'">{{ message }}</UiAlert>
-  <p v-else class="text-muted">Abrindo…</p>
+  <LoadingShimmer v-else kind="detail" label="Abrindo" />
 </template>

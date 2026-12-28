@@ -4,6 +4,7 @@ import { confirmAction } from './lib/dialog'
 import { discardAll, hasChanges } from './lib/saving'
 import { clearSession, loadAccess, loadSession, session } from './lib/session'
 import { platform } from './lib/platform'
+import { preloadCode, preloadData } from './lib/warm'
 import { captureLinkToken } from './modules/auth/linkToken'
 
 export const router = createRouter({
@@ -37,6 +38,7 @@ export const router = createRouter({
         { path: 'contabilidade', name: 'periods', component: () => import('./modules/accounting/PeriodsPage.vue'), meta: { title: 'Meses', scoped: true } },
         { path: 'contabilidade/meses/:id', name: 'period', component: () => import('./modules/accounting/PeriodPage.vue'), props: true, meta: { title: 'Mês', detail: true, wide: true, parent: 'periods', scoped: true } },
         { path: 'contabilidade/entregas', name: 'deliveries', component: () => import('./modules/accounting/DeliveriesPage.vue'), meta: { title: 'Entregas ao contador', scoped: true } },
+        { path: 'contabilidade/metricas', name: 'metrics', component: () => import('./modules/metrics/MetricsPage.vue'), meta: { title: 'Métricas', scoped: true } },
         { path: 'workspaces', name: 'workspaces', component: () => import('./modules/workspaces/WorkspacesPage.vue'), meta: { title: 'Workspaces' } },
         { path: 'workspaces/novo', name: 'workspace-new', component: () => import('./modules/workspaces/NewWorkspacePage.vue'), meta: { title: 'Novo workspace', parent: 'workspaces' } },
         { path: 'workspaces/:id/:tab?', name: 'workspace', component: () => import('./modules/workspaces/WorkspacePage.vue'), props: true, meta: { title: 'Workspace', detail: true, parent: 'workspaces' } },
@@ -77,7 +79,12 @@ router.beforeEach(async (to) => {
   if (platform.native && !platform.native.server) return { name: 'server' }
   if (to.name === 'forgot') return (await loadAccess()).passwordResetEnabled ? true : { name: 'login' }
   if (to.meta.open) return true
-  if (!session.loaded) await loadSession()
+  if (!session.loaded) {
+    // O código, os dados e a sessão chegam juntos, e não um depois do outro.
+    preloadCode(to)
+    preloadData(to)
+    await loadSession()
+  }
   if (session.user) return to.meta.guest || (to.meta.develop && !session.user.systemRole) ? { name: 'home' } : true
   const { required, registrationEnabled } = await loadAccess()
   if (required) return to.name === 'setup' ? true : { name: 'setup' }

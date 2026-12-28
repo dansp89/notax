@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { UiAlert, UiButton, UiCard, UiInput } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { api, type DemoCreated, type DemoTotals } from '../../lib/api'
 import { confirmAction } from '../../lib/dialog'
 import { loadWorkspaces } from '../../lib/session'
@@ -64,6 +65,7 @@ async function copy(what: string, text: string) {
   <div class="grid grid-cols-1 gap-5">
     <UiCard title="Demonstração">
       <p class="text-sm text-muted">Contas, workspaces, notas, meses e links fictícios, para mostrar ou testar o NotaX. Nada é consultado na SEFAZ, e nenhuma conta do demo administra a instalação.</p>
+      <LoadingShimmer v-if="!totals && !state.error" kind="lines" :count="2" class="mt-4" />
       <template v-if="totals">
         <p v-if="exists" class="mt-4 font-medium">Contém {{ summary }}</p>
         <form v-else class="mt-4 grid gap-4" novalidate @submit.prevent="create">

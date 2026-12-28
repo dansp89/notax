@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import AppIcon from '../../components/AppIcon.vue'
 import ListGroup from '../../components/ListGroup.vue'
 import ListSection from '../../components/ListSection.vue'
@@ -8,8 +9,10 @@ import NavRow from '../../components/NavRow.vue'
 import { api, type DocumentSummary, type FiscalPeriod, type Page } from '../../lib/api'
 import { countNotes, formatCompetence, formatMoney } from '../../lib/labels'
 import { pending } from '../../lib/captures'
+import { live, one } from '../../lib/live'
 import { session, workspace } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
+import { prefetchDocuments, prefetchPeriods } from '../../lib/warm'
 import DocumentRow from '../documents/DocumentRow.vue'
 
 const sent = ref(false)
@@ -27,12 +30,16 @@ const resend = () =>
 onMounted(() => {
   if (!workspace.value) return
   void summary.run(async () => {
-    const [periods, documents] = await Promise.all([
-      api<Page<FiscalPeriod>>('GET', '/fiscal-periods?limit=1'),
-      api<Page<DocumentSummary>>('GET', '/nfce/documents?limit=5'),
+    await Promise.all([
+      live(one<Page<FiscalPeriod>>('/fiscal-periods?limit=1'), ({ items }) => {
+        period.value = items[0]
+        prefetchPeriods(items)
+      }),
+      live(one<Page<DocumentSummary>>('/nfce/documents?limit=5'), ({ items }) => {
+        recent.value = items
+        prefetchDocuments(items)
+      }),
     ])
-    period.value = periods.items[0]
-    recent.value = documents.items
   })
 })
 </script>
@@ -73,7 +80,12 @@ onMounted(() => {
         <span class="mt-1 block text-3xl font-bold tracking-tight tabular-nums">{{ Number(period.totalAmount) ? formatMoney(period.totalAmount) : 'Sem valores' }}</span>
         <span class="mt-1 block text-sm text-muted">{{ countNotes(period.documentCount) }} · {{ { open: 'Mês aberto', closing: 'Fechando o mês', closed: 'Mês fechado' }[period.status] }}</span>
       </RouterLink>
+      <ListGroup v-if="period">
+        <NavRow :to="{ name: 'metrics' }" icon="chart" title="Métricas" text="Valores por mês, por ano e por loja" />
+      </ListGroup>
+      <LoadingShimmer v-else-if="summary.state.busy" />
       <UiAlert v-if="summary.state.error" tone="error">{{ summary.state.error }}</UiAlert>
+      <LoadingShimmer v-if="summary.state.busy && !recent.length" kind="rows" :count="5" />
       <section v-if="recent.length" aria-labelledby="recentes">
         <div class="mb-2 flex items-center justify-between px-1">
           <h2 id="recentes" class="font-semibold">Últimas notas</h2>

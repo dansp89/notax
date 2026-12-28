@@ -1,5 +1,6 @@
 import { reactive, ref, type Ref } from 'vue'
 import { api, ApiError, type Page, type RequestOptions } from './api'
+import { live, one } from './live'
 
 /** Lista paginada em que somente a consulta mais recente vale. */
 export function usePagedList<T>(path: () => string, options?: RequestOptions) {
@@ -15,11 +16,14 @@ export function usePagedList<T>(path: () => string, options?: RequestOptions) {
     state.busy = true
     state.error = ''
     try {
-      const page = await api<Page<T>>('GET', next ? `${base}${base.includes('?') ? '&' : '?'}cursor=${next}` : base, undefined, options)
-      if (current !== latest) return
-      items.value = reset ? page.items : [...items.value, ...page.items]
-      cursor.value = page.nextCursor
-      state.loaded = true
+      const show = (page: Page<T>) => {
+        if (current !== latest) return
+        items.value = reset ? page.items : [...items.value, ...page.items]
+        cursor.value = page.nextCursor
+        state.loaded = true
+      }
+      if (next) show(await api<Page<T>>('GET', `${base}${base.includes('?') ? '&' : '?'}cursor=${next}`, undefined, options))
+      else await live(one<Page<T>>(base, options), show)
     } catch (e) {
       if (!(e instanceof ApiError)) throw e
       if (current === latest) state.error = e.message

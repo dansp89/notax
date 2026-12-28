@@ -2,9 +2,11 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { UiAlert, UiButton } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import TabBar from '../../components/TabBar.vue'
 import { api, type DocumentDetail } from '../../lib/api'
 import { authorizationLabel, fieldLabels, formatDateTime, formatMoney, issuerLabel } from '../../lib/labels'
+import { live, one } from '../../lib/live'
 import { followLookup } from '../../lib/lookup'
 import { discardAll } from '../../lib/saving'
 import { workspace } from '../../lib/session'
@@ -57,8 +59,12 @@ function follow() {
 }
 onMounted(() =>
   run(async () => {
-    doc.value = await api<DocumentDetail>('GET', path)
-    follow()
+    await live(one<DocumentDetail>(path), (d) => {
+      const first = !doc.value
+      if (first) doc.value = d
+      else if (d.version !== doc.value?.version || d.lookup?.status !== doc.value.lookup?.status) updated(d)
+      if (first) follow()
+    })
   }),
 )
 const retry = () =>
@@ -86,6 +92,7 @@ const lookupErrors: Record<string, string> = {
 <template>
   <div class="grid grid-cols-1 gap-4">
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
+    <LoadingShimmer v-if="!doc && !state.error" kind="detail" :count="6" />
     <template v-if="doc">
       <Teleport defer to="#page-heading">
         <div class="flex flex-col md:flex-row md:items-center md:justify-between md:gap-6">
@@ -102,7 +109,7 @@ const lookupErrors: Record<string, string> = {
       </div>
 
       <UiAlert v-if="doc.fiscalStatus === 'cancelled'" tone="error">Esta nota foi cancelada pelo emitente, segundo a SEFAZ. Ela não entra nos totais da contabilidade.</UiAlert>
-      <UiAlert v-if="doc.lookup?.status === 'pending' && !complete"><p role="status">Buscando os dados desta nota na SEFAZ…</p></UiAlert>
+      <UiAlert v-if="doc.lookup?.status === 'pending' && !complete"><p role="status">Buscando os dados desta nota na SEFAZ…</p><LoadingShimmer kind="lines" :count="2" class="mt-3" label="Buscando na SEFAZ" /></UiAlert>
       <UiAlert v-else-if="!complete">
         <p v-if="doc.lookup?.error">{{ lookupErrors[doc.lookup.error] }}</p>
         <p v-else>

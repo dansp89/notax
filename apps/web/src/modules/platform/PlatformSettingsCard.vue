@@ -1,8 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, reactive, ref } from 'vue'
 import { UiAlert, UiCard, UiInput } from '@notax/ui'
+import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { api, type PlatformSetting } from '../../lib/api'
 import { saveAll, useSave } from '../../lib/saving'
+import { once, one } from '../../lib/live'
 import { useAction } from '../../lib/useAction'
 import { hints, labels } from './settings'
 
@@ -16,7 +18,7 @@ function show(list: PlatformSetting[]) {
   items.value = list.filter((s) => props.keys.includes(s.key)).sort((a, b) => props.keys.indexOf(a.key) - props.keys.indexOf(b.key))
   for (const s of items.value) form[s.key] = typeof s.value === 'boolean' ? s.value : String(s.value)
 }
-onMounted(() => run(async () => show((await api<{ items: PlatformSetting[] }>('GET', '/platform/settings')).items)))
+onMounted(() => run(async () => show((await once(one<{ items: PlatformSetting[] }>('/platform/settings'))).items)))
 
 const numbers = computed(() => items.value.filter((s) => s.min !== null))
 const switches = computed(() => items.value.filter((s) => s.min === null))
@@ -33,6 +35,7 @@ useSave({ dirty: () => changes().length > 0, save, discard: () => show(items.val
 
 <template>
   <UiCard :title="title">
+    <LoadingShimmer v-if="!items.length && !state.error" kind="form" />
     <form class="grid gap-4" novalidate @submit.prevent="saveAll">
       <label v-for="s in switches" :key="s.key" class="flex min-h-11 cursor-pointer items-center gap-3">
         <input v-model="form[s.key]" type="checkbox" class="size-5 shrink-0 accent-brand" />
