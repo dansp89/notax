@@ -1,6 +1,9 @@
 {
 	admin off
 	servers {
+		# Só destes endereços se aceita o X-Forwarded-For, lido da direita para a esquerda.
+		trusted_proxies static {$TRUSTED_PROXIES:127.0.0.1/32}
+		trusted_proxies_strict
 		# Quem envia devagar de propósito não segura a conexão. O corpo tem folga para o celular.
 		timeouts {
 			read_header 10s

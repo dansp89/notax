@@ -1,0 +1,99 @@
+# NotaX no Coolify. O passo a passo está no README, em "Coolify".
+# Os caminhos partem da raiz do repositório (Base Directory: /).
+# Sem "ports" e sem redes próprias: o proxy do Coolify cuida do domínio e do HTTPS, e uma
+# segunda rede poderia fazê-lo procurar o serviço no endereço errado.
+# As variáveis SERVICE_PASSWORD_* são geradas e guardadas pelo Coolify.
+
+services:
+  # O domínio aponta para este serviço, na porta 80.
+  proxy:
+    build: { context: ., dockerfile: deployments/coolify/proxy.Dockerfile }
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    environment:
+      SITE_ADDRESS: ":80"
+      # O proxy do Coolify chega por uma rede interna do Docker.
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-private_ranges}
+    depends_on:
+      api: { condition: service_healthy }
+      web: { condition: service_healthy }
+
+  web:
+    build: { context: ., dockerfile: deployments/docker/web.Dockerfile }
+    restart: unless-stopped
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    # O binário do Caddy tem capability de arquivo; sem esta, ele não executa.
+    cap_add: [NET_BIND_SERVICE]
+    security_opt: ["no-new-privileges:true"]
+    environment: { XDG_DATA_HOME: /tmp, XDG_CONFIG_HOME: /tmp }
+
+  api:
+    build: { context: ., dockerfile: deployments/docker/api.Dockerfile }
+    restart: unless-stopped
+    read_only: true
+    mem_limit: ${API_MEMORY:-1536m}
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    labels: ["notax.service=api"] # os comandos do README acham o contêiner por aqui
+    environment:
+      DATABASE_URL: postgres://notax:${SERVICE_PASSWORD_POSTGRES}@postgres:5432/notax?sslmode=disable
+      DRAGONFLY_ADDR: dragonfly:6379
+      DRAGONFLY_PASSWORD: ${SERVICE_PASSWORD_DRAGONFLY}
+      APP_URL: ${APP_URL:?}
+      APP_SECRET: ${SERVICE_PASSWORD_64_APPSECRET}
+      TRUST_PROXY: "true"
+      FILES_DIR: /data/files
+      GOMEMLIMIT: ${API_GOMEMLIMIT:-1200MiB} # abaixo de mem_limit: a API libera memória antes de ser encerrada
+      SMTP_HOST: ${SMTP_HOST:-smtp.exemplo.com}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_TLS: ${SMTP_TLS:-starttls}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-nao-responda@exemplo.com}
+    volumes:
+      - fiscal_files:/data/files
+    depends_on:
+      postgres: { condition: service_healthy }
+      dragonfly: { condition: service_started }
+
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    cap_drop: [ALL]
+    # Para preparar a pasta de dados e trocar do root para o usuário postgres.
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    labels: ["notax.service=postgres"]
+    environment:
+      POSTGRES_USER: notax
+      POSTGRES_DB: notax
+      POSTGRES_PASSWORD: ${SERVICE_PASSWORD_POSTGRES}
+    volumes:
+      - postgres_data:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U notax"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  dragonfly:
+    image: docker.dragonflydb.io/dragonflydb/dragonfly:v2.2.1
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    ulimits: { memlock: -1 }
+    environment:
+      DFLY_requirepass: ${SERVICE_PASSWORD_DRAGONFLY}
+    command: ["--proactor_threads=1", "--maxmemory=256mb", "--cache_mode=true"]
+    volumes:
+      - dragonfly_data:/data
+
+volumes:
+  postgres_data:
+  dragonfly_data:
+  fiscal_files:

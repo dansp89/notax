@@ -17,7 +17,7 @@ export interface paths {
         /**
          * Criar a primeira conta da instalação
          * @description Só funciona enquanto não existe nenhuma conta. A conta criada recebe o papel `develop`.
-         *     O código é mostrado no servidor por `docker compose exec api /server setup-code`.
+         *     O código é mostrado no servidor por `/server setup-code`, no contêiner da API.
          */
         post: operations["setup"];
         delete?: never;

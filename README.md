@@ -19,6 +19,7 @@ O NotaX lê os cupons fiscais de compra (NFC-e), busca os dados na SEFAZ, organi
 - [Demonstração](#demonstração)
 - [Backup e restauração](#backup-e-restauração)
 - [Produção](#produção)
+- [Coolify](#coolify)
 - [Aplicativo móvel](#aplicativo-móvel)
 - [Desenvolvimento](#desenvolvimento)
 - [Problemas comuns](#problemas-comuns)
@@ -143,10 +144,10 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 
 ## Primeiros passos
 
-1. Abra `/setup` e crie a conta inicial. Ela recebe o papel **develop**, o mais alto da instalação. A página pede um código que só aparece no servidor, com este comando em `deployments/docker`:
+1. Abra `/setup` e crie a conta inicial. Ela recebe o papel **develop**, o mais alto da instalação. A página pede um código que só aparece no servidor, com este comando:
 
    ```bash
-   docker compose exec api /server setup-code
+   docker exec $(docker ps -qf label=notax.service=api) /server setup-code
    ```
 
 2. Em **Instalação → Notas → Captura**, ligue a busca dos dados na SEFAZ. **Ela vem desligada**, e sem ela o QR Code apenas identifica a nota, sem itens nem valores.
@@ -243,6 +244,7 @@ Ficam em `deployments/docker/.env`. O modelo é o `.env.example`.
 | `APP_SECRET` | Pelo menos 32 caracteres. Protege os códigos do contador e cifra os certificados digitais e a senha do SMTP |
 | `SITE_ADDRESS`, `APP_URL` | Domínio e endereço público, com `https://` |
 | `BIND_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT` | Onde o proxy escuta. Padrão: `127.0.0.1`, 28380 e 28343 |
+| `TRUSTED_PROXIES` | Endereços de outro proxy ou CDN na frente, separados por espaço. Padrão: nenhum |
 | `MAILPIT_PORT`, `MAILPIT_PASSWORD` | Porta e senha da caixa de testes. Porta padrão: 28325 |
 | `API_MEMORY`, `API_GOMEMLIMIT` | Memória máxima da API e a partir de quanto ela a libera. Padrão: `1536m` e `1200MiB`. Mude as duas juntas |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Servidor de e-mail usado enquanto nada for salvo na tela. `SMTP_TLS` aceita `starttls`, `tls` ou `none` |
@@ -292,6 +294,8 @@ Não há backup automático: agende esses comandos no servidor.
 
 ## Produção
 
+Se você usa o Coolify, siga a seção [Coolify](#coolify). Os passos abaixo são para um servidor sem ele.
+
 Para colocar o NotaX em um servidor próprio, crie a conta inicial antes de abri-lo à internet. Ela tem o papel mais alto, e o código de instalação impede que outra pessoa a crie no seu lugar.
 
 1. No servidor, execute `scripts/setup-env.sh` e preencha as variáveis `SMTP_*` do `.env`. Não mude as de endereço ainda: o padrão só aceita acessos do próprio servidor.
@@ -308,7 +312,59 @@ Para colocar o NotaX em um servidor próprio, crie a conta inicial antes de abri
 7. Agende o backup e teste uma restauração.
 8. Ajuste, em **Instalação**, o espaço por conta e os limites de uso.
 
-Se houver outro proxy ou CDN na frente, todas as pessoas parecerão vir do mesmo endereço e dividirão os limites. Informe os endereços dele em [`trusted_proxies`](https://caddyserver.com/docs/caddyfile/options#trusted-proxies), no `proxy.Caddyfile`.
+Se houver outro proxy ou CDN na frente, todas as pessoas parecerão vir do mesmo endereço e dividirão os limites. Informe os endereços dele em `TRUSTED_PROXIES`, no `.env`, separados por espaço.
+
+## Coolify
+
+O Coolify cuida do domínio, do HTTPS e das senhas, então não há `.env` para criar. Ele usa um arquivo próprio, o `deployments/coolify/docker-compose.yml`.
+
+1. Aponte o domínio para o servidor do Coolify.
+2. Crie um recurso a partir do repositório público `https://github.com/dansp89/notax`, ramo `main`, e preencha:
+
+   | Campo | Valor |
+   |---|---|
+   | Build Pack | `Docker Compose` |
+   | Base Directory | `/` |
+   | Docker Compose Location | `/deployments/coolify/docker-compose.yml` |
+
+3. Em **Domains**, informe o domínio só no serviço **proxy**, com a porta interna 80: `https://notas.exemplo.com:80`. As pessoas acessam sem o `:80`. Deixe os outros serviços sem domínio.
+4. Em **Environment Variables**, defina `APP_URL=https://notas.exemplo.com`, sem porta nem barra no fim. As senhas `SERVICE_PASSWORD_*` são geradas pelo Coolify: não as altere depois da primeira instalação.
+5. Clique em **Deploy**. A primeira vez demora mais, porque as imagens são compiladas no servidor.
+6. No terminal do servidor (o do contêiner da API não abre, porque a imagem dela não tem shell), veja o código de instalação:
+
+   ```bash
+   docker exec $(docker ps -qf label=notax.service=api) /server setup-code
+   ```
+
+7. Abra `https://notas.exemplo.com/setup`, crie a conta inicial e siga os [primeiros passos](#primeiros-passos).
+
+As demais [variáveis](#por-variáveis-de-ambiente), como `SMTP_*` e `API_MEMORY`, também podem ser definidas no Coolify. As de endereço (`SITE_ADDRESS`, `BIND_ADDRESS` e portas) não são usadas ali. Deixe desligada a opção "Connect to predefined network", para que os serviços não se misturem com os de outros projetos.
+
+Se houver uma CDN na frente do Coolify, configure também os endereços dela como confiáveis no proxy do Coolify. Sem isso, todas as pessoas parecerão vir do mesmo endereço e dividirão os limites.
+
+### Backup no Coolify
+
+No terminal do servidor:
+
+```bash
+umask 077
+destino=~/notax-backup/$(date +%F-%H%M) && mkdir -p "$destino"
+docker exec $(docker ps -qf label=notax.service=postgres) pg_dump -U notax -Fc notax > "$destino/notax.dump"
+docker run --rm --volumes-from $(docker ps -qf label=notax.service=api):ro alpine tar -cz -C /data/files . > "$destino/notax-arquivos.tar.gz"
+```
+
+Copie também as variáveis da tela **Environment Variables**, principalmente `SERVICE_PASSWORD_64_APPSECRET`, sem a qual os dados cifrados não abrem. Guarde tudo fora do servidor.
+
+Para restaurar em uma instalação com as mesmas variáveis. **O conteúdo atual do banco é substituído:**
+
+```bash
+origem=~/notax-backup/AAAA-MM-DD-HHMM   # a pasta do backup
+api=$(docker ps -qf label=notax.service=api)
+docker stop $api
+docker exec -i $(docker ps -qf label=notax.service=postgres) pg_restore -U notax -d notax --clean --if-exists < "$origem/notax.dump"
+docker run --rm -i --volumes-from $api alpine tar -xz -C /data/files < "$origem/notax-arquivos.tar.gz"
+docker start $api
+```
 
 ## Aplicativo móvel
 
