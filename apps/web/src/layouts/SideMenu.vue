@@ -78,7 +78,7 @@ const selected = computed({ get: () => session.workspaceId, set: selectWorkspace
           <a
             :href="href"
             :aria-current="current === link.name ? 'page' : undefined"
-            class="group relative flex min-h-11 items-center gap-3 rounded-xl px-3 font-medium text-ink transition active:scale-[.98] not-aria-[current]:hover:bg-surface/25 focus-visible:outline-2 focus-visible:outline-ink aria-[current]:text-brand"
+            class="group relative flex min-h-11 items-center gap-3 rounded-xl px-3 font-medium text-ink transition active:scale-[.98] not-aria-[current]:hover:bg-surface/12 focus-visible:outline-2 focus-visible:outline-ink aria-[current]:text-brand"
             @click="navigate"
           >
             <AppIcon :name="link.icon" class="motion-safe:transition-transform motion-safe:group-hover:scale-115 motion-safe:group-hover:-rotate-6" />
@@ -91,7 +91,7 @@ const selected = computed({ get: () => session.workspaceId, set: selectWorkspace
       <RouterLink
         :to="{ name: 'profile' }"
         :aria-current="current === 'profile' ? 'page' : undefined"
-        class="group flex min-h-14 items-center gap-3 rounded-xl px-2 py-1.5 transition active:scale-[.98] hover:bg-surface/25 focus-visible:outline-2 focus-visible:outline-ink aria-[current]:bg-surface/40"
+        class="group flex min-h-14 items-center gap-3 rounded-xl px-2 py-1.5 transition active:scale-[.98] hover:bg-surface/12 focus-visible:outline-2 focus-visible:outline-ink aria-[current]:bg-surface/15"
       >
         <UserAvatar class="!bg-surface" />
         <span class="min-w-0 flex-1">

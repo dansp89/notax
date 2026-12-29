@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, ref, useTemplateRef } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
 import { platform } from '../../lib/platform'
 import { frameDecoder } from './decodeQr'
 import { readKey } from './readKey'
+import { createSequence } from './sequence'
 
 type Target = 'qr' | 'key'
 
-defineProps<{ busy: boolean }>()
-const emit = defineEmits<{ qr: [value: string]; key: [value: string] }>()
+/** `send` guarda a nota e diz se deu certo. A câmera não espera por ela para ler o próximo cupom. */
+const props = defineProps<{ busy: boolean; send: (kind: Target, value: string) => Promise<boolean> }>()
+const active = defineModel<boolean>('active', { required: true })
 
 /** Tempo procurando o QR Code até sugerir a chave de acesso. */
 const PATIENCE = 6_000
@@ -19,13 +21,16 @@ const targets: { id: Target; label: string }[] = [
 
 const box = useTemplateRef('box')
 const video = useTemplateRef('video')
-const active = ref(false)
 const target = ref<Target>('qr')
 const struggling = ref(false)
 const shooting = ref(false)
 const torch = ref<boolean | null>(null) // nulo: aparelho sem lanterna
 const error = ref('')
 const notice = ref('')
+const count = ref(0)
+const flash = ref(false)
+let sequence = createSequence()
+let dim: ReturnType<typeof setTimeout> | undefined
 let stream: MediaStream | undefined
 let run = 0 // invalida leituras de uma sessão de câmera anterior
 let since = 0
@@ -40,6 +45,13 @@ function stop() {
 }
 onBeforeUnmount(stop)
 
+/** Aberta por muito tempo, a câmera não pode continuar ligada atrás de outro aplicativo. */
+const hide = () => {
+  if (document.hidden && stream) stop()
+}
+onMounted(() => document.addEventListener('visibilitychange', hide))
+onBeforeUnmount(() => document.removeEventListener('visibilitychange', hide))
+
 function aim(next: Target) {
   target.value = next
   struggling.value = false
@@ -51,6 +63,8 @@ async function start(first: Target) {
   stop()
   const current = ++run
   error.value = ''
+  count.value = 0
+  sequence = createSequence()
   aim(first)
   active.value = true
   // No celular, ela abriria atrás do menu de baixo.
@@ -85,18 +99,38 @@ async function start(first: Target) {
         return null
       })
       // Quem trocou de alvo no meio da leitura não quer mais o resultado dela.
-      if (value && current === run && wanted === target.value) return finish(wanted, value)
+      if (!value) sequence.miss()
+      else if (current === run && wanted === target.value) hit(wanted, value)
       if (wanted === 'qr' && target.value === 'qr') struggling.value = Date.now() - since > PATIENCE
     }
     await new Promise((r) => setTimeout(r, 150))
   }
 }
 
-function finish(kind: Target, value: string) {
-  stop()
+/** Um cupom por vez, sem fechar: a pessoa passa um atrás do outro. */
+function hit(kind: Target, value: string) {
+  since = Date.now()
+  struggling.value = false
+  const sighting = sequence.see(value)
+  if (sighting === 'same') return
+  if (sighting === 'again') {
+    notice.value = 'Este cupom já foi lido. Aponte para o próximo.'
+    return
+  }
+  count.value++
+  notice.value = 'Cupom lido. Aponte para o próximo.'
   navigator.vibrate?.(80)
-  if (kind === 'qr') emit('qr', value)
-  else emit('key', value)
+  flash.value = true
+  clearTimeout(dim)
+  dim = setTimeout(() => (flash.value = false), 900)
+  const [current, reading] = [run, sequence]
+  void props.send(kind, value).then((sent) => {
+    if (sent) return
+    reading.fail(value)
+    if (current !== run) return
+    count.value--
+    notice.value = 'O último cupom não foi salvo. Veja o motivo na lista abaixo.'
+  })
 }
 
 /** Lê com calma o quadro deste instante, também de lado ou de cabeça para baixo. */
@@ -107,7 +141,7 @@ async function shoot() {
   try {
     const key = await readFrame(false)
     if (current !== run) return
-    if (key) return finish('key', key)
+    if (key) return hit('key', key)
     notice.value = 'Não deu para ler. Aproxime até os 44 números ocuparem o quadro, sem reflexos.'
   } catch {
     if (current === run) notice.value = 'O leitor da chave não abriu. Confira a conexão.'
@@ -130,7 +164,7 @@ async function readFrame(quick: boolean): Promise<string | null> {
 async function scanWithDevice() {
   try {
     const value = await platform.native!.scan()
-    if (value) emit('qr', value)
+    if (value) await props.send('qr', value)
   } catch {
     error.value = 'Não foi possível abrir a câmera. Confira a permissão nas configurações do aparelho ou escolha uma foto do cupom.'
   }
@@ -152,7 +186,8 @@ async function toggleTorch() {
     <UiAlert v-if="error" tone="error">{{ error }}</UiAlert>
     <div v-show="active" class="relative overflow-hidden rounded-xl bg-black">
       <video ref="video" muted playsinline class="aspect-square w-full object-cover md:aspect-video" />
-      <div class="pointer-events-none absolute inset-0 m-auto rounded-2xl border-4 border-white/80" :class="target === 'qr' ? 'aspect-square h-3/5' : 'h-1/3 w-[94%]'" />
+      <div class="pointer-events-none absolute inset-0 m-auto rounded-2xl border-4 transition-colors" :class="[target === 'qr' ? 'aspect-square h-3/5' : 'h-1/3 w-[94%]', flash ? 'border-success' : 'border-white/80']" />
+      <p v-if="count" class="absolute top-3 left-3 rounded-full px-3 py-1.5 text-sm font-semibold text-white transition-colors" :class="flash ? 'bg-success' : 'bg-black/70'">{{ count === 1 ? '1 cupom lido' : `${count} cupons lidos` }}</p>
       <div class="absolute inset-x-3 bottom-3 flex gap-1 rounded-2xl bg-black/70 p-1" role="group" aria-label="O que a câmera lê">
         <button
           v-for="t in targets"
@@ -183,7 +218,7 @@ async function toggleTorch() {
       </template>
       <template v-else>
         <UiButton v-if="target === 'key'" :busy="shooting" @click="shoot">Tirar foto</UiButton>
-        <UiButton variant="secondary" @click="stop">Fechar câmera</UiButton>
+        <UiButton variant="secondary" @click="stop">{{ count ? 'Concluir' : 'Fechar câmera' }}</UiButton>
       </template>
       <UiButton v-if="torch !== null" variant="secondary" :aria-pressed="torch" @click="toggleTorch">
         {{ torch ? 'Apagar lanterna' : 'Acender lanterna' }}

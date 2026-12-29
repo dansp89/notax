@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiCard, UiInput } from '@notax/ui'
 import { api, ApiError, type CaptureResult, type DocumentDetail, type DocumentSummary, type ImportResult } from '../../lib/api'
 import { toBase64 } from '../../lib/base64'
@@ -50,7 +50,9 @@ const batch = ref<{ read: number; failed: number }>()
 const { state, run } = useAction()
 const canCapture = computed(() => workspace.value && workspace.value.role !== 'viewer')
 let next = 0
-let wanted = '' // chave lida agora, cuja consulta à SEFAZ abre sozinha
+const filming = ref(false)
+/** Chaves lidas nesta visita que ainda esperam o código da imagem da SEFAZ. */
+const waiting = new Set<string>()
 const lookupMessages = { pending: 'Buscando os dados na SEFAZ…', done: 'Dados recebidos da SEFAZ.', failed: 'A SEFAZ não devolveu os dados.' }
 const gone = new AbortController()
 onBeforeUnmount(() => gone.abort())
@@ -68,14 +70,10 @@ function show(result: CaptureResult) {
     result.document.id,
     (detail) => {
       entry.detail = detail
-      // Só a pessoa sabe ler a imagem da SEFAZ: a consulta já abre, para faltar apenas isso.
-      if (detail.accessKey && detail.accessKey === wanted) {
-        wanted = ''
-        entry.completing = true
-      }
       entry.document = detail
       entry.title = issuerLabel(detail)
       entry.message = detail.lookup ? `${known} ${lookupMessages[detail.lookup.status]}` : known
+      askNext()
     },
     gone.signal,
   )
@@ -89,10 +87,32 @@ async function submit(type: 'qr_code' | 'access_key', value: string) {
   else show(await api<CaptureResult>('POST', '/nfce/captures', { type, value }))
 }
 
-/** Chave lida pela câmera: a nota é salva já, e a consulta traz os itens. */
-function captureKey(value: string) {
-  wanted = value
-  return capture('access_key', value)
+/** Guarda uma leitura e devolve o motivo, se não deu. Espera quando o servidor limita as capturas por minuto. */
+async function deliver(type: 'qr_code' | 'access_key', value: string): Promise<string | null> {
+  if (type === 'access_key') waiting.add(value)
+  for (let attempt = 0; ; attempt++) {
+    try {
+      await submit(type, value)
+      return null
+    } catch (e) {
+      if (!(e instanceof ApiError) || e.status === 401) throw e
+      if (e.status !== 429 || attempt === 8) return e.message
+      if (progress.value) progress.value = 'Muitas fotos seguidas. Continuando em instantes…'
+      await new Promise((r) => setTimeout(r, 10_000))
+    }
+  }
+}
+
+/** As leituras da câmera são enviadas em fila, sem parar a leitura do próximo cupom. */
+let sending: Promise<unknown> = Promise.resolve()
+function receiveReading(kind: 'qr' | 'key', value: string): Promise<boolean> {
+  const sent = sending.then(async () => {
+    const refused = await deliver(kind === 'qr' ? 'qr_code' : 'access_key', value).catch((e) => (e instanceof ApiError ? e.message : 'Não foi possível salvar. Mostre o cupom de novo.'))
+    if (refused) add({ title: 'Cupom lido pela câmera', message: refused, failed: true })
+    return !refused
+  })
+  sending = sent
+  return sent
 }
 
 function capture(type: 'qr_code' | 'access_key', value: string) {
@@ -120,6 +140,27 @@ function completed(entry: Entry, { document }: CaptureResult) {
   entry.document = document
   entry.title = issuerLabel(document)
   entry.message = lookupMessages.done
+  if (document.accessKey) waiting.delete(document.accessKey)
+  askNext()
+}
+
+/**
+ * Só a pessoa sabe ler a imagem da SEFAZ. As consultas abrem sozinhas, uma de cada
+ * vez, e nunca durante a leitura dos cupons.
+ */
+function askNext() {
+  if (filming.value || progress.value || entries.value.some((e) => e.completing)) return
+  const next = entries.value.findLast((e) => e.detail?.accessKey && waiting.has(e.detail.accessKey) && canComplete(e))
+  if (next) next.completing = true
+}
+watch([filming, progress], askNext)
+
+const canComplete = ({ detail }: Entry) => !!detail?.accessKey && !['xml', 'sefaz'].includes(detail.dataSource) && detail.lookup?.status !== 'pending'
+
+/** Quem cancela uma consulta não quer ver a próxima: os botões continuam na lista. */
+function cancelConsult(entry: Entry) {
+  waiting.clear()
+  entry.completing = false
 }
 
 const isXml = (f: File) => /\.xml$/i.test(f.name) || /^(text|application)\/xml$/.test(f.type)
@@ -134,7 +175,7 @@ function receive(selected: File[]) {
       for (const [i, f] of photos.entries()) {
         if (gone.signal.aborted) return
         progress.value = photos.length > 1 ? `Lendo foto ${i + 1} de ${photos.length}…` : 'Lendo a foto…'
-        if (await importPhoto(f, photos.length === 1)) read++
+        if (await importPhoto(f)) read++
       }
       if (photos.length > 1) batch.value = { read, failed: photos.length - read }
       progress.value = 'Importando…'
@@ -146,7 +187,7 @@ function receive(selected: File[]) {
 }
 
 /** Devolve true quando a nota foi capturada. */
-async function importPhoto(file: File, alone: boolean): Promise<boolean> {
+async function importPhoto(file: File): Promise<boolean> {
   const failed = (message: string) => {
     add({ title: file.name || 'Foto', message, failed: true })
     return false
@@ -162,7 +203,6 @@ async function importPhoto(file: File, alone: boolean): Promise<boolean> {
       type = 'access_key'
       progress.value = `${progress.value.replace(/…$/, '')}: QR Code ilegível, procurando a chave de acesso…`
       value = await readKey(photo)
-      if (alone && value) wanted = value
     }
   } catch {
     return failed('O QR Code está ilegível, e o leitor da chave não abriu. Confira a conexão e envie a foto de novo.')
@@ -171,18 +211,8 @@ async function importPhoto(file: File, alone: boolean): Promise<boolean> {
   }
   if (!value) return failed('Nem o QR Code nem a chave de acesso puderam ser lidos. Fotografe de perto, sem reflexos, com um dos dois inteiro no quadro.')
   // Uma falha não interrompe o lote: a lista mostra quais fotos enviar de novo.
-  for (let attempt = 0; ; attempt++) {
-    try {
-      await submit(type, value)
-      return true
-    } catch (e) {
-      if (!(e instanceof ApiError) || e.status === 401) throw e
-      if (e.status !== 429 || attempt === 8 || gone.signal.aborted) return failed(e.message)
-      // Lote grande: o servidor limita as capturas por minuto.
-      progress.value = 'Muitas fotos seguidas. Continuando em instantes…'
-      await new Promise((r) => setTimeout(r, 10_000))
-    }
-  }
+  const refused = await deliver(type, value)
+  return refused ? failed(refused) : true
 }
 
 async function importXml(selected: File[]) {
@@ -243,7 +273,7 @@ async function queueFiles(selected: File[]) {
             :busy-text="progress || 'Enviando…'"
             @files="receive"
           />
-          <CameraReader :busy="state.busy" @qr="capture('qr_code', $event)" @key="captureKey" />
+          <CameraReader v-model:active="filming" :busy="state.busy" :send="receiveReading" />
         </div>
         <div v-else class="grid grid-cols-1 gap-4">
           <KeyPhoto :busy="state.busy" @read="useKey" />
@@ -282,8 +312,8 @@ async function queueFiles(selected: File[]) {
                 <RouterLink :to="{ name: 'document', params: { id: e.document.id } }" class="py-2 underline-offset-4 hover:underline">Ver nota</RouterLink>
               </div>
             </div>
-            <template v-if="e.detail && !['xml', 'sefaz'].includes(e.detail.dataSource) && e.detail.lookup?.status !== 'pending' && e.detail.accessKey">
-              <SefazConsult v-if="e.completing" class="mt-3" :access-key="e.detail.accessKey" @saved="completed(e, $event)" @close="e.completing = false" />
+            <template v-if="canComplete(e)">
+              <SefazConsult v-if="e.completing" class="mt-3" :access-key="e.detail!.accessKey!" @saved="completed(e, $event)" @close="cancelConsult(e)" />
               <UiButton v-else variant="secondary" class="mt-2" @click="e.completing = true">Trazer os itens da SEFAZ</UiButton>
             </template>
           </li>

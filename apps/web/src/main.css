@@ -34,11 +34,11 @@
   --line: #e3e3e3;
   --field: #858585;
   --shimmer: #f7f7f7;
-  --brand: #ea580c;
+  --brand: #cf4a08; /* o laranja mais claro em que o texto branco pequeno se lê bem (4,5:1) */
   --chart: #ea580c;
-  --brand-strong: #f97316;
+  --brand-strong: #b03a0a;
   --brand-text: #a63804;
-  --on-brand: #141414;
+  --on-brand: #ffffff;
   --danger: #b4123a;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.05);
   /* O Capacitor fornece as variáveis nas versões do Android em que env() falha. */
@@ -55,11 +55,11 @@
   --line: #2e2e2e;
   --field: #7a7a7a;
   --shimmer: #474747;
-  --brand: #fb7f24;
+  --brand: #cf4a08;
   --chart: #f07320; /* áreas grandes pedem um tom abaixo do laranja dos botões */
-  --brand-strong: #ff9a4d;
+  --brand-strong: #b03a0a;
   --brand-text: #ff9a4d;
-  --on-brand: #141414;
+  --on-brand: #ffffff;
   --danger: #ff8fa0;
   --card-shadow: 0 0 0 1px rgb(255 255 255 / 0.05);
 }
@@ -87,9 +87,12 @@ body:has(dialog[open]) {
   initial-value: 0;
 }
 .menu-panel {
-  --muted: #2e1003;
-  --menu-from: #ea580c;
-  --menu-to: #ff9a4d;
+  --ink: #ffffff;
+  --muted: #fff1e8;
+  --line: rgb(255 255 255 / 0.3);
+  --menu-from: #c74608;
+  --menu-to: #9c3206;
+  --glow-max: 0.12; /* mais brilho apagaria o texto branco */
   --brand-x: #ffffff; /* o X do nome fica direto sobre o laranja */
   --menu-thumb: #ffffff; /* laranja sumiria sobre o laranja */
   color: var(--ink);
@@ -101,7 +104,7 @@ body:has(dialog[open]) {
 }
 .dark .menu-panel {
   --muted: #ffeadd;
-  --brand-x: #ffb880;
+  --line: #2e2e2e;
   --menu-from: #b03a0a;
   --menu-to: #4a1703;
   --menu-thumb: var(--brand);
@@ -111,7 +114,13 @@ body:has(dialog[open]) {
   --glow: 1;
 }
 .menu-panel input:focus {
-  outline-color: var(--ink);
+  outline-color: #ffffff;
+}
+/* A escolha do workspace tem fundo branco no tema claro: nela, o texto continua escuro. */
+:root:not(.dark) .menu-panel :is(input, input + span, [role='listbox']) {
+  --ink: #141414;
+  --muted: #5c5c5c;
+  --line: #e3e3e3;
 }
 
 .drawer {
