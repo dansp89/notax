@@ -9,7 +9,7 @@ const key = /Mac|iPhone|iPad/.test(navigator.userAgent) ? '⌘ S' : 'Ctrl + S'
 
 <template>
   <!-- A região existe sempre: leitores de tela anunciam o que muda dentro dela. -->
-  <div role="status" class="pointer-events-none fixed inset-x-3 bottom-[calc(max(1.25rem,var(--safe-bottom))+6rem)] z-10 md:right-6 md:bottom-5 md:left-70">
+  <div role="status" class="pointer-events-none fixed inset-x-3 bottom-[calc(var(--dock)+6rem)] z-10 md:right-6 md:bottom-5 md:left-70">
     <div
       v-if="!keyboardOpen && (hasChanges || saving.result === 'saved')"
       class="page-enter pointer-events-auto mx-auto flex max-w-2xl flex-wrap items-center justify-end gap-2 rounded-2xl border bg-surface p-2.5 pl-4 shadow-bar"

@@ -44,6 +44,8 @@
   /* O Capacitor fornece as variáveis nas versões do Android em que env() falha. */
   --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  /* Onde o menu de baixo se apoia: com folga, para ninguém tocar sem querer nos botões do aparelho. */
+  --dock: max(1.25rem, calc(var(--safe-bottom) + 0.75rem));
 }
 
 .dark {
