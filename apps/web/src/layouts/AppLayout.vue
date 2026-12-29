@@ -6,6 +6,7 @@ import BrandMark from '../components/BrandMark.vue'
 import IconButton from '../components/IconButton.vue'
 import SaveBar from '../components/SaveBar.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
+import { keyboardOpen } from '../lib/keyboard'
 import { hasChanges } from '../lib/saving'
 import { session, workspace } from '../lib/session'
 import { startWarming } from '../lib/warm'
@@ -67,7 +68,7 @@ watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
     </main>
     <SaveBar />
 
-    <nav aria-label="Principal" class="fixed inset-x-3 bottom-[max(1.25rem,var(--safe-bottom))] z-10 mx-auto flex max-w-md rounded-3xl border border-line bg-surface px-1.5 shadow-bar select-none md:hidden">
+    <nav v-show="!keyboardOpen" aria-label="Principal" class="fixed inset-x-3 bottom-[max(1.25rem,var(--safe-bottom))] z-10 mx-auto flex max-w-md rounded-3xl border border-line bg-surface px-1.5 shadow-bar select-none md:hidden">
       <RouterLink
         v-for="t in tabs"
         :key="t.name"

@@ -1,4 +1,5 @@
 import { computed, onScopeDispose, reactive, shallowReactive } from 'vue'
+import { keyboardOpen } from './keyboard'
 
 interface Saver {
   dirty: () => boolean
@@ -23,6 +24,8 @@ export async function saveAll() {
   const changed = [...savers].filter((s) => s.dirty())
   if (saving.busy || !changed.length) return
   clearTimeout(timer)
+  // Fecha o teclado, para o resultado aparecer.
+  if (keyboardOpen.value) (document.activeElement as HTMLElement | null)?.blur()
   saving.busy = true
   saving.result = ''
   let ok = false
