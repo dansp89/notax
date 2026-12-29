@@ -104,11 +104,11 @@ func Fill(ctx context.Context, tx pgx.Tx, ws, id identity.ID, d Identification, 
 		UPDATE fiscal_documents SET issue_date = $3::text::date, issued_at = $4, competence = $5, total_amount = $6,
 		       products_amount = $7, discount_amount = $8, approx_taxes_amount = $9, change_amount = $10,
 		       signature_digest = NULLIF($11::text, ''), warnings = $12, issuer_tax_id = $13,
-		       data_source = $14, receipt = $15, signature_verified = $16, processing_status = 'retrieved', manual_fields = '[]',
+		       data_source = $14, receipt = $15, signature_verified = $16, issue_time = $17::text::time, processing_status = 'retrieved', manual_fields = '[]',
 		       reviewed_at = NULL, reviewed_by = NULL, version = version + 1, updated_at = now()
 		WHERE workspace_id = $1 AND id = $2`,
 		ws, id, d.IssueDate, c.IssuedAt, d.Competence, d.Total, c.Products, c.Discount, c.ApproxTaxes, c.Change,
-		c.SignatureValue, warnings, d.IssuerTaxID, d.Source, c.Receipt, c.SignatureVerified)
+		c.SignatureValue, warnings, d.IssuerTaxID, d.Source, c.Receipt, c.SignatureVerified, c.IssueTime)
 	// O protocolo de um arquivo substituído não vale mais.
 	b.Queue(`UPDATE fiscal_documents SET fiscal_status = 'unknown', fiscal_status_source = NULL, authorization_protocol = NULL, authorized_at = NULL
 		WHERE workspace_id = $1 AND id = $2 AND fiscal_status_source = 'xml_protocol'`, ws, id)

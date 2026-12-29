@@ -37,6 +37,9 @@ func TestParsePage(t *testing.T) {
 	if *id.Total != "1221.78" || *id.IssueDate != "2026-12-17" || id.Competence != "2026-12" || id.Source != documents.SourceSEFAZ {
 		t.Errorf("%+v", id)
 	}
+	if c.IssueTime == nil || *c.IssueTime != "11:55:38" || c.IssuedAt != nil {
+		t.Errorf("hora: %v", c.IssueTime)
+	}
 	p := c.Parties[0]
 	if len(c.Parties) != 1 || *p.Name != "MERCADO FICTICIO & FILHOS LTDA" || *p.City != "MANAUS" || *p.UF != "AM" || *p.TaxIDType != "cnpj" {
 		t.Errorf("%+v", c.Parties)

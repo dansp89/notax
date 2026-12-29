@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { difference, metricsPath, periodText, pointNames, previousText, readView, share, shiftMonth, shortMoney, ticks, viewQuery } from './metrics'
+import { difference, groupings, hourNames, metricsPath, periodText, pointNames, previousText, readView, share, shiftMonth, shortMoney, ticks, viewQuery, weekdayNames } from './metrics'
 
 const today = new Date(2026, 11, 28)
 
@@ -15,6 +15,23 @@ test('pede o intervalo inteiro', () => {
   expect(metricsPath(readView({ ver: 'mes', mes: '2024-02' }, today))).toBe('/accounting/metrics?from=2024-02-01&to=2024-02-29&by=day')
   expect(metricsPath(readView({ ver: 'anos', tipo: '65' }, today))).toBe('/accounting/metrics?by=year&model=65')
   expect([shiftMonth('2026-01', -1), shiftMonth('2026-12', 1)]).toEqual(['2025-12', '2027-01'])
+})
+
+test('agrupa só pelo que faz sentido no período', () => {
+  expect(metricsPath(readView({ ver: 'mes', mes: '2026-12', por: 'week' }, today))).toBe('/accounting/metrics?from=2026-12-01&to=2026-12-31&by=week')
+  expect(readView({ ver: 'mes', mes: '2026-12', por: 'year' }, today).by).toBe('')
+  const view = readView({ ver: 'ano', ano: '2026', por: 'day' }, today)
+  expect(readView(viewQuery(view), today)).toEqual(view)
+  expect(groupings({ mode: 'datas', from: '2026-12-01', to: '2026-12-07' })).toEqual(['day'])
+  expect(groupings({ mode: 'datas', from: '2026-11-20', to: '2026-12-19' })).toEqual(['day', 'week', 'month'])
+  expect(groupings({ mode: 'datas', from: '2010-01-01', to: '2026-12-31' })).toEqual(['month', 'year'])
+})
+
+test('nomeia semanas, dias da semana e horas', () => {
+  expect(pointNames('2026-12-28', 'week', false)).toEqual({ label: '28/12', title: 'semana de 28/12/2026 a 03/01/2027' })
+  expect(pointNames('2026-12-28', 'day', false, true).label).toBe('28/12')
+  expect([weekdayNames(1).title, weekdayNames(7).label]).toEqual(['Segunda', 'Dom'])
+  expect([hourNames(9).title, hourNames(23).title]).toEqual(['Das 9h às 10h', 'Das 23h às 0h'])
 })
 
 test('compara sem perder centavos', () => {

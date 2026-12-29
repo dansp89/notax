@@ -2098,7 +2098,7 @@ export interface components {
             /** Format: date */
             to: string;
             /** @enum {string} */
-            by: "day" | "month" | "year";
+            by: "day" | "week" | "month" | "year";
             /** @description Média das notas com valor. */
             averageAmount: components["schemas"]["DecimalString"] | null;
             /** @description Notas sem valor, fora do total. */
@@ -2115,11 +2115,22 @@ export interface components {
                 /** Format: date */
                 to: string;
             }) | null;
-            /** @description Todos os dias, meses ou anos do intervalo, inclusive os sem notas. */
+            /** @description Todos os dias, semanas, meses ou anos do intervalo, inclusive os sem notas. A semana começa na segunda e pode iniciar antes do intervalo. */
             series: (components["schemas"]["MetricsTotals"] & {
                 /** Format: date */
                 start: string;
             })[];
+            /** @description Soma por dia da semana, sempre com os sete. */
+            weekdays: (components["schemas"]["MetricsTotals"] & {
+                /** @description 1 é segunda e 7 é domingo. */
+                weekday: number;
+            })[];
+            /** @description Soma por hora local escrita na nota, sempre com as 24. */
+            hours: (components["schemas"]["MetricsTotals"] & {
+                hour: number;
+            })[];
+            /** @description Notas sem a hora da emissão, fora da soma por hora. */
+            withoutTimeCount: number;
             /** @description Até 100, do maior valor para o menor. */
             issuers: (components["schemas"]["MetricsTotals"] & {
                 taxId: string | null;
@@ -3970,8 +3981,8 @@ export interface operations {
                 from?: string;
                 /** @description Último dia. Exige `from`. */
                 to?: string;
-                /** @description Agrupamento da série. Se omitido, depende do tamanho do intervalo. Por dia, no máximo um ano. */
-                by?: "day" | "month" | "year";
+                /** @description Agrupamento da série. Se omitido, depende do tamanho do intervalo. Por dia, no máximo um ano; por semana, cinco. */
+                by?: "day" | "week" | "month" | "year";
                 /** @description CNPJ ou CPF do emitente, sem pontuação. */
                 issuer?: string;
                 model?: "55" | "65" | "nfse";

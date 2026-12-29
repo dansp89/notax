@@ -10,7 +10,8 @@ import TabBar from '../../components/TabBar.vue'
 import { ApiError, type Metrics, type MetricsOptions } from '../../lib/api'
 import { competenceTitle, countNotes, formatCompetence, formatMoney, formatTaxId, paymentLabel } from '../../lib/labels'
 import { live, one, prefetch } from '../../lib/live'
-import { daysBefore, difference, isoDay, metricsPath, periodText, pointNames, previousText, readView, share, shiftMonth, viewQuery, type Mode, type View } from '../../lib/metrics'
+import { daysBefore, difference, groupings, hourNames, isoDay, metricsPath, periodText, pointNames, previousText, readView, share, shiftMonth, viewQuery, weekdayNames, type Grouping, type Mode, type View } from '../../lib/metrics'
+import PatternCard from './PatternCard.vue'
 
 const route = useRoute()
 const router = useRouter()
@@ -25,7 +26,9 @@ const today = new Date()
 const view = computed(() => readView(route.query, today))
 const go = (change: Partial<View>, keep = false) => void router[keep ? 'push' : 'replace']({ query: viewQuery({ ...view.value, ...change }) })
 const field = <K extends keyof View>(name: K) => computed({ get: () => view.value[name], set: (value: View[K]) => go({ [name]: value } as Partial<View>) })
-const [mode, month, year, issuer, model] = [field('mode'), field('month'), field('year'), field('issuer'), field('model')]
+/** Cada período tem os próprios agrupamentos: a troca volta ao mais claro. */
+const changeMode = () => computed({ get: () => view.value.mode, set: (value: Mode) => go({ mode: value, by: '' }) })
+const [mode, month, year, issuer, model] = [changeMode(), field('month'), field('year'), field('issuer'), field('model')]
 /** Datas pela metade ficam só no campo, até fazerem sentido. */
 const dates = ref({ from: view.value.from, to: view.value.to })
 watch(view, (v) => (dates.value = { from: v.from, to: v.to }))
@@ -122,28 +125,40 @@ const notices = computed(() => {
   const list: string[] = []
   if (m.withoutTotalCount) list.push(`${countNotes(m.withoutTotalCount)} sem valor, fora do total.`)
   if (m.cancelledCount) list.push(`${countNotes(m.cancelledCount)} ${m.cancelledCount === 1 ? 'cancelada' : 'canceladas'}, fora do total.`)
-  if (m.by === 'day' && Number(m.withoutDateAmount)) list.push(`${formatMoney(m.withoutDateAmount)} de notas sem o dia da emissão: estão no total, mas não no gráfico.`)
+  if ((m.by === 'day' || m.by === 'week') && Number(m.withoutDateAmount)) list.push(`${formatMoney(m.withoutDateAmount)} de notas sem o dia da emissão: estão no total, mas não no gráfico.`)
   return list
 })
 
-const chart = computed(() => ({ day: { title: 'Valor por dia', unit: 'dia' }, month: { title: 'Valor por mês', unit: 'mês' }, year: { title: 'Valor por ano', unit: 'ano' } })[data.value!.by])
+const groupNames: Record<Grouping, string> = { day: 'Dia', week: 'Semana', month: 'Mês', year: 'Ano' }
+const groups = computed(() => groupings(shown.value))
+const chart = computed(() => ({ day: { title: 'Valor por dia', unit: 'dia' }, week: { title: 'Valor por semana', unit: 'semana' }, month: { title: 'Valor por mês', unit: 'mês' }, year: { title: 'Valor por ano', unit: 'ano' } })[data.value!.by])
 const columns = computed<Column[]>(() => {
   const m = data.value!
   const manyYears = m.series[0]?.start.slice(0, 4) !== m.series.at(-1)?.start.slice(0, 4)
-  return m.series.map((p) => ({ key: p.start, ...pointNames(p.start, m.by, manyYears), value: Number(p.totalAmount), amount: formatMoney(p.totalAmount), note: countNotes(p.documentCount) }))
+  const manyMonths = m.series[0]?.start.slice(0, 7) !== m.series.at(-1)?.start.slice(0, 7)
+  return m.series.map((p) => ({ key: p.start, ...pointNames(p.start, m.by, manyYears, manyMonths), value: Number(p.totalAmount), amount: formatMoney(p.totalAmount), note: countNotes(p.documentCount) }))
 })
 /** Abaixo do gráfico: a coluna escolhida ou, sem escolha, a maior. */
 const reading = computed(() => {
   const picked = columns.value.find((c) => c.key === chosen.value)
   if (picked) return { lead: `${picked.title.replace(/^./, (l) => l.toUpperCase())}:`, column: picked }
   const best = columns.value.reduce((max, c) => (c.value > max.value ? c : max), columns.value[0]!)
-  return best?.value ? { lead: `Maior ${chart.value.unit}: ${best.title}, com`, column: best } : null
+  return best?.value ? { lead: `Maior ${chart.value.unit}: ${best.title.replace(/^semana /, '')}, com`, column: best } : null
 })
 const inside = computed(() => {
   const c = reading.value?.column
-  if (!c || data.value!.by === 'day') return null
+  if (!c || data.value!.by === 'day' || data.value!.by === 'week') return null
   const byYear = data.value!.by === 'year'
-  return { label: byYear ? 'Ver mês a mês' : 'Ver dia a dia', full: `Ver ${c.title} ${byYear ? 'mês a mês' : 'dia a dia'}`, to: (byYear ? { mode: 'ano', year: c.key.slice(0, 4) } : { mode: 'mes', month: c.key.slice(0, 7) }) as Partial<View> }
+  return { label: byYear ? 'Ver mês a mês' : 'Ver dia a dia', full: `Ver ${c.title} ${byYear ? 'mês a mês' : 'dia a dia'}`, to: (byYear ? { mode: 'ano', year: c.key.slice(0, 4), by: '' } : { mode: 'mes', month: c.key.slice(0, 7), by: '' }) as Partial<View> }
+})
+
+type Part = Metrics['hours'][number] | Metrics['weekdays'][number]
+const part = (p: Part, names: { label: string; title: string }): Column => ({ key: names.label, ...names, value: Number(p.totalAmount), amount: formatMoney(p.totalAmount), note: countNotes(p.documentCount) })
+const weekdays = computed(() => data.value!.weekdays.map((w) => part(w, weekdayNames(w.weekday))))
+const hours = computed(() => data.value!.hours.map((h) => part(h, hourNames(h.hour))))
+const withoutTime = computed(() => {
+  const n = data.value!.withoutTimeCount
+  return n ? `${countNotes(n)} sem a hora da emissão, fora deste gráfico.` : ''
 })
 
 const stores = computed<Bar[]>(() =>
@@ -238,9 +253,20 @@ const payments = computed<Bar[]>(() =>
         </UiCard>
 
         <UiCard>
-          <div class="mb-3 flex flex-wrap items-baseline justify-between gap-x-4">
-            <h2 class="font-semibold">{{ chart.title }}</h2>
-            <p class="text-sm text-muted">em reais</p>
+          <div class="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+            <h2 class="font-semibold">{{ chart.title }} <span class="text-sm font-normal text-muted">em reais</span></h2>
+            <div v-if="groups.length > 1" class="flex gap-1 rounded-xl bg-line/60 p-1" role="group" aria-label="Agrupar por">
+              <button
+                v-for="g in groups"
+                :key="g"
+                type="button"
+                :aria-pressed="data.by === g"
+                class="min-h-9 cursor-pointer rounded-lg px-3 text-sm font-semibold text-muted transition active:scale-[.97] hover:text-ink focus-visible:outline-2 focus-visible:outline-brand aria-pressed:bg-surface aria-pressed:text-brand aria-pressed:shadow-card"
+                @click="go({ by: g })"
+              >
+                {{ groupNames[g] }}
+              </button>
+            </div>
           </div>
           <ColumnChart v-model="chosen" :columns="columns" :label="`${chart.title} ${periodText(shown)}`" />
           <div v-if="reading" class="mt-3 flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-2 border-t border-line pt-3">
@@ -267,6 +293,8 @@ const payments = computed<Bar[]>(() =>
         </UiCard>
 
         <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+          <PatternCard title="Dias da semana" :columns="weekdays" lead="Dia com maior valor" />
+          <PatternCard title="Horários" :columns="hours" lead="Horário com maior valor" :notice="withoutTime" />
           <UiCard title="Onde foi gasto">
             <RankBars :key="path" :bars="stores" hint="Ver só esta loja" @pick="go({ issuer: $event }, true)" />
             <p v-if="data.issuerCount > stores.length" class="mt-2 text-sm text-muted">As {{ stores.length }} maiores de {{ data.issuerCount.toLocaleString('pt-BR') }} lojas.</p>

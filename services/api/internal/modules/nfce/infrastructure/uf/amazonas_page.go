@@ -24,7 +24,7 @@ var (
 const maxPageItems = 990 // limite do leiaute da NFC-e
 
 var (
-	pageNumber    = regexp.MustCompile(`Número: ([0-9]+) Série: ([0-9]+) Emissão: ([0-9]{2}/[0-9]{2}/[0-9]{4}) `)
+	pageNumber    = regexp.MustCompile(`Número: ([0-9]+) Série: ([0-9]+) Emissão: ([0-9]{2}/[0-9]{2}/[0-9]{4}) (?:([0-9]{2}:[0-9]{2}:[0-9]{2}) )?`)
 	pageProtocol  = regexp.MustCompile(`Protocolo de Autorização: ([0-9]{15})(?: |$)`)
 	pageTaxID     = regexp.MustCompile(`^(?:CNPJ|CPF): ([0-9A-Z./-]+)$`)
 	pageCode      = regexp.MustCompile(`^\(Código: (.+) \)$`)
@@ -33,8 +33,9 @@ var (
 )
 
 // ParsePage confere a página com a chave e só aproveita o que ela informa. O
-// consumidor, a forma de pagamento, que nem sempre aparece, e os horários, que vêm
-// sem fuso, não viram dados: ficam só no texto que vai para o PDF.
+// consumidor e a forma de pagamento, que nem sempre aparece, não viram dados: ficam
+// só no texto que vai para o PDF. A hora vem sem fuso e é guardada como foi escrita,
+// sem virar um instante.
 func (amazonas) ParsePage(page []byte, key domain.AccessKey) (id documents.Identification, c documents.Content, err error) {
 	root, err := html.Parse(bytes.NewReader(page))
 	if err != nil {
@@ -133,6 +134,9 @@ func (amazonas) ParsePage(page []byte, key domain.AccessKey) (id documents.Ident
 		c.Authorization = &documents.Authorization{Protocol: p[1], Source: documents.StatusSourceSEFAZ}
 	}
 	date := issued.Format(time.DateOnly)
+	if _, err := time.Parse(time.TimeOnly, number[4]); err == nil {
+		c.IssueTime = &number[4]
+	}
 	return documents.Identification{Model: domain.Model, AccessKey: string(key), UF: key.UF(), Series: key.Series(), Number: key.Number(),
 		IssuerTaxID: taxID, Competence: key.Competence(), IssueDate: &date, Total: total, Source: documents.SourceSEFAZ}, c, nil
 }

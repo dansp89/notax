@@ -1028,7 +1028,7 @@ paths:
         - $ref: '#/components/parameters/WorkspaceId'
         - { name: from, in: query, schema: { type: string, format: date }, description: Primeiro dia. Exige `to`. }
         - { name: to, in: query, schema: { type: string, format: date }, description: Último dia. Exige `from`. }
-        - { name: by, in: query, schema: { type: string, enum: [day, month, year] }, description: 'Agrupamento da série. Se omitido, depende do tamanho do intervalo. Por dia, no máximo um ano.' }
+        - { name: by, in: query, schema: { type: string, enum: [day, week, month, year] }, description: 'Agrupamento da série. Se omitido, depende do tamanho do intervalo. Por dia, no máximo um ano; por semana, cinco.' }
         - { name: issuer, in: query, schema: { type: string, maxLength: 14 }, description: 'CNPJ ou CPF do emitente, sem pontuação.' }
         - { name: model, in: query, schema: { type: string, enum: ['55', '65', nfse] } }
       responses:
@@ -2243,11 +2243,11 @@ components:
       allOf:
         - $ref: '#/components/schemas/MetricsTotals'
         - type: object
-          required: [from, to, by, averageAmount, withoutTotalCount, cancelledCount, withoutDateCount, withoutDateAmount, previous, series, issuers, issuerCount, payments]
+          required: [from, to, by, averageAmount, withoutTotalCount, cancelledCount, withoutDateCount, withoutDateAmount, previous, series, weekdays, hours, withoutTimeCount, issuers, issuerCount, payments]
           properties:
             from: { type: string, format: date }
             to: { type: string, format: date }
-            by: { type: string, enum: [day, month, year] }
+            by: { type: string, enum: [day, week, month, year] }
             averageAmount: { oneOf: [{ $ref: '#/components/schemas/DecimalString' }, { type: 'null' }], description: Média das notas com valor. }
             withoutTotalCount: { type: integer, description: 'Notas sem valor, fora do total.' }
             cancelledCount: { type: integer, description: 'Notas canceladas, fora do total.' }
@@ -2266,7 +2266,7 @@ components:
                 - { type: 'null' }
             series:
               type: array
-              description: 'Todos os dias, meses ou anos do intervalo, inclusive os sem notas.'
+              description: 'Todos os dias, semanas, meses ou anos do intervalo, inclusive os sem notas. A semana começa na segunda e pode iniciar antes do intervalo.'
               items:
                 allOf:
                   - $ref: '#/components/schemas/MetricsTotals'
@@ -2274,6 +2274,27 @@ components:
                     required: [start]
                     properties:
                       start: { type: string, format: date }
+            weekdays:
+              type: array
+              description: 'Soma por dia da semana, sempre com os sete.'
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/MetricsTotals'
+                  - type: object
+                    required: [weekday]
+                    properties:
+                      weekday: { type: integer, minimum: 1, maximum: 7, description: 1 é segunda e 7 é domingo. }
+            hours:
+              type: array
+              description: 'Soma por hora local escrita na nota, sempre com as 24.'
+              items:
+                allOf:
+                  - $ref: '#/components/schemas/MetricsTotals'
+                  - type: object
+                    required: [hour]
+                    properties:
+                      hour: { type: integer, minimum: 0, maximum: 23 }
+            withoutTimeCount: { type: integer, description: 'Notas sem a hora da emissão, fora da soma por hora.' }
             issuers:
               type: array
               description: 'Até 100, do maior valor para o menor.'

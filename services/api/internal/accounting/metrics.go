@@ -20,8 +20,10 @@ const (
 	metricsTimeout = 10 * time.Second
 	metricsIssuers = 100
 	maxDays        = 366
+	maxWeekDays    = 5 * maxDays
 
 	byDay   = "day"
+	byWeek  = "week" // de segunda a domingo
 	byMonth = "month"
 	byYear  = "year"
 )
@@ -47,9 +49,14 @@ type Metrics struct {
 	WithoutDateAmount decimal.Decimal  `json:"withoutDateAmount"`
 	Previous          *MetricsPrevious `json:"previous"`
 	Series            []MetricsPoint   `json:"series"`
-	Issuers           []Issuer         `json:"issuers"`
-	IssuerCount       int              `json:"issuerCount"`
-	Payments          []MetricsPayment `json:"payments"`
+	// Os sete dias da semana e as 24 horas, inclusive os sem notas.
+	Weekdays []MetricsWeekday `json:"weekdays"`
+	Hours    []MetricsHour    `json:"hours"`
+	// Notas sem a hora da emissão: ficam fora de Hours.
+	WithoutTimeCount int              `json:"withoutTimeCount"`
+	Issuers          []Issuer         `json:"issuers"`
+	IssuerCount      int              `json:"issuerCount"`
+	Payments         []MetricsPayment `json:"payments"`
 }
 
 type MetricsTotals struct {
@@ -67,6 +74,16 @@ type MetricsPrevious struct {
 
 type MetricsPoint struct {
 	Start string `json:"start"`
+	MetricsTotals
+}
+
+type MetricsWeekday struct {
+	Weekday int `json:"weekday"` // 1 é segunda, 7 é domingo
+	MetricsTotals
+}
+
+type MetricsHour struct {
+	Hour int `json:"hour"`
 	MetricsTotals
 }
 
@@ -149,8 +166,8 @@ func day(t time.Time) string { return t.Format(time.DateOnly) }
 // parseRange devolve nulo quando o pedido é por todo o histórico.
 func parseRange(f MetricsFilter, today time.Time) (*interval, error) {
 	fields := map[string]string{}
-	if !slices.Contains([]string{"", byDay, byMonth, byYear}, f.By) {
-		fields["by"] = "Use day, month ou year."
+	if !slices.Contains([]string{"", byDay, byWeek, byMonth, byYear}, f.By) {
+		fields["by"] = "Use day, week, month ou year."
 	}
 	if !slices.Contains([]string{"", "55", "65", "nfse"}, f.Model) {
 		fields["model"] = "Use 55, 65 ou nfse."
@@ -174,6 +191,9 @@ func parseRange(f MetricsFilter, today time.Time) (*interval, error) {
 	}
 	if len(fields) == 0 && r != nil && f.By == byDay && r.days() > maxDays {
 		fields["by"] = "Por dia, o intervalo máximo é de um ano."
+	}
+	if len(fields) == 0 && r != nil && f.By == byWeek && r.days() > maxWeekDays {
+		fields["by"] = "Por semana, o intervalo máximo é de cinco anos."
 	}
 	if len(fields) > 0 {
 		return nil, apperr.Validation(fields)
@@ -226,7 +246,7 @@ func readMetrics(ctx context.Context, tx pgx.Tx, a Actor, f MetricsFilter, asked
 		r.to = r.to.AddDate(0, 1, -1)
 	}
 	out := Metrics{From: day(r.from), To: day(r.to), By: f.By}
-	if out.By == "" || (out.By == byDay && r.days() > maxDays) {
+	if out.By == "" || (out.By == byDay && r.days() > maxDays) || (out.By == byWeek && r.days() > maxWeekDays) {
 		out.By = r.grouping()
 	}
 	args := func(r interval) []any { return []any{a.WorkspaceID, day(r.from), day(r.to), f.Issuer, f.Model} }
@@ -248,12 +268,38 @@ func readMetrics(ctx context.Context, tx pgx.Tx, a Actor, f MetricsFilter, asked
 		out.Previous = &p
 	}
 
-	bucket := map[string]string{byDay: `d.issue_date::text`, byMonth: `d.competence || '-01'`, byYear: `left(d.competence, 4) || '-01-01'`}[out.By]
+	bucket := map[string]string{byDay: `d.issue_date::text`, byWeek: `date_trunc('week', d.issue_date)::date::text`, byMonth: `d.competence || '-01'`, byYear: `left(d.competence, 4) || '-01-01'`}[out.By]
 	points, err := collect[MetricsPoint](ctx, tx, `SELECT `+bucket+`, count(*), `+sumValued+` FROM fiscal_documents d`+metricsWhere+`AND `+bucket+` IS NOT NULL GROUP BY 1 ORDER BY 1`, args(r)...)
 	if err != nil {
 		return out, err
 	}
 	out.Series = fill(points, r, out.By)
+
+	weekdays, err := collect[MetricsWeekday](ctx, tx, `SELECT extract(isodow FROM d.issue_date)::int, count(*), `+sumValued+` FROM fiscal_documents d`+metricsWhere+`AND d.issue_date IS NOT NULL GROUP BY 1`, args(r)...)
+	if err != nil {
+		return out, err
+	}
+	for i := range 7 {
+		out.Weekdays = append(out.Weekdays, MetricsWeekday{Weekday: i + 1, MetricsTotals: MetricsTotals{TotalAmount: "0.00"}})
+	}
+	for _, w := range weekdays {
+		out.Weekdays[w.Weekday-1] = w
+	}
+	// Sem hora, a linha vem como -1.
+	hours, err := collect[MetricsHour](ctx, tx, `SELECT COALESCE(extract(hour FROM d.issue_time)::int, -1), count(*), `+sumValued+` FROM fiscal_documents d`+metricsWhere+`GROUP BY 1`, args(r)...)
+	if err != nil {
+		return out, err
+	}
+	for i := range 24 {
+		out.Hours = append(out.Hours, MetricsHour{Hour: i, MetricsTotals: MetricsTotals{TotalAmount: "0.00"}})
+	}
+	for _, h := range hours {
+		if h.Hour < 0 {
+			out.WithoutTimeCount = h.DocumentCount
+		} else {
+			out.Hours[h.Hour] = h
+		}
+	}
 
 	type issuerRow struct {
 		Issuer
@@ -282,10 +328,12 @@ func readMetrics(ctx context.Context, tx pgx.Tx, a Actor, f MetricsFilter, asked
 	return out, err
 }
 
-// fill inclui os dias, meses ou anos sem notas.
+// fill inclui os dias, semanas, meses ou anos sem notas.
 func fill(points []MetricsPoint, r interval, by string) []MetricsPoint {
 	start, step := r.from, [3]int{0, 0, 1}
 	switch by {
+	case byWeek:
+		start, step = r.from.AddDate(0, 0, -(int(r.from.Weekday())+6)%7), [3]int{0, 0, 7}
 	case byMonth:
 		start, step = time.Date(r.from.Year(), r.from.Month(), 1, 0, 0, 0, 0, time.UTC), [3]int{0, 1, 0}
 	case byYear:

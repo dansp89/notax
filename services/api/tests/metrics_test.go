@@ -51,6 +51,22 @@ func TestMetrics(t *testing.T) {
 	if len(series) != 31 || fmt.Sprint(series[30]) != "map[documentCount:2 start:2026-12-31 totalAmount:21.05]" || fmt.Sprint(series[1]) != "map[documentCount:0 start:2026-12-02 totalAmount:0.00]" {
 		t.Errorf("%v", series)
 	}
+	// 01/12/2026 é terça, e 31/12, quinta. A nota só identificada não tem dia nem hora.
+	week := month["weekdays"].([]any)
+	if len(week) != 7 || fmt.Sprint(week[1]) != "map[documentCount:1 totalAmount:50.10 weekday:2]" || fmt.Sprint(week[3]) != "map[documentCount:2 totalAmount:21.05 weekday:4]" || fmt.Sprint(week[6]) != "map[documentCount:0 totalAmount:0.00 weekday:7]" {
+		t.Errorf("%v", week)
+	}
+	hours, counted := month["hours"].([]any), 0.0
+	for _, h := range hours {
+		counted += h.(m)["documentCount"].(float64)
+	}
+	if len(hours) != 24 || counted != 3 || month["withoutTimeCount"] != 1.0 {
+		t.Errorf("%v", hours)
+	}
+	weeks := get("?from=2026-12-01&to=2026-12-31&by=week")["series"].([]any)
+	if len(weeks) != 5 || fmt.Sprint(weeks[0]) != "map[documentCount:1 start:2026-11-30 totalAmount:50.10]" || fmt.Sprint(weeks[4]) != "map[documentCount:2 start:2026-12-28 totalAmount:21.05]" {
+		t.Errorf("%v", weeks)
+	}
 	if p := month["previous"].(m); p["from"] != "2026-11-01" || p["totalAmount"] != "0.00" {
 		t.Errorf("%v", p)
 	}
@@ -72,7 +88,7 @@ func TestMetrics(t *testing.T) {
 	e.exec(`UPDATE fiscal_documents SET fiscal_status = 'cancelled', fiscal_status_source = 'x' WHERE workspace_id = $1 AND number = 1`, ws)
 	check(get("?from=2026-12-01&to=2026-12-31"), map[string]any{"documentCount": 4, "totalAmount": "21.05", "cancelledCount": 1})
 
-	for _, q := range []string{"?from=2026-12-01", "?from=2026-13-01&to=2026-12-01", "?from=2026-12-02&to=2026-12-01", "?by=week", "?model=1", "?from=2024-01-01&to=2026-01-01&by=day", "?from=0001-01-01&to=9999-01-01"} {
+	for _, q := range []string{"?from=2026-12-01", "?from=2026-13-01&to=2026-12-01", "?from=2026-12-02&to=2026-12-01", "?by=hour", "?from=2020-01-01&to=2026-01-01&by=week", "?model=1", "?from=2024-01-01&to=2026-01-01&by=day", "?from=0001-01-01&to=9999-01-01"} {
 		c.expect(400, "VALIDATION_FAILED", c.in(ws, "GET", "/accounting/metrics"+q, nil))
 	}
 	options := c.expect(200, "", c.in(ws, "GET", "/accounting/metrics/options", nil)).body

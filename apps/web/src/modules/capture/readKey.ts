@@ -12,20 +12,39 @@ const ATTEMPTS = [
   [1100, 0],
 ] as const
 
-/** Lê a chave de acesso impressa. Tudo acontece no aparelho: a foto não é enviada. */
-export async function readKey(photo: ImageBitmap): Promise<string | null> {
-  const worker = await createReader()
-  const turn = measure(photo)
+/** Tempo sem uso até devolver a memória ao aparelho. Em um lote, o mesmo leitor serve a todas as fotos. */
+const IDLE = 30_000
+let reader: Promise<Worker> | undefined
+let using = 0
+let idle: ReturnType<typeof setTimeout> | undefined
+
+/**
+ * Lê a chave de acesso impressa. Tudo acontece no aparelho: a foto não é enviada.
+ * `quick` faz uma tentativa só, para os quadros da câmera: o próximo vem em seguida.
+ */
+export async function readKey(photo: ImageBitmap, quick = false): Promise<string | null> {
+  clearTimeout(idle)
+  using++
   try {
-    for (const [limit, flip] of ATTEMPTS) {
+    const worker = await (reader ??= createReader())
+    const turn = measure(photo)
+    for (const [limit, flip] of quick ? ATTEMPTS.slice(0, 1) : ATTEMPTS) {
       const { data } = await worker.recognize(clean(draw(photo, limit, turn + flip)))
       const key = findKey(data.text)
       if (key) return key
     }
     return null
+  } catch (e) {
+    release() // uma falha de rede ou de memória não impede a próxima tentativa
+    throw e
   } finally {
-    await worker.terminate() // devolve a memória ao aparelho
+    if (!--using) idle = setTimeout(release, IDLE)
   }
+}
+
+function release() {
+  void reader?.then((worker) => worker.terminate()).catch(() => {})
+  reader = undefined
 }
 
 /** O leitor é grande: só é carregado quando alguém fotografa uma chave. */

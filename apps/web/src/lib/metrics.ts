@@ -2,6 +2,7 @@ import type { Metrics } from './api'
 import { formatCompetence, formatDate } from './labels'
 
 export type Mode = 'mes' | 'ano' | 'anos' | 'datas'
+export type Grouping = Metrics['by']
 export interface View {
   mode: Mode
   month: string
@@ -10,6 +11,8 @@ export interface View {
   to: string
   issuer: string
   model: string
+  /** Agrupamento do gráfico. Vazio: o mais claro para o período. */
+  by: Grouping | ''
 }
 type Query = Record<string, unknown>
 
@@ -34,7 +37,7 @@ export function readView(query: Query, today = new Date()): View {
   let from = text('de', date, daysBefore(today, 29))
   let to = text('ate', date, isoDay(today))
   if (from > to) [from, to] = [to, from]
-  return {
+  const view: View = {
     mode: text('ver', /^(mes|ano|anos|datas)$/, 'ano') as Mode,
     month: text('mes', /^20\d\d-(0[1-9]|1[0-2])$/, isoDay(today).slice(0, 7)),
     year: text('ano', /^20\d\d$/, String(today.getFullYear())),
@@ -42,12 +45,25 @@ export function readView(query: Query, today = new Date()): View {
     to,
     issuer: text('loja', /^[0-9A-Z]{11,14}$/, ''),
     model: text('tipo', /^(55|65|nfse)$/, ''),
+    by: text('por', /^(day|week|month|year)$/, '') as View['by'],
   }
+  if (!groupings(view).includes(view.by as Grouping)) view.by = ''
+  return view
+}
+
+/** Os agrupamentos que dizem algo no período: nem uma coluna só, nem colunas demais. */
+export function groupings(v: Pick<View, 'mode' | 'from' | 'to'>): Grouping[] {
+  if (v.mode === 'mes') return ['day', 'week']
+  if (v.mode === 'ano') return ['day', 'week', 'month']
+  if (v.mode === 'anos') return ['month', 'year']
+  const days = Math.round((Date.parse(v.to) - Date.parse(v.from)) / 86_400_000) + 1
+  const all: [Grouping, boolean][] = [['day', days <= 366], ['week', days >= 8 && days <= 5 * 366], ['month', v.from.slice(0, 7) !== v.to.slice(0, 7)], ['year', v.from.slice(0, 4) !== v.to.slice(0, 4)]]
+  return all.filter(([, fits]) => fits).map(([by]) => by)
 }
 
 export function viewQuery(v: View): Record<string, string> {
   const own: Record<string, string> = { mes: { mes: v.month }, ano: { ano: v.year }, anos: {}, datas: { de: v.from, ate: v.to } }[v.mode]
-  return { ver: v.mode, ...own, ...(v.issuer && { loja: v.issuer }), ...(v.model && { tipo: v.model }) }
+  return { ver: v.mode, ...own, ...(v.issuer && { loja: v.issuer }), ...(v.model && { tipo: v.model }), ...(v.by && { por: v.by }) }
 }
 
 export function metricsPath(v: View) {
@@ -57,7 +73,7 @@ export function metricsPath(v: View) {
     anos: { by: 'year' },
     datas: { from: v.from, to: v.to },
   }[v.mode]
-  return `/accounting/metrics?${new URLSearchParams({ ...range, ...(v.issuer && { issuer: v.issuer }), ...(v.model && { model: v.model }) })}`
+  return `/accounting/metrics?${new URLSearchParams({ ...range, ...(v.by && { by: v.by }), ...(v.issuer && { issuer: v.issuer }), ...(v.model && { model: v.model }) })}`
 }
 
 /** "em dezembro de 2026", "em 2026", "de 01/12/2026 a 10/12/2026". */
@@ -124,12 +140,19 @@ export function shortMoney(n: number) {
 const months = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez']
 const week = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado']
 /** O nome de um ponto: curto para o eixo, completo para a leitura. */
-export function pointNames(start: string, by: Metrics['by'], manyYears: boolean) {
+export function pointNames(start: string, by: Grouping, manyYears: boolean, manyMonths = false) {
   const [year, month, day] = [start.slice(0, 4), start.slice(5, 7), start.slice(8)]
   if (by === 'year') return { label: year, title: year }
   const name = months[Number(month) - 1]!
   if (by === 'month') return { label: manyYears ? `${name}/${year.slice(2)}` : name, title: formatCompetence(start.slice(0, 7)) }
   const date = new Date(Number(year), Number(month) - 1, Number(day))
-  return { label: String(Number(day)), title: `${week[date.getDay()]}, ${formatDate(start)}` }
+  const short = `${day}/${month}`
+  if (by === 'week') return { label: short, title: `semana de ${formatDate(start)} a ${formatDate(isoDay(new Date(Number(year), Number(month) - 1, Number(day) + 6)))}` }
+  return { label: manyMonths ? short : String(Number(day)), title: `${week[date.getDay()]}, ${formatDate(start)}` }
 }
 
+
+const weekdays = ['Segunda', 'Terça', 'Quarta', 'Quinta', 'Sexta', 'Sábado', 'Domingo']
+/** 1 é segunda e 7 é domingo. */
+export const weekdayNames = (n: number) => ({ label: weekdays[n - 1]!.slice(0, 3), title: weekdays[n - 1]! })
+export const hourNames = (h: number) => ({ label: `${h}h`, title: `Das ${h}h às ${h === 23 ? 0 : h + 1}h` })

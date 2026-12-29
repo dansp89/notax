@@ -163,8 +163,8 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 
 | Forma | O que acontece |
 |---|---|
-| **Câmera** | Aponte para o QR Code do cupom |
-| **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP |
+| **Câmera** | Aponte para o QR Code do cupom. Se ele não ler, toque em **Chave de acesso** e aponte para os 44 números |
+| **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP. Se o QR Code não ler, o NotaX procura a chave de acesso na mesma foto |
 | **Chave de acesso** | Fotografe os números, ou digite os 44 caracteres e escolha **Consultar na SEFAZ**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita ali mesmo, sem sair do NotaX |
 
 Pelo QR Code, os dados chegam em segundo plano, uma nota por vez. Em um lote de fotos, uma falha não interrompe as demais, e as fotos com problema ficam no topo da lista. O limite inicial é de 120 capturas por minuto; acima disso, o lote espera e continua.
@@ -198,7 +198,7 @@ Baixe o ZIP ou crie um link temporário. O contador abre o link, recebe um códi
 
 ### Acompanhar os valores
 
-Em **Métricas**, escolha um mês, um ano, todos os anos ou duas datas, e filtre por loja ou tipo de nota. A tela mostra o total, a comparação com o período anterior, o valor por dia, mês ou ano, onde foi gasto e como foi pago.
+Em **Métricas**, escolha um mês, um ano, todos os anos ou duas datas, e filtre por loja ou tipo de nota. A tela mostra o total, a comparação com o período anterior, o valor por dia, semana, mês ou ano, os dias da semana e os horários com mais gasto, onde foi gasto e como foi pago. O horário é o escrito na nota: as que ainda não têm os dados da SEFAZ ficam fora desse gráfico.
 
 - No mês ou ano em andamento, a comparação vai até o mesmo dia do período anterior.
 - Notas canceladas ou sem valor ficam fora do total, e a tela diz quantas são.

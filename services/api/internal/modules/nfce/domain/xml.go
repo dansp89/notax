@@ -181,7 +181,7 @@ func parseXML(data []byte, model string) (id documents.Identification, c documen
 	if err != nil {
 		return id, c, err
 	}
-	issueDate := issuedAt.Format(time.DateOnly)
+	issueDate, issueTime := issuedAt.Format(time.DateOnly), issuedAt.Format(time.TimeOnly)
 	taxID := inf.Issuer.CNPJ + inf.Issuer.CPF
 	series, err1 := strconv.Atoi(inf.Ide.Series)
 	number, err2 := strconv.Atoi(inf.Ide.Number)
@@ -198,7 +198,7 @@ func parseXML(data []byte, model string) (id documents.Identification, c documen
 	id = documents.Identification{Model: model, AccessKey: string(key), UF: key.UF(), Series: series, Number: number,
 		IssuerTaxID: taxID, Competence: key.Competence(), IssueDate: &issueDate, Total: &total, Source: documents.SourceXML}
 	products := p.amount(inf.Total.Products)
-	c = documents.Content{IssuedAt: &issuedAt, Products: &products, Discount: p.optional(inf.Total.Discount, 13, 2),
+	c = documents.Content{IssuedAt: &issuedAt, IssueTime: &issueTime, Products: &products, Discount: p.optional(inf.Total.Discount, 13, 2),
 		ApproxTaxes: p.optional(inf.Total.ApproxTaxes, 13, 2), Change: p.optional(inf.Payment.Change, 13, 2), SignatureValue: nfe.Digest}
 
 	issuer := inf.Issuer.party(documents.RoleIssuer, inf.Issuer.Address)

@@ -65,6 +65,7 @@ type Content struct {
 	Items             []Item
 	Payments          []Payment
 	Warnings          []string
+	IssueTime         *string  // HH:MM:SS, a hora local escrita na nota
 	Receipt           *Receipt // só na página oficial
 }
 

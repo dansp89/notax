@@ -10,6 +10,7 @@ import { platform } from '../../lib/platform'
 import { workspace } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 import SefazConsult from '../documents/SefazConsult.vue'
+import CameraReader from './CameraReader.vue'
 import { chunkFiles, isTooLarge } from './chunkFiles'
 import { decodePhoto } from './decodeQr'
 import DropZone from './DropZone.vue'
@@ -17,7 +18,7 @@ import { groupKey } from './findKey'
 import KeyPhoto from './KeyPhoto.vue'
 import { loadPhoto, PHOTO_TYPES } from './loadPhoto'
 import PendingCard from './PendingCard.vue'
-import QrScanner from './QrScanner.vue'
+import { readKey } from './readKey'
 
 type Method = 'qr' | 'key'
 interface Entry {
@@ -49,6 +50,7 @@ const batch = ref<{ read: number; failed: number }>()
 const { state, run } = useAction()
 const canCapture = computed(() => workspace.value && workspace.value.role !== 'viewer')
 let next = 0
+let wanted = '' // chave lida agora, cuja consulta à SEFAZ abre sozinha
 const lookupMessages = { pending: 'Buscando os dados na SEFAZ…', done: 'Dados recebidos da SEFAZ.', failed: 'A SEFAZ não devolveu os dados.' }
 const gone = new AbortController()
 onBeforeUnmount(() => gone.abort())
@@ -66,6 +68,11 @@ function show(result: CaptureResult) {
     result.document.id,
     (detail) => {
       entry.detail = detail
+      // Só a pessoa sabe ler a imagem da SEFAZ: a consulta já abre, para faltar apenas isso.
+      if (detail.accessKey && detail.accessKey === wanted) {
+        wanted = ''
+        entry.completing = true
+      }
       entry.document = detail
       entry.title = issuerLabel(detail)
       entry.message = detail.lookup ? `${known} ${lookupMessages[detail.lookup.status]}` : known
@@ -80,6 +87,12 @@ if (platform.native) onBeforeUnmount(captures.onSent(show))
 async function submit(type: 'qr_code' | 'access_key', value: string) {
   if (platform.native) await captures.capture(type, value)
   else show(await api<CaptureResult>('POST', '/nfce/captures', { type, value }))
+}
+
+/** Chave lida pela câmera: a nota é salva já, e a consulta traz os itens. */
+function captureKey(value: string) {
+  wanted = value
+  return capture('access_key', value)
 }
 
 function capture(type: 'qr_code' | 'access_key', value: string) {
@@ -121,7 +134,7 @@ function receive(selected: File[]) {
       for (const [i, f] of photos.entries()) {
         if (gone.signal.aborted) return
         progress.value = photos.length > 1 ? `Lendo foto ${i + 1} de ${photos.length}…` : 'Lendo a foto…'
-        if (await importPhoto(f)) read++
+        if (await importPhoto(f, photos.length === 1)) read++
       }
       if (photos.length > 1) batch.value = { read, failed: photos.length - read }
       progress.value = 'Importando…'
@@ -133,24 +146,34 @@ function receive(selected: File[]) {
 }
 
 /** Devolve true quando a nota foi capturada. */
-async function importPhoto(file: File): Promise<boolean> {
+async function importPhoto(file: File, alone: boolean): Promise<boolean> {
   const failed = (message: string) => {
     add({ title: file.name || 'Foto', message, failed: true })
     return false
   }
   await new Promise((r) => setTimeout(r, 30)) // deixa a tela mostrar o andamento
+  const photo = await loadPhoto(file).catch(() => null)
+  if (!photo) return failed('Não foi possível abrir esta foto. Use JPG, PNG, HEIC, AVIF ou WebP.')
+  let type: 'qr_code' | 'access_key' = 'qr_code'
   let value: string | null
   try {
-    const photo = await loadPhoto(file)
-    value = await decodePhoto(photo).finally(() => photo.close())
+    value = await decodePhoto(photo).catch(() => null)
+    if (!value) {
+      type = 'access_key'
+      progress.value = `${progress.value.replace(/…$/, '')}: QR Code ilegível, procurando a chave de acesso…`
+      value = await readKey(photo)
+      if (alone && value) wanted = value
+    }
   } catch {
-    return failed('Não foi possível abrir esta foto. Use JPG, PNG, HEIC, AVIF ou WebP.')
+    return failed('O QR Code está ilegível, e o leitor da chave não abriu. Confira a conexão e envie a foto de novo.')
+  } finally {
+    photo.close()
   }
-  if (!value) return failed('Nenhum QR Code encontrado. Aproxime o código e evite reflexos, ou fotografe a chave de acesso, na aba Chave.')
+  if (!value) return failed('Nem o QR Code nem a chave de acesso puderam ser lidos. Fotografe de perto, sem reflexos, com um dos dois inteiro no quadro.')
   // Uma falha não interrompe o lote: a lista mostra quais fotos enviar de novo.
   for (let attempt = 0; ; attempt++) {
     try {
-      await submit('qr_code', value)
+      await submit(type, value)
       return true
     } catch (e) {
       if (!(e instanceof ApiError) || e.status === 401) throw e
@@ -212,15 +235,15 @@ async function queueFiles(selected: File[]) {
       <UiCard>
         <div v-if="method === 'qr'" class="grid grid-cols-1 gap-4">
           <DropZone
-            label="Foto do QR Code"
+            label="Foto do cupom"
             title="Enviar fotos dos cupons"
-            hint="Várias de uma vez, com um cupom por foto. JPG, PNG, HEIC, AVIF ou WebP, com o QR Code inteiro e nítido."
+            hint="Várias de uma vez, com um cupom por foto. Se o QR Code não ler, o NotaX procura a chave de acesso na mesma foto."
             :accept="PHOTO_TYPES"
             :busy="state.busy"
             :busy-text="progress || 'Enviando…'"
             @files="receive"
           />
-          <QrScanner :busy="state.busy" @read="capture('qr_code', $event)" />
+          <CameraReader :busy="state.busy" @qr="capture('qr_code', $event)" @key="captureKey" />
         </div>
         <div v-else class="grid grid-cols-1 gap-4">
           <KeyPhoto :busy="state.busy" @read="useKey" />
