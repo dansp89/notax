@@ -1,14 +1,16 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
+import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon, { type IconName } from '../components/AppIcon.vue'
 import BrandMark from '../components/BrandMark.vue'
 import NoteMark from '../components/NoteMark.vue'
 import IconButton from '../components/IconButton.vue'
+import PullToRefresh from '../components/PullToRefresh.vue'
 import SaveBar from '../components/SaveBar.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
 import { collapsed, toggleMenu } from '../lib/menu'
 import { keyboardOpen } from '../lib/keyboard'
+import { expire, settled } from '../lib/live'
 import { hasChanges } from '../lib/saving'
 import { session, workspace } from '../lib/session'
 import { startWarming } from '../lib/warm'
@@ -30,6 +32,16 @@ function glow(event: PointerEvent) {
   const box = panel.getBoundingClientRect()
   panel.style.setProperty('--x', `${event.clientX - box.left}px`)
   panel.style.setProperty('--y', `${event.clientY - box.top}px`)
+}
+/** Nestas telas, atualizar apagaria o que a pessoa acabou de ler ou digitar. */
+const keep = ['capture', 'workspace-new', 'user-new']
+const visit = ref(0)
+/** Reabre a página: o que já aparecia continua na tela até a resposta nova chegar. */
+async function refresh() {
+  expire()
+  visit.value++
+  await nextTick()
+  return settled()
 }
 const router = useRouter()
 let warming: ReturnType<typeof startWarming> | undefined
@@ -81,11 +93,12 @@ watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
     <main class="mx-auto w-full px-4 pt-2 pb-[calc(7.5rem+var(--safe-bottom))] md:px-8 md:pb-12" :class="route.meta.wide ? 'max-w-7xl' : 'max-w-4xl'">
       <!-- Trocar de workspace recria a página: dados de um nunca aparecem no outro. -->
       <RouterView v-slot="{ Component }">
-        <component :is="Component" :key="session.workspaceId" class="page-enter" />
+        <component :is="Component" :key="`${session.workspaceId} ${visit}`" class="page-enter" />
       </RouterView>
       <div v-if="hasChanges" class="h-28 md:h-20" />
     </main>
     <SaveBar />
+    <PullToRefresh :disabled="hasChanges || keep.includes(String(route.name))" :refresh="refresh" />
 
     <nav v-show="!keyboardOpen" aria-label="Principal" class="fixed inset-x-3 bottom-(--dock) z-10 mx-auto flex max-w-md rounded-3xl border border-line bg-surface px-1.5 shadow-bar select-none md:hidden">
       <RouterLink

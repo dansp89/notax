@@ -93,3 +93,28 @@ func atoi(k AccessKey) int {
 	n, _ := strconv.Atoi(string(k)) // o formato já garante dígitos
 	return n
 }
+
+// FindAccessKey procura uma chave de NFC-e em um texto lido de uma foto. Confere
+// também o CNPJ: um caractere lido errado não pode virar outra nota.
+func FindAccessKey(text string) (AccessKey, bool) {
+	all := strings.Map(func(r rune) rune {
+		if r >= '0' && r <= '9' || r >= 'A' && r <= 'Z' {
+			return r
+		}
+		return -1
+	}, strings.ToUpper(text))
+	for i := 0; i+44 <= len(all); i++ {
+		if k, err := ParseAccessKey(all[i : i+44]); err == nil && k.issuerIsValid() {
+			return k, true
+		}
+	}
+	return "", false
+}
+
+func (k AccessKey) issuerIsValid() bool {
+	if s := k.Series(); s >= 920 && s <= 969 {
+		return true // CPF no lugar do CNPJ
+	}
+	id := string(k[6:20])
+	return checkDigit(id[:12]) == id[12] && checkDigit(id[:13]) == id[13]
+}

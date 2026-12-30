@@ -12,8 +12,8 @@ const created = ref<{ user: PlatformUser; message: string }>()
 <template>
   <UiCard v-if="created" title="Usuário cadastrado">
     <UiAlert tone="success">{{ created.message }}</UiAlert>
-    <div class="mt-4 flex flex-wrap gap-2">
-      <UiButton @click="router.replace({ name: 'user', params: { id: created.user.id } })">Abrir {{ created.user.name }}</UiButton>
+    <div class="actions mt-4">
+      <UiButton class="!whitespace-normal" @click="router.replace({ name: 'user', params: { id: created.user.id } })">Abrir {{ created.user.name }}</UiButton>
       <UiButton variant="secondary" @click="created = undefined">Cadastrar outro</UiButton>
     </div>
   </UiCard>

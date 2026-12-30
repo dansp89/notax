@@ -66,7 +66,7 @@ const submit = () =>
       </div>
     </UiCard>
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
-    <div class="flex flex-wrap gap-2">
+    <div class="actions">
       <UiButton type="submit" :busy="state.busy">Cadastrar</UiButton>
       <UiButton variant="secondary" :disabled="state.busy" @click="emit('cancel')">Cancelar</UiButton>
     </div>

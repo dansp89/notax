@@ -163,7 +163,7 @@ const many = (action: 'revoke' | 'delete') =>
           <UiCombobox v-model="form.days" label="Validade" :options="days" />
           <UiCombobox v-model="form.accesses" label="Limite de acessos" :options="accesses" />
         </div>
-        <div class="flex flex-wrap gap-3">
+        <div class="actions">
           <UiButton type="submit" :busy="state.busy">Criar link</UiButton>
           <UiButton variant="secondary" @click="close">Cancelar</UiButton>
         </div>
@@ -204,7 +204,7 @@ const many = (action: 'revoke' | 'delete') =>
           <div v-if="link?.id === s.id" class="mt-3 rounded-xl border border-line p-3">
             <p v-if="link.isNew" class="mb-3 text-sm font-medium text-success">Link criado. Copie e envie ao contador.</p>
             <UiInput :model-value="link.url" label="Link para o contador" readonly />
-            <div class="mt-3 flex flex-wrap gap-2">
+            <div class="actions mt-3">
               <UiButton @click="copy">{{ copied ? 'Copiado' : 'Copiar link' }}</UiButton>
               <a :href="link.url" target="_blank" rel="noopener" class="inline-flex min-h-12 items-center justify-center rounded-xl bg-brand/12 px-5 font-semibold text-brand transition hover:bg-brand/20 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand">Abrir</a>
             </div>

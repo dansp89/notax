@@ -163,7 +163,7 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 
 | Forma | O que acontece |
 |---|---|
-| **Câmera** | Aponte para o QR Code do cupom. Ela continua aberta: passe um cupom atrás do outro e toque em **Concluir** no fim. Se ele não ler, toque em **Chave de acesso** e aponte para os 44 números |
+| **Câmera** | Aponte para o QR Code do cupom. Ela continua aberta: passe um cupom atrás do outro e toque em **Concluir** no fim. O quadro encontra o código e vai até ele. Se ele não ler, toque em **Tirar foto** ou aponte para a **Chave de acesso** |
 | **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP. Se o QR Code não ler, o NotaX procura a chave de acesso na mesma foto |
 | **Chave de acesso** | Fotografe os números, ou digite os 44 caracteres e escolha **Consultar**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita ali mesmo, sem sair do NotaX |
 
@@ -250,6 +250,17 @@ Em **Instalação**, para a develop e os superadministradores:
 
 O texto do rodapé e a identificação lateral dos PDFs são configurados em cada workspace.
 
+### Leitura de fotos por IA
+
+Opcional e desligada de início. Quando o aparelho não consegue ler a chave de acesso de uma foto, o NotaX pode pedir a leitura a um serviço de inteligência artificial. A conta develop configura em **Instalação → Notas → Leitura por IA**:
+
+1. Escolha o provedor: **OpenAI**, **Claude** ou outro compatível com a API da OpenAI. Só um fica ativo por vez.
+2. A URL e o modelo de melhor custo já vêm preenchidos. Dá para escolher outro da lista ou digitar o nome.
+3. Cole o token da API e toque em **Testar**: o NotaX envia um cupom fictício e confere endereço, token e modelo de uma vez.
+4. Salve. **Remover chave** apaga o token e desliga a leitura.
+
+O token fica cifrado no banco e nunca volta para a tela. Só as fotos que o aparelho não conseguiu ler são enviadas, a tela de captura avisa para qual serviço, e o NotaX não as guarda. O uso é cobrado pelo provedor na sua conta; o limite por pessoa fica em **Instalação → Limites → Uso**. A URL precisa ser pública e em HTTPS.
+
 ### Por variáveis de ambiente
 
 Ficam em `deployments/docker/.env`. O modelo é o `.env.example`.
@@ -257,7 +268,7 @@ Ficam em `deployments/docker/.env`. O modelo é o `.env.example`.
 | Variável | Uso |
 |---|---|
 | `POSTGRES_PASSWORD`, `DRAGONFLY_PASSWORD` | Senhas internas. Só letras e números |
-| `APP_SECRET` | Pelo menos 32 caracteres. Protege os códigos do contador e cifra os links dele, os certificados digitais e a senha do SMTP |
+| `APP_SECRET` | Pelo menos 32 caracteres. Protege os códigos do contador e cifra os links dele, os certificados digitais, a senha do SMTP e o token da leitura por IA |
 | `SITE_ADDRESS`, `APP_URL` | Domínio e endereço público, com `https://` |
 | `BIND_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT` | Onde o proxy escuta. Padrão: `127.0.0.1`, 28380 e 28343 |
 | `TRUSTED_PROXIES` | Endereços de outro proxy ou CDN na frente, separados por espaço. Padrão: nenhum |
@@ -265,7 +276,7 @@ Ficam em `deployments/docker/.env`. O modelo é o `.env.example`.
 | `API_MEMORY`, `API_GOMEMLIMIT` | Memória máxima da API e a partir de quanto ela a libera. Padrão: `1536m` e `1200MiB`. Mude as duas juntas |
 | `SMTP_HOST`, `SMTP_PORT`, `SMTP_TLS`, `SMTP_USER`, `SMTP_PASSWORD`, `SMTP_FROM` | Servidor de e-mail usado enquanto nada for salvo na tela. `SMTP_TLS` aceita `starttls`, `tls` ou `none` |
 
-**Guarde uma cópia do `APP_SECRET`.** Se ele mudar, será preciso cadastrar de novo os certificados e a senha do SMTP.
+**Guarde uma cópia do `APP_SECRET`.** Se ele mudar, será preciso cadastrar de novo os certificados, a senha do SMTP e o token da leitura por IA.
 
 ## Demonstração
 
@@ -408,6 +419,7 @@ scripts/build-android.sh release    # AAB para a loja
 Requer Docker e [Bun](https://bun.sh). O resultado fica em `apps/mobile/android/app/build/outputs`. Funciona a partir do Android 8.
 
 - **Servidor:** na primeira abertura, o aplicativo pede o endereço, que precisa usar HTTPS com certificado válido. `NOTAX_SERVER=https://…` na compilação já deixa um endereço definido.
+- **Atualizar:** puxe a tela para baixo e solte.
 - **Sem conexão:** as capturas ficam no aparelho e são enviadas quando a conexão volta, com o aplicativo aberto.
 - **Assinatura:** para o APK assinado e para a loja, defina `NOTAX_KEYSTORE`, `NOTAX_KEYSTORE_PASSWORD`, `NOTAX_KEY_ALIAS` e `NOTAX_KEY_PASSWORD`. Nunca coloque a chave no repositório e guarde uma cópia dela com a senha: o Android só aceita atualizar o aplicativo com a mesma chave.
 - **Atualização:** aumente `versionCode` e `versionName` em `apps/mobile/android/app/build.gradle` antes de compilar.
@@ -470,7 +482,7 @@ Para ver os registros da API, em `deployments/docker`: `docker compose logs -f a
 
 ## Segurança e privacidade
 
-- Senhas são guardadas só como hash. Certificados digitais, a senha do SMTP e os links do contador ficam cifrados.
+- Senhas são guardadas só como hash. Certificados digitais, a senha do SMTP, o token da leitura por IA e os links do contador ficam cifrados.
 - Os arquivos fiscais são privados e só saem com autorização.
 - Links e códigos valem por tempo limitado, e os códigos são guardados só como hash. Mostrar de novo um link do contador fica na auditoria.
 - As alterações importantes ficam na auditoria, com autor e horário.
@@ -516,4 +528,4 @@ Os cupons recebidos servem para entender o formato. Os testes que entram no repo
 
 A leitura de fotos HEIC usa a biblioteca [libheif-js](https://github.com/catdad-experiments/libheif-js), sob a LGPL-3.0. Ela é distribuída sem alterações, em um arquivo separado, carregado só quando uma foto precisa dele.
 
-A chave de acesso é lida da foto pela [Tesseract.js](https://github.com/naptha/tesseract.js), sob a Apache-2.0. Ela roda no aparelho, e a foto não é enviada a nenhum servidor.
+A chave de acesso é lida da foto pela [Tesseract.js](https://github.com/naptha/tesseract.js), sob a Apache-2.0. Ela roda no aparelho. A foto só sai dele se a instalação tiver a [leitura por IA](#leitura-de-fotos-por-ia) ligada.

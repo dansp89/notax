@@ -22,6 +22,7 @@ import (
 	"notax/api/internal/email"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/settings"
+	"notax/api/internal/vision"
 	"notax/api/internal/workspace"
 )
 
@@ -46,7 +47,7 @@ type service struct {
 	auth *authentication.Service
 }
 
-func Routes(pool *pgxpool.Pool, auth *authentication.Service, mail *email.Service, d *demo.Demo, handle func(string, http.HandlerFunc)) {
+func Routes(pool *pgxpool.Pool, auth *authentication.Service, mail *email.Service, reader *vision.Service, d *demo.Demo, handle func(string, http.HandlerFunc)) {
 	s := service{pool, auth}
 	admin := func(h adminHandler) http.HandlerFunc {
 		return auth.Require(func(w http.ResponseWriter, r *http.Request) error {
@@ -63,6 +64,7 @@ func Routes(pool *pgxpool.Pool, auth *authentication.Service, mail *email.Servic
 	}
 	adminRoute := func(pattern string, h adminHandler) { handle(pattern, admin(h)) }
 	emailRoutes(mail, adminRoute)
+	readerRoutes(reader, adminRoute)
 	s.demoRoutes(d, adminRoute)
 	handle("GET /platform/settings", admin(func(_ http.ResponseWriter, r *http.Request, _ identity.ID) (any, error) {
 		return s.settings(r.Context())

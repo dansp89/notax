@@ -9,6 +9,7 @@ import { groups } from './settings'
 const EmailServerCard = lazy(() => import('./EmailServerCard.vue'))
 const EmailTemplatesCard = lazy(() => import('./EmailTemplatesCard.vue'))
 const DemoCard = lazy(() => import('./DemoCard.vue'))
+const PhotoReaderCard = lazy(() => import('./PhotoReaderCard.vue'))
 
 defineProps<{ tab?: string; sub?: string }>()
 const isDevelop = session.user?.systemRole === 'develop'
@@ -36,7 +37,13 @@ const panels: Panel[] = [
   {
     id: 'notas',
     label: 'Notas',
-    panels: [panel('captura', 'Captura', 'Captura de notas', groups.capture), panel('busca', 'Busca automática', 'Busca automática de NF-e', groups.distribution), panel('espaco', 'Espaço', 'Espaço em disco', groups.storage)],
+    panels: [
+      panel('captura', 'Captura', 'Captura de notas', groups.capture),
+      // Só a develop decide aonde as fotos vão e paga por isso.
+      ...(isDevelop ? [{ id: 'fotos', label: 'Leitura por IA', cards: [{ is: PhotoReaderCard }] }] : []),
+      panel('busca', 'Busca automática', 'Busca automática de NF-e', groups.distribution),
+      panel('espaco', 'Espaço', 'Espaço em disco', groups.storage),
+    ],
   },
   {
     id: 'contador',

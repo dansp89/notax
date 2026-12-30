@@ -14,7 +14,7 @@ const sharedFiles = (names: string[]): Plugin => ({
 })
 
 export default defineConfig({
-  plugins: [vue(), tailwindcss(), sharedFiles(['theme.js', 'favicon.svg'])],
+  plugins: [vue(), tailwindcss(), sharedFiles(['theme.js', 'boot.css', 'favicon.svg'])],
   publicDir: '../web/public',
   build: {
     target: 'es2023',

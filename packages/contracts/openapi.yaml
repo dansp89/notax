@@ -605,6 +605,34 @@ paths:
         '201': { $ref: '#/components/responses/Auth' }
         '204': { description: Conta existente adicionada ao workspace }
         default: { $ref: '#/components/responses/Error' }
+  /nfce/photo-reader:
+    get:
+      tags: [NFC-e]
+      summary: Consultar aonde vai a foto que o aparelho não conseguiu ler
+      operationId: getNfcePhotoReader
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      responses:
+        '200':
+          description: Nome do serviço. Vazio quando as fotos só são lidas no aparelho.
+          content: { application/json: { schema: { type: object, required: [name], properties: { name: { type: string } } } } }
+        default: { $ref: '#/components/responses/Error' }
+    post:
+      tags: [NFC-e]
+      summary: Ler a chave de acesso de uma foto
+      description: Envia a foto ao serviço configurado na instalação e devolve só uma chave válida. A foto não é guardada pelo NotaX, e nenhuma nota é criada.
+      operationId: readNfcePhoto
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        description: JPEG de até 4 MB e 2600 pixels de lado
+        content: { image/jpeg: { schema: { type: string, format: binary } } }
+      responses:
+        '200':
+          description: Chave lida
+          content: { application/json: { schema: { type: object, required: [accessKey], properties: { accessKey: { type: string } } } } }
+        default: { $ref: '#/components/responses/Error' }
   /nfce/sefaz/consultations/challenge:
     post:
       tags: [NFC-e]
@@ -1513,6 +1541,54 @@ paths:
         '200':
           description: O que restou, normalmente nada
           content: { application/json: { schema: { $ref: '#/components/schemas/DemoTotals' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/photo-reader:
+    get:
+      tags: [Plataforma]
+      summary: Consultar o serviço que lê as fotos
+      description: Só para a develop. O token nunca é devolvido.
+      operationId: getPhotoReader
+      responses:
+        '200':
+          description: Configuração atual e provedores prontos
+          content: { application/json: { schema: { $ref: '#/components/schemas/PhotoReader' } } }
+        default: { $ref: '#/components/responses/Error' }
+    put:
+      tags: [Plataforma]
+      summary: Configurar o serviço que lê as fotos
+      description: Só para a develop. Substitui o anterior. Sem token, o guardado é mantido, desde que provedor e URL não mudem.
+      operationId: updatePhotoReader
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/PhotoReaderInput' } } }
+      responses:
+        '200':
+          description: Configuração salva
+          content: { application/json: { schema: { $ref: '#/components/schemas/PhotoReader' } } }
+        default: { $ref: '#/components/responses/Error' }
+    delete:
+      tags: [Plataforma]
+      summary: Remover o serviço e o token
+      description: Só para a develop. As fotos voltam a ser lidas só no aparelho.
+      operationId: deletePhotoReader
+      responses:
+        '200':
+          description: Nenhum serviço configurado
+          content: { application/json: { schema: { $ref: '#/components/schemas/PhotoReader' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /platform/photo-reader/test:
+    post:
+      tags: [Plataforma]
+      summary: Testar endereço, token e modelo
+      description: Só para a develop. Envia um cupom fictício e confere a chave lida, sem gravar nada. Sem reader, testa o que está salvo.
+      operationId: testPhotoReader
+      requestBody:
+        required: true
+        content: { application/json: { schema: { type: object, properties: { reader: { $ref: '#/components/schemas/PhotoReaderInput' } } } } }
+      responses:
+        '200':
+          description: O modelo leu a chave corretamente
+          content: { application/json: { schema: { type: object, required: [model, milliseconds], properties: { model: { type: string }, milliseconds: { type: integer } } } } }
         default: { $ref: '#/components/responses/Error' }
   /platform/email/server:
     get:
@@ -2621,6 +2697,34 @@ components:
           items: { type: object, required: [email, about], properties: { email: { type: string }, about: { type: string } } }
         shareUrl: { type: string, description: Link do portal do contador. }
         totals: { $ref: '#/components/schemas/DemoTotals' }
+    PhotoReader:
+      type: object
+      required: [configured, provider, url, model, updatedAt, presets]
+      properties:
+        configured: { type: boolean }
+        provider: { type: string, description: Vazio sem configuração. }
+        url: { type: string }
+        model: { type: string }
+        updatedAt: { type: [string, 'null'], format: date-time }
+        presets:
+          type: array
+          description: Provedores prontos, com o modelo de melhor custo primeiro.
+          items:
+            type: object
+            required: [provider, label, url, models]
+            properties:
+              provider: { type: string, enum: [openai, claude, compatible] }
+              label: { type: string }
+              url: { type: string }
+              models: { type: array, items: { type: object, required: [id, label], properties: { id: { type: string }, label: { type: string } } } }
+    PhotoReaderInput:
+      type: object
+      required: [provider, url, model]
+      properties:
+        provider: { type: string, enum: [openai, claude, compatible] }
+        url: { type: string, format: uri, description: 'Endereço público em https, sem o caminho final. Ex.: https://api.exemplo.com/v1' }
+        model: { type: string, maxLength: 200 }
+        token: { type: string, writeOnly: true, maxLength: 4096 }
     EmailServer:
       type: object
       required: [source, host, port, security, username, passwordSet, fromName, fromEmail, updatedAt]

@@ -32,6 +32,7 @@ import (
 	"notax/api/internal/platform"
 	"notax/api/internal/settings"
 	"notax/api/internal/sharing"
+	"notax/api/internal/vision"
 	"notax/api/internal/workspace"
 )
 
@@ -47,7 +48,7 @@ type App struct {
 	pool         *pgxpool.Pool
 }
 
-func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, smtp mailer.Mailer, files storage.FileStorage, pages application.PageFetcher, national nfe.SEFAZ) (*App, error) {
+func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redis.Client, smtp mailer.Mailer, files storage.FileStorage, pages application.PageFetcher, national nfe.SEFAZ, photos *http.Client) (*App, error) {
 	limiter := ratelimit.New(cache, func(ctx context.Context, key string) (int, error) { return settings.Int(ctx, pool, key) })
 	mail := email.NewService(pool, limiter, smtp, cfg)
 	auth, err := authentication.NewService(ctx, pool, limiter, mail, cfg.AppURL, cfg.AppSecret, workspace.CreateInitial)
@@ -60,7 +61,8 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	handlers := auth.JobHandlers()
 	maps.Copy(handlers, workspaces.JobHandlers())
 	maps.Copy(handlers, shares.JobHandlers())
-	notes := application.NewService(pool, limiter, files, pages, cfg.CertificateRoots)
+	reader := vision.NewService(pool, limiter, photos, cfg.AppSecret)
+	notes := application.NewService(pool, limiter, files, pages, reader, cfg.CertificateRoots)
 	distribution := nfe.NewService(pool, limiter, notes, national, cfg.AppSecret, cfg.CertificateRoots)
 	a := &App{pool: pool, Distribution: distribution, Worker: jobs.NewWorker(pool, handlers), Lookups: jobs.NewWorker(pool, notes.JobHandlers()), Closings: jobs.NewLongWorker(pool, packages.JobHandlers())}
 
@@ -79,7 +81,7 @@ func New(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, cache *redi
 	workspaces.Routes(handle, auth.Require)
 	packages.Routes(handle, auth.Require)
 	shares.Routes(handle, auth.Require)
-	platform.Routes(pool, auth, mail, sample, handle)
+	platform.Routes(pool, auth, mail, reader, sample, handle)
 	audittransport.Routes(pool, handle, auth.Require)
 	transport.Routes(notes, handle, auth.Require)
 	nfetransport.Routes(distribution, handle, auth.Require)

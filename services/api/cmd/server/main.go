@@ -24,6 +24,7 @@ import (
 	"notax/api/internal/modules/nfce/infrastructure/sefaz"
 	"notax/api/internal/modules/nfce/infrastructure/uf"
 	nfe "notax/api/internal/modules/nfe/sefaz"
+	"notax/api/internal/vision"
 )
 
 func main() {
@@ -85,7 +86,7 @@ func serve() error {
 	if err != nil {
 		return err
 	}
-	a, err := app.New(ctx, cfg, pool, cache, mailer.SMTP{}, files, sefaz.NewClient(uf.PageHosts...), national)
+	a, err := app.New(ctx, cfg, pool, cache, mailer.SMTP{}, files, sefaz.NewClient(uf.PageHosts...), national, vision.NewHTTPClient())
 	if err != nil {
 		return err
 	}

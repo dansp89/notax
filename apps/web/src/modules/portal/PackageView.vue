@@ -28,7 +28,7 @@ async function leave() {
       <p class="font-medium break-words">{{ shared.workspaceName }}</p>
       <p class="text-xl font-semibold tabular-nums">{{ formatMoney(shared.summary.totalAmount) }}</p>
       <p class="text-sm text-muted">Versão {{ shared.version }}, fechada em {{ formatDateTime(shared.createdAt) }}. O link vale até {{ formatDateTime(shared.expiresAt) }}.</p>
-      <div class="mt-3 flex flex-wrap gap-3">
+      <div class="actions mt-3">
         <UiButton :busy="state.busy" @click="save">Baixar pacote completo</UiButton>
         <UiButton variant="secondary" :disabled="state.busy" @click="leave">Sair</UiButton>
       </div>

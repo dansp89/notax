@@ -121,12 +121,12 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
               hint="Usada só para abrir o arquivo. Ela não é guardada, e o certificado fica cifrado no servidor."
               :error="certificate.state.fields.password"
             />
-            <div class="flex flex-wrap gap-3">
+            <div class="actions">
               <UiButton type="submit" :busy="certificate.state.busy" :disabled="!file">Cadastrar certificado</UiButton>
               <UiButton v-if="replacing" variant="secondary" @click="replacing = false">Cancelar</UiButton>
             </div>
           </form>
-          <div v-else class="flex flex-wrap gap-3">
+          <div v-else class="actions">
             <UiButton variant="secondary" @click="replacing = true">Trocar</UiButton>
             <UiButton variant="danger" @click="remove">Remover</UiButton>
           </div>

@@ -39,6 +39,7 @@ const (
 	LimitSearches      = "limits.searches_minute"
 	LimitClosings      = "limits.closings_hour"
 	LimitDownloads     = "limits.downloads_hour"
+	LimitPhotoReads    = "limits.photo_reads_hour"
 
 	ShareLinkDays           = "share.link_days"
 	ShareLinkMaxDays        = "share.link_max_days"

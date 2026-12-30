@@ -53,13 +53,14 @@ type Service struct {
 	limiter *ratelimit.Limiter
 	files   storage.FileStorage
 	pages   PageFetcher
+	photos  PhotoReader
 	parsing chan struct{} // limita quantos arquivos são lidos ao mesmo tempo
 	lists   *ratelimit.Gate
 	roots   *x509.CertPool // autoridades das assinaturas; nulo: ICP-Brasil
 }
 
-func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, files storage.FileStorage, pages PageFetcher, roots *x509.CertPool) *Service {
-	return &Service{pool: pool, limiter: limiter, files: files, pages: pages, parsing: make(chan struct{}, 4),
+func NewService(pool *pgxpool.Pool, limiter *ratelimit.Limiter, files storage.FileStorage, pages PageFetcher, photos PhotoReader, roots *x509.CertPool) *Service {
+	return &Service{pool: pool, limiter: limiter, files: files, pages: pages, photos: photos, parsing: make(chan struct{}, 4),
 		lists: ratelimit.NewGate(6, 2), roots: roots}
 }
 

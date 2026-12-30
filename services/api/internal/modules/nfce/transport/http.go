@@ -72,6 +72,34 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 		}
 		return httpx.WriteJSON(w, status, out)
 	}))
+	handle("GET /nfce/photo-reader", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		name, err := s.PhotoReaderName(r.Context(), a)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, map[string]string{"name": name})
+	}))
+	handle("POST /nfce/photo-reader", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		if err := s.AuthorizePhoto(r.Context(), a); err != nil {
+			return err
+		}
+		// Cobre o envio por rede móvel e a espera pela resposta do serviço.
+		if err := httpx.ExtendDeadlines(w, 2*time.Minute); err != nil {
+			return err
+		}
+		photo, err := io.ReadAll(http.MaxBytesReader(w, r.Body, application.MaxPhoto))
+		if tooLarge := new(http.MaxBytesError); errors.As(err, &tooLarge) {
+			return apperr.New(apperr.KindUnprocessable, "INVALID_IMAGE", "Envie uma foto JPEG de até 4 MB e 2600 pixels de lado.")
+		}
+		if err != nil {
+			return apperr.New(apperr.KindInvalid, "UPLOAD_INTERRUPTED", "O envio foi interrompido. Tente novamente.")
+		}
+		key, err := s.ReadPhoto(r.Context(), photo)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, map[string]string{"accessKey": string(key)})
+	}))
 	handle("POST /nfce/captures/batch", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
 		var in struct {
 			Items []application.BatchItem `json:"items"`

@@ -1,6 +1,6 @@
 import { afterEach, expect, test } from 'bun:test'
 import { api, ApiError } from './api'
-import { forget, live, once, prefetch, type Source } from './live'
+import { expire, forget, live, once, prefetch, settled, type Source } from './live'
 
 const realFetch = globalThis.fetch
 afterEach(() => {
@@ -87,4 +87,22 @@ test('quem recebe os dados não altera a cópia', async () => {
   await settle()
   ;(await once(source)).n = 9
   expect((await once(source)).n).toBe(1)
+})
+
+test('atualizar busca tudo de novo e avisa quando não conseguiu', async () => {
+  const { calls, source } = server<string>()
+  const first = once(source)
+  calls[0]!.reply('antes')
+  expect(await first).toBe('antes')
+  expire()
+  const shown: string[] = []
+  await live(source, (v) => shown.push(v))
+  const done = settled()
+  calls[1]!.reply('depois')
+  expect(await done).toBe(true)
+  expect(shown).toEqual(['antes', 'depois'])
+  void live(source, () => {})
+  const failed = settled()
+  calls[2]!.fail(new ApiError(0, 'NETWORK_ERROR', 'sem conexão'))
+  expect(await failed).toBe(false)
 })

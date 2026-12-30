@@ -526,6 +526,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nfce/photo-reader": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Consultar aonde vai a foto que o aparelho não conseguiu ler */
+        get: operations["getNfcePhotoReader"];
+        put?: never;
+        /**
+         * Ler a chave de acesso de uma foto
+         * @description Envia a foto ao serviço configurado na instalação e devolve só uma chave válida. A foto não é guardada pelo NotaX, e nenhuma nota é criada.
+         */
+        post: operations["readNfcePhoto"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/nfce/sefaz/consultations/challenge": {
         parameters: {
             query?: never;
@@ -1351,6 +1372,54 @@ export interface paths {
          * @description Só para a conta develop. Apaga tudo da demonstração, e só dela.
          */
         delete: operations["deleteDemo"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/photo-reader": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Consultar o serviço que lê as fotos
+         * @description Só para a develop. O token nunca é devolvido.
+         */
+        get: operations["getPhotoReader"];
+        /**
+         * Configurar o serviço que lê as fotos
+         * @description Só para a develop. Substitui o anterior. Sem token, o guardado é mantido, desde que provedor e URL não mudem.
+         */
+        put: operations["updatePhotoReader"];
+        post?: never;
+        /**
+         * Remover o serviço e o token
+         * @description Só para a develop. As fotos voltam a ser lidas só no aparelho.
+         */
+        delete: operations["deletePhotoReader"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/platform/photo-reader/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Testar endereço, token e modelo
+         * @description Só para a develop. Envia um cupom fictício e confere a chave lida, sem gravar nada. Sem reader, testa o que está salvo.
+         */
+        post: operations["testPhotoReader"];
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -2456,6 +2525,37 @@ export interface components {
             shareUrl: string;
             totals: components["schemas"]["DemoTotals"];
         };
+        PhotoReader: {
+            configured: boolean;
+            /** @description Vazio sem configuração. */
+            provider: string;
+            url: string;
+            model: string;
+            /** Format: date-time */
+            updatedAt: string | null;
+            /** @description Provedores prontos, com o modelo de melhor custo primeiro. */
+            presets: {
+                /** @enum {string} */
+                provider: "openai" | "claude" | "compatible";
+                label: string;
+                url: string;
+                models: {
+                    id: string;
+                    label: string;
+                }[];
+            }[];
+        };
+        PhotoReaderInput: {
+            /** @enum {string} */
+            provider: "openai" | "claude" | "compatible";
+            /**
+             * Format: uri
+             * @description Endereço público em https, sem o caminho final. Ex.: https://api.exemplo.com/v1
+             */
+            url: string;
+            model: string;
+            token?: string;
+        };
         EmailServer: {
             /**
              * @description environment: variáveis SMTP_* da instalação.
@@ -3523,6 +3623,61 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getNfcePhotoReader: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nome do serviço. Vazio quando as fotos só são lidas no aparelho. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        name: string;
+                    };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    readNfcePhoto: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        /** @description JPEG de até 4 MB e 2600 pixels de lado */
+        requestBody: {
+            content: {
+                "image/jpeg": string;
+            };
+        };
+        responses: {
+            /** @description Chave lida */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        accessKey: string;
+                    };
+                };
             };
             default: components["responses"]["Error"];
         };
@@ -4839,6 +4994,103 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DemoTotals"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getPhotoReader: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Configuração atual e provedores prontos */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoReader"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updatePhotoReader: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PhotoReaderInput"];
+            };
+        };
+        responses: {
+            /** @description Configuração salva */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoReader"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    deletePhotoReader: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Nenhum serviço configurado */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PhotoReader"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    testPhotoReader: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    reader?: components["schemas"]["PhotoReaderInput"];
+                };
+            };
+        };
+        responses: {
+            /** @description O modelo leu a chave corretamente */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        model: string;
+                        milliseconds: number;
+                    };
                 };
             };
             default: components["responses"]["Error"];

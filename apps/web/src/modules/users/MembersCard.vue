@@ -119,7 +119,7 @@ async function remove(m: Member) {
           <p class="mt-1.5 text-sm text-muted">{{ roleHints[form.role as Member['role']] }}</p>
         </div>
         <UiAlert v-if="add.state.error" tone="error" class="sm:col-span-2">{{ add.state.error }}</UiAlert>
-        <div class="flex flex-wrap gap-2 sm:col-span-2">
+        <div class="actions sm:col-span-2">
           <UiButton type="submit" :busy="add.state.busy">Adicionar</UiButton>
           <UiButton variant="secondary" :disabled="add.state.busy" @click="adding = false">Cancelar</UiButton>
         </div>

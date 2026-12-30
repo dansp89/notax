@@ -1,5 +1,6 @@
 import type { Worker } from 'tesseract.js'
 import { findKey } from './findKey'
+import { keyRegion, type Found, type Word } from './frame'
 import { toGray } from './repairQr'
 import { findTurn, flatten } from './straighten'
 
@@ -14,30 +15,62 @@ const ATTEMPTS = [
 
 /** Tempo sem uso até devolver a memória ao aparelho. Em um lote, o mesmo leitor serve a todas as fotos. */
 const IDLE = 30_000
+/** Sem isto, um leitor travado deixaria a pessoa esperando para sempre. */
+const PATIENCE = 60_000
 let reader: Promise<Worker> | undefined
 let using = 0
 let idle: ReturnType<typeof setTimeout> | undefined
 
+/** Lê a chave de acesso impressa. Tudo acontece no aparelho: a foto não é enviada. */
+export const readKey = (photo: ImageBitmap) => withReader(PATIENCE, async (worker) => {
+  const turn = measure(photo)
+  for (const [limit, flip] of ATTEMPTS) {
+    const { data } = await worker.recognize(clean(draw(photo, limit, turn + flip)))
+    const key = findKey(data.text)
+    if (key) return key
+  }
+  return null
+})
+
 /**
- * Lê a chave de acesso impressa. Tudo acontece no aparelho: a foto não é enviada.
- * `quick` faz uma tentativa só, para os quadros da câmera: o próximo vem em seguida.
+ * Uma tentativa só, para os quadros da câmera: o próximo vem em seguida. Diz também
+ * onde a chave está, mesmo que ainda não dê para lê-la.
  */
-export async function readKey(photo: ImageBitmap, quick = false): Promise<string | null> {
+export const seeKey = (photo: ImageBitmap, patience = PATIENCE) => withReader(patience, async (worker): Promise<Found> => {
+  const turn = measure(photo)
+  const context = draw(photo, ATTEMPTS[0][0], turn)
+  const { width, height } = context.canvas
+  const { data } = await worker.recognize(clean(context), {}, { text: true, blocks: true })
+  const words: Word[] = data.blocks?.flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))) ?? []
+  const region = keyRegion(words)
+  if (!region) return { value: findKey(data.text) }
+  // Desfaz o giro e a escala da imagem preparada para a leitura.
+  const scale = scaleOf(photo, ATTEMPTS[0][0]), back = (-turn * Math.PI) / 180
+  const x = (region.x0 + region.x1 - width) / 2, y = (region.y0 + region.y1 - height) / 2
+  return {
+    value: findKey(data.text),
+    place: {
+      x: photo.width / 2 + (x * Math.cos(back) - y * Math.sin(back)) / scale,
+      y: photo.height / 2 + (x * Math.sin(back) + y * Math.cos(back)) / scale,
+      width: (region.x1 - region.x0) / scale,
+      height: (region.y1 - region.y0) / scale,
+      turn: -turn,
+    },
+  }
+})
+
+async function withReader<T>(patience: number, read: (worker: Worker) => Promise<T>): Promise<T> {
   clearTimeout(idle)
   using++
+  let late: ReturnType<typeof setTimeout> | undefined
   try {
-    const worker = await (reader ??= createReader())
-    const turn = measure(photo)
-    for (const [limit, flip] of quick ? ATTEMPTS.slice(0, 1) : ATTEMPTS) {
-      const { data } = await worker.recognize(clean(draw(photo, limit, turn + flip)))
-      const key = findKey(data.text)
-      if (key) return key
-    }
-    return null
+    const stuck = new Promise<never>((_, reject) => (late = setTimeout(() => reject(new Error('o leitor não respondeu')), patience)))
+    return await Promise.race([(reader ??= createReader()).then(read), stuck])
   } catch (e) {
     release() // uma falha de rede ou de memória não impede a próxima tentativa
     throw e
   } finally {
+    clearTimeout(late)
     if (!--using) idle = setTimeout(release, IDLE)
   }
 }
@@ -85,8 +118,10 @@ function clean(context: CanvasRenderingContext2D): HTMLCanvasElement {
   return context.canvas
 }
 
+const scaleOf = (photo: ImageBitmap, limit: number) => Math.min(2, limit / Math.max(photo.width, photo.height))
+
 function draw(photo: ImageBitmap, limit: number, degrees: number): CanvasRenderingContext2D {
-  const scale = Math.min(2, limit / Math.max(photo.width, photo.height))
+  const scale = scaleOf(photo, limit)
   const w = photo.width * scale, h = photo.height * scale
   const turn = (degrees * Math.PI) / 180
   const sin = Math.abs(Math.sin(turn)), cos = Math.abs(Math.cos(turn))

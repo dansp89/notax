@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { nextTick, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
+import { ApiError } from '../../lib/api'
+import { playFailed } from '../../lib/sounds'
 import { platform } from '../../lib/platform'
-import { frameDecoder } from './decodeQr'
-import { readKey } from './readKey'
-import { createSequence } from './sequence'
+import { decodePhoto, frameDecoder } from './decodeQr'
+import { onScreen, type Found, type Place } from './frame'
+import { keyFromPhoto } from './photoReader'
+import { seeKey } from './readKey'
+import { createSequence, type Sighting } from './sequence'
+import Viewfinder from './Viewfinder.vue'
 
 type Target = 'qr' | 'key'
 
@@ -24,6 +29,8 @@ const video = useTemplateRef('video')
 const target = ref<Target>('qr')
 const struggling = ref(false)
 const shooting = ref(false)
+const sending = ref(false)
+const place = ref<Place>()
 const torch = ref<boolean | null>(null) // nulo: aparelho sem lanterna
 const error = ref('')
 const notice = ref('')
@@ -31,6 +38,7 @@ const count = ref(0)
 const flash = ref(false)
 let sequence = createSequence()
 let dim: ReturnType<typeof setTimeout> | undefined
+let lose: ReturnType<typeof setTimeout> | undefined
 let stream: MediaStream | undefined
 let run = 0 // invalida leituras de uma sessão de câmera anterior
 let since = 0
@@ -41,6 +49,8 @@ function stop() {
   stream = undefined
   active.value = false
   shooting.value = false
+  sending.value = false
+  place.value = undefined
   torch.value = null
 }
 onBeforeUnmount(stop)
@@ -56,7 +66,18 @@ function aim(next: Target) {
   target.value = next
   struggling.value = false
   notice.value = ''
+  place.value = undefined
   since = Date.now()
+}
+
+/** O quadro vai até o que foi achado e volta ao centro quando ele some da imagem. */
+function follow(kind: Target, found?: Place) {
+  if (!found || !video.value?.videoWidth) return
+  place.value = onScreen(found, video.value, kind === 'qr' ? 1.15 : 1.08)
+  if (kind === 'key') place.value.height += 16
+  clearTimeout(lose)
+  // A chave demora mais entre um quadro e outro.
+  lose = setTimeout(() => (place.value = undefined), kind === 'qr' ? 700 : 4_000)
 }
 
 async function start(first: Target) {
@@ -94,13 +115,15 @@ async function start(first: Target) {
   while (current === run) {
     if (!shooting.value) {
       const wanted = target.value
-      const value = await (wanted === 'qr' ? decode(video.value!) : readFrame(true)).catch(() => {
-        if (wanted === 'key') notice.value = 'O leitor da chave não abriu. Confira a conexão.'
-        return null
+      const { value, place: seen } = await (wanted === 'qr' ? decode(video.value!) : readFrame()).catch((): Found => {
+        if (wanted === 'key') notice.value = 'O leitor da chave não abriu. Confira a conexão ou toque em Tirar foto.'
+        return { value: null }
       })
+      if (current !== run) return
+      if (wanted === target.value) follow(wanted, seen)
       // Quem trocou de alvo no meio da leitura não quer mais o resultado dela.
       if (!value) sequence.miss()
-      else if (current === run && wanted === target.value) hit(wanted, value)
+      else if (wanted === target.value && !shooting.value) hit(wanted, value)
       if (wanted === 'qr' && target.value === 'qr') struggling.value = Date.now() - since > PATIENCE
     }
     await new Promise((r) => setTimeout(r, 150))
@@ -108,14 +131,14 @@ async function start(first: Target) {
 }
 
 /** Um cupom por vez, sem fechar: a pessoa passa um atrás do outro. */
-function hit(kind: Target, value: string) {
+function hit(kind: Target, value: string): Sighting {
   since = Date.now()
   struggling.value = false
   const sighting = sequence.see(value)
-  if (sighting === 'same') return
+  if (sighting === 'same') return sighting
   if (sighting === 'again') {
     notice.value = 'Este cupom já foi lido. Aponte para o próximo.'
-    return
+    return sighting
   }
   count.value++
   notice.value = 'Cupom lido. Aponte para o próximo.'
@@ -131,33 +154,71 @@ function hit(kind: Target, value: string) {
     count.value--
     notice.value = 'O último cupom não foi salvo. Veja o motivo na lista abaixo.'
   })
+  return sighting
 }
 
-/** Lê com calma o quadro deste instante, também de lado ou de cabeça para baixo. */
+/** Uma foto de verdade, mais nítida que o vídeo: procura o QR Code e depois a chave, em qualquer posição. */
 async function shoot() {
   const current = run
   shooting.value = true
   notice.value = ''
   try {
-    const key = await readFrame(false)
+    const photo = await takePhoto()
+    try {
+      if (current !== run) return
+      const code = await decodePhoto(photo).catch(() => null)
+      if (current !== run) return
+      const key = code ?? (await keyFromPhoto(photo, () => (sending.value = true)))
+      if (current !== run) return
+      if (!key) {
+        notice.value = 'Não deu para ler. Aproxime até os 44 números ocuparem o quadro, sem reflexos.'
+        playFailed()
+      } else if (hit(code ? 'qr' : 'key', key) !== 'new') notice.value = 'Este cupom já foi lido. Aponte para o próximo.'
+    } finally {
+      photo.close()
+    }
+  } catch (e) {
     if (current !== run) return
-    if (key) return hit('key', key)
-    notice.value = 'Não deu para ler. Aproxime até os 44 números ocuparem o quadro, sem reflexos.'
-  } catch {
-    if (current === run) notice.value = 'O leitor da chave não abriu. Confira a conexão.'
+    notice.value = e instanceof ApiError ? e.message : 'Não foi possível ler a foto. Confira a conexão e tente de novo.'
+    playFailed()
   } finally {
-    if (current === run) shooting.value = false
+    if (current === run) shooting.value = sending.value = false
   }
 }
 
+interface StillCamera {
+  getPhotoCapabilities(): Promise<{ imageWidth?: { max: number }; imageHeight?: { max: number } }>
+  takePhoto(settings?: { imageWidth: number; imageHeight: number }): Promise<Blob>
+}
+async function takePhoto(): Promise<ImageBitmap> {
+  const Still = (globalThis as { ImageCapture?: new (track: MediaStreamTrack) => StillCamera }).ImageCapture
+  const track = stream?.getVideoTracks()[0]
+  if (Still && track) {
+    // Alguns aparelhos anunciam a foto e nunca a entregam: nesse caso, serve o quadro do vídeo.
+    const photo = await Promise.race([takeLargest(new Still(track)), new Promise<null>((r) => setTimeout(r, 5_000, null))]).catch(() => null)
+    const image = photo && (await createImageBitmap(photo).catch(() => null))
+    if (image && image.width * image.height >= video.value!.videoWidth * video.value!.videoHeight) return image
+    image?.close()
+  }
+  return createImageBitmap(video.value!)
+}
+
+/** Sem pedir o tamanho, o Android entrega a menor foto que a câmera faz. */
+async function takeLargest(camera: StillCamera): Promise<Blob> {
+  const { imageWidth, imageHeight } = await camera.getPhotoCapabilities()
+  return camera.takePhoto(imageWidth?.max && imageHeight?.max ? { imageWidth: imageWidth.max, imageHeight: imageHeight.max } : undefined)
+}
+
 /** Só o que aparece na tela: a imagem da câmera é maior que o quadro. */
-async function readFrame(quick: boolean): Promise<string | null> {
+async function readFrame(): Promise<Found> {
   const { videoWidth: w, videoHeight: h, clientWidth, clientHeight } = video.value!
-  if (!w || !h || !clientWidth || !clientHeight) return null
+  if (!w || !h || !clientWidth || !clientHeight) return { value: null }
   const scale = Math.max(clientWidth / w, clientHeight / h)
   const width = Math.min(w, Math.round(clientWidth / scale)), height = Math.min(h, Math.round(clientHeight / scale))
-  const frame = await createImageBitmap(video.value!, Math.floor((w - width) / 2), Math.floor((h - height) / 2), width, height)
-  return readKey(frame, quick).finally(() => frame.close())
+  const left = Math.floor((w - width) / 2), top = Math.floor((h - height) / 2)
+  const frame = await createImageBitmap(video.value!, left, top, width, height)
+  const { value, place: seen } = await seeKey(frame).finally(() => frame.close())
+  return { value, place: seen && { ...seen, x: seen.x + left, y: seen.y + top } }
 }
 
 /** Reserva para o aparelho que não abre a câmera dentro do aplicativo. */
@@ -186,7 +247,7 @@ async function toggleTorch() {
     <UiAlert v-if="error" tone="error">{{ error }}</UiAlert>
     <div v-show="active" class="relative overflow-hidden rounded-xl bg-black">
       <video ref="video" muted playsinline class="aspect-square w-full object-cover md:aspect-video" />
-      <div class="pointer-events-none absolute inset-0 m-auto rounded-2xl border-4 transition-colors" :class="[target === 'qr' ? 'aspect-square h-3/5' : 'h-1/3 w-[94%]', flash ? 'border-success' : 'border-white/80']" />
+      <Viewfinder :wide="target === 'key'" :place="place" :done="flash" />
       <p v-if="count" class="absolute top-3 left-3 rounded-full px-3 py-1.5 text-sm font-semibold text-white transition-colors" :class="flash ? 'bg-success-strong' : 'bg-black/70'">{{ count === 1 ? '1 cupom lido' : `${count} cupons lidos` }}</p>
       <div class="absolute inset-x-3 bottom-3 flex gap-1 rounded-2xl bg-black/70 p-1" role="group" aria-label="O que a câmera lê">
         <button
@@ -205,19 +266,21 @@ async function toggleTorch() {
     <template v-if="active">
       <p class="text-sm text-muted" role="status">
         <template v-if="notice">{{ notice }}</template>
-        <template v-else-if="shooting">Lendo a chave…</template>
+        <template v-else-if="sending">O aparelho não conseguiu. Enviando a foto para leitura…</template>
+        <template v-else-if="shooting">Lendo a foto…</template>
+        <template v-else-if="target === 'key' && place">Chave encontrada. Segure firme…</template>
         <template v-else-if="target === 'key'">Deixe os 44 números inteiros dentro do quadro. A leitura é automática.</template>
-        <template v-else-if="struggling">O QR Code não está lendo? Toque em <strong class="text-ink">Chave de acesso</strong> e aponte para os 44 números.</template>
+        <template v-else-if="struggling">O QR Code não está lendo? Toque em <strong class="text-ink">Tirar foto</strong> ou aponte para a <strong class="text-ink">Chave de acesso</strong>.</template>
         <template v-else>Enquadre o QR Code impresso na nota.</template>
       </p>
     </template>
-    <div class="flex flex-wrap gap-3">
+    <div class="actions">
       <template v-if="!active">
         <UiButton :disabled="busy" @click="start('qr')">Abrir câmera</UiButton>
-        <UiButton variant="secondary" :disabled="busy" @click="start('key')">Ler chave de acesso</UiButton>
+        <UiButton variant="secondary" :disabled="busy" @click="start('key')">Ler chave</UiButton>
       </template>
       <template v-else>
-        <UiButton v-if="target === 'key'" :busy="shooting" @click="shoot">Tirar foto</UiButton>
+        <UiButton :busy="shooting" @click="shoot">Tirar foto</UiButton>
         <UiButton variant="secondary" @click="stop">{{ count ? 'Concluir' : 'Fechar câmera' }}</UiButton>
       </template>
       <UiButton v-if="torch !== null" variant="secondary" :aria-pressed="torch" @click="toggleTorch">

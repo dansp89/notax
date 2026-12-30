@@ -71,6 +71,7 @@ type env struct {
 	mail  *fakeMail
 	pages *fakePages
 	sefaz *fakeSEFAZ
+	photo *fakeReader
 	files string
 }
 
@@ -125,17 +126,18 @@ func setupEmpty(t *testing.T) *env {
 		t.Fatal(err)
 	}
 	mail, pages, national := &fakeMail{sent: map[string][]string{}}, &fakePages{}, &fakeSEFAZ{}
+	reader := &fakeReader{}
 	dir := t.TempDir()
 	files, err := storage.OpenLocal(dir)
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { files.Close() })
-	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", AppSecret: testSecret, TrustProxy: true, CertificateRoots: testRoots()}, pool, cache, mail, files, pages, national)
+	a, err := app.New(ctx, config.Config{AppURL: "https://notax.test", AppSecret: testSecret, TrustProxy: true, CertificateRoots: testRoots()}, pool, cache, mail, files, pages, national, &http.Client{Transport: reader})
 	if err != nil {
 		t.Fatal(err)
 	}
-	return &env{t, a, pool, cache, mail, pages, national, dir}
+	return &env{t, a, pool, cache, mail, pages, national, reader, dir}
 }
 
 type response struct {

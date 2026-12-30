@@ -56,8 +56,8 @@ useSave({ dirty: () => canEdit.value && JSON.stringify(form) !== original.value,
         <UiInput v-if="editable('totalAmount')" v-model="form.totalAmount" label="Valor total (R$)" inputmode="decimal" placeholder="0,00" autocomplete="off" :error="state.fields.totalAmount" />
       </div>
       <UiTextarea v-model="form.notes" label="Observações" maxlength="1000" :error="state.fields.notes" />
-      <div class="flex flex-wrap gap-3">
-        <UiButton v-if="!reviewed" :busy="state.busy" @click="save(true)">Salvar e marcar como revisada</UiButton>
+      <div class="actions">
+        <UiButton v-if="!reviewed" :busy="state.busy" @click="save(true)">Salvar como revisada</UiButton>
         <button type="submit" class="hidden" tabindex="-1">Salvar</button>
         <UiButton v-if="reviewed" variant="secondary" :busy="state.busy" @click="save(false)">Desfazer revisão</UiButton>
       </div>

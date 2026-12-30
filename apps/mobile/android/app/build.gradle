@@ -16,7 +16,7 @@ android {
     defaultConfig {
         applicationId "br.notax.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 11
+        versionCode 12
         versionName notaxVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

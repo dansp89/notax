@@ -176,7 +176,7 @@ const suspend = async () => {
           <UiCard v-if="!user.suspendedAt" title="Senha">
             <form class="grid gap-4" novalidate @submit.prevent="act('password', 'Senha definida. As sessões da pessoa foram encerradas.')">
               <UiInput v-model="password" label="Definir nova senha" type="text" autocomplete="off" hint="Use pelo menos 10 caracteres e informe à pessoa. Ou envie a ela, por e-mail, um link para criar a senha." :error="security.state.fields.password" />
-              <div class="flex gap-2 *:flex-1 *:px-2 *:whitespace-nowrap sm:*:flex-none sm:*:px-5">
+              <div class="actions">
                 <UiButton type="submit" :busy="security.state.busy" :disabled="!password">Definir senha</UiButton>
                 <UiButton variant="secondary" :disabled="security.state.busy" @click="act('access-link', `Enviamos a ${user.email} um link para criar a senha.`)">Enviar link</UiButton>
               </div>

@@ -103,3 +103,14 @@ export async function once<T>(source: Source<T>): Promise<T> {
 export function prefetch(...sources: Source<unknown>[]) {
   for (const s of sources) if (!saved.has(s.key)) load(s, true).catch(() => {})
 }
+
+/** Tudo o que se conhece passa a ser antigo: continua aparecendo até a resposta nova chegar. */
+export function expire() {
+  for (const s of saved.values()) {
+    s.at = 0
+    s.ahead = false
+  }
+}
+
+/** Espera os pedidos em andamento. Devolve false se algum falhou. */
+export const settled = async () => (await Promise.allSettled(flying.values())).every((r) => r.status === 'fulfilled')

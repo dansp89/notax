@@ -1,7 +1,8 @@
+import { placeOf, type Found, type Point } from './frame'
 import { repairQr, type Pixels } from './repairQr'
 
 interface Detector {
-  detect(source: ImageBitmapSource): Promise<{ rawValue: string }[]>
+  detect(source: ImageBitmapSource): Promise<{ rawValue: string; cornerPoints?: Point[] }[]>
 }
 interface DetectorClass {
   new (options: { formats: string[] }): Detector
@@ -32,16 +33,25 @@ function pixels(source: Source, limit: number): Pixels | null {
 }
 
 /** Usa o leitor do navegador ou, quando não existe, uma biblioteca carregada sob demanda. */
-async function decode(source: Source): Promise<string | null> {
+async function decode(source: Source): Promise<Found | null> {
   const detector = await (native ??= createNative())
-  if (detector) return (await detector.detect(source))[0]?.rawValue || null
+  if (detector) {
+    const code = (await detector.detect(source))[0]
+    return code?.rawValue ? { value: code.rawValue, place: placeOf(code.cornerPoints ?? []) } : null
+  }
   const image = pixels(source, 1200)
-  return image && read(image)
+  if (!image) return null
+  const code = await read(image)
+  if (!code?.data) return null
+  const { topLeftCorner, topRightCorner, bottomRightCorner, bottomLeftCorner } = code.location
+  const scale = (source instanceof HTMLVideoElement ? source.videoWidth : source.width) / image.width
+  const corners = [topLeftCorner, topRightCorner, bottomRightCorner, bottomLeftCorner].map(({ x, y }) => ({ x: x * scale, y: y * scale }))
+  return { value: code.data, place: placeOf(corners) }
 }
 
 async function read({ data, width, height }: Pixels) {
   const { default: jsQR } = await import('jsqr')
-  return jsQR(data, width, height)?.data || null
+  return jsQR(data, width, height)
 }
 
 async function decodeDamaged(source: Source, limits: number[]): Promise<string | null> {
@@ -49,7 +59,7 @@ async function decodeDamaged(source: Source, limits: number[]): Promise<string |
     const image = pixels(source, limit)
     if (!image) return null
     for (const repaired of repairQr(image)) {
-      const value = await read(repaired)
+      const value = (await read(repaired))?.data
       if (value) return value
     }
   }
@@ -58,11 +68,12 @@ async function decodeDamaged(source: Source, limits: number[]): Promise<string |
 
 /** Lê uma foto. Se nenhum código for achado, procura um com a borda cortada. */
 export async function decodePhoto(photo: ImageBitmap): Promise<string | null> {
-  return (await decode(photo).catch(() => null)) ?? decodeDamaged(photo, [1200, 1600, 1000, 2000, 2600])
+  return (await decode(photo).catch(() => null))?.value ?? decodeDamaged(photo, [1200, 1600, 1000, 2000, 2600])
 }
 
 /** Lê os quadros da câmera. O reparo é mais lento e roda só de vez em quando. */
 export function frameDecoder() {
   let frames = 0
-  return async (video: HTMLVideoElement) => (await decode(video).catch(() => null)) ?? (++frames % 4 === 0 ? decodeDamaged(video, [1200]) : null)
+  return async (video: HTMLVideoElement): Promise<Found> =>
+    (await decode(video).catch(() => null)) ?? { value: ++frames % 4 === 0 ? await decodeDamaged(video, [1200]) : null }
 }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { UiAlert, UiButton, UiCard, UiInput } from '@notax/ui'
 import { api, ApiError, type CaptureResult, type DocumentDetail, type DocumentSummary, type ImportResult } from '../../lib/api'
 import { toBase64 } from '../../lib/base64'
@@ -8,6 +8,7 @@ import { formatMoney, issuerLabel } from '../../lib/labels'
 import { followLookup } from '../../lib/lookup'
 import { platform } from '../../lib/platform'
 import { workspace } from '../../lib/session'
+import { playFailed, playSaved, sounds, toggleSounds, wakeSounds } from '../../lib/sounds'
 import { useAction } from '../../lib/useAction'
 import SefazConsult from '../documents/SefazConsult.vue'
 import CameraReader from './CameraReader.vue'
@@ -18,7 +19,7 @@ import { groupKey } from './findKey'
 import KeyPhoto from './KeyPhoto.vue'
 import { loadPhoto, PHOTO_TYPES } from './loadPhoto'
 import PendingCard from './PendingCard.vue'
-import { readKey } from './readKey'
+import { keyFromPhoto, photoReaderName } from './photoReader'
 
 type Method = 'qr' | 'key'
 interface Entry {
@@ -48,9 +49,12 @@ const listed = computed(() => [...entries.value].sort((a, b) => Number(b.failed)
 const progress = ref('')
 const batch = ref<{ read: number; failed: number }>()
 const { state, run } = useAction()
+watch(() => state.error, (e) => e && playFailed())
 const canCapture = computed(() => workspace.value && workspace.value.role !== 'viewer')
 let next = 0
 const filming = ref(false)
+const service = ref('')
+onMounted(async () => (service.value = await photoReaderName()))
 /** Chaves lidas nesta visita que ainda esperam o código da imagem da SEFAZ. */
 const waiting = new Set<string>()
 const lookupMessages = { pending: 'Buscando os dados na SEFAZ…', done: 'Dados recebidos da SEFAZ.', failed: 'A SEFAZ não devolveu os dados.' }
@@ -59,11 +63,13 @@ onBeforeUnmount(() => gone.abort())
 
 function add(entry: Omit<Entry, 'id'>) {
   entries.value.unshift({ id: next++, ...entry })
+  if (entry.failed) playFailed()
   return entries.value[0]!
 }
 
 function show(result: CaptureResult) {
   const entry = add({ title: issuerLabel(result.document), message: messages[result.outcome], failed: false, document: result.document })
+  if (result.outcome !== 'duplicate') playSaved()
   if (['xml', 'sefaz'].includes(result.document.dataSource)) return
   const known = entry.message
   void followLookup(
@@ -140,6 +146,7 @@ function completed(entry: Entry, { document }: CaptureResult) {
   entry.document = document
   entry.title = issuerLabel(document)
   entry.message = lookupMessages.done
+  playSaved()
   if (document.accessKey) waiting.delete(document.accessKey)
   askNext()
 }
@@ -202,10 +209,10 @@ async function importPhoto(file: File): Promise<boolean> {
     if (!value) {
       type = 'access_key'
       progress.value = `${progress.value.replace(/…$/, '')}: QR Code ilegível, procurando a chave de acesso…`
-      value = await readKey(photo)
+      value = await keyFromPhoto(photo)
     }
-  } catch {
-    return failed('O QR Code está ilegível, e o leitor da chave não abriu. Confira a conexão e envie a foto de novo.')
+  } catch (e) {
+    return failed(e instanceof ApiError ? e.message : 'O QR Code está ilegível, e o leitor da chave não abriu. Confira a conexão e envie a foto de novo.')
   } finally {
     photo.close()
   }
@@ -244,10 +251,15 @@ async function queueFiles(selected: File[]) {
 </script>
 
 <template>
-  <div class="grid grid-cols-1 gap-5">
+  <div class="grid grid-cols-1 gap-5" @pointerdown.passive="wakeSounds">
     <UiAlert v-if="!canCapture" tone="warning">Seu papel neste workspace permite apenas consultar notas.</UiAlert>
     <template v-else>
-      <p class="px-1 text-sm text-muted">Por enquanto, somente NFC-e emitidas no Amazonas.</p>
+      <div class="-my-2 flex items-center gap-2 pl-1">
+        <p class="mr-auto text-sm text-muted">Por enquanto, somente NFC-e emitidas no Amazonas.</p>
+        <button type="button" :aria-pressed="sounds" aria-label="Sons da captura" :title="sounds ? 'Desligar os sons' : 'Ligar os sons'" class="grid size-11 shrink-0 cursor-pointer place-items-center rounded-full text-muted transition hover:bg-line/60 active:scale-95 focus-visible:outline-2 focus-visible:outline-brand" @click="toggleSounds">
+          <svg viewBox="0 0 24 24" class="size-5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9.5v5h3.5L12 18.5v-13L7.5 9.5z" /><path :d="sounds ? 'M15.5 9a4 4 0 0 1 0 6M18 6.5a8 8 0 0 1 0 11' : 'm16 9.5 5 5m0-5-5 5'" /></svg>
+        </button>
+      </div>
       <div class="flex gap-1 rounded-2xl bg-line/60 p-1" role="group" aria-label="Forma de captura">
         <button
           v-for="m in methods"
@@ -267,7 +279,7 @@ async function queueFiles(selected: File[]) {
           <DropZone
             label="Foto do cupom"
             title="Enviar fotos dos cupons"
-            hint="Várias de uma vez, com um cupom por foto. Se o QR Code não ler, o NotaX procura a chave de acesso na mesma foto."
+            :hint="`Várias de uma vez, com um cupom por foto. Se o QR Code não ler, o NotaX procura a chave de acesso na mesma foto.${service ? ` Fotos que o aparelho não conseguir ler são enviadas a ${service}.` : ''}`"
             :accept="PHOTO_TYPES"
             :busy="state.busy"
             :busy-text="progress || 'Enviando…'"
@@ -276,7 +288,7 @@ async function queueFiles(selected: File[]) {
           <CameraReader v-model:active="filming" :busy="state.busy" :send="receiveReading" />
         </div>
         <div v-else class="grid grid-cols-1 gap-4">
-          <KeyPhoto :busy="state.busy" @read="useKey" />
+          <KeyPhoto :busy="state.busy" :service="service" @read="useKey" />
           <UiInput
             v-model="key"
             label="Chave de acesso"
@@ -286,7 +298,7 @@ async function queueFiles(selected: File[]) {
             maxlength="60"
             hint="Ou digite os 44 caracteres impressos perto do QR Code. Consultar traz os itens da SEFAZ; Capturar guarda só a identificação."
           />
-          <div v-if="!consulting" class="flex gap-2 *:flex-1 *:px-2 *:whitespace-nowrap sm:*:flex-none sm:*:px-5">
+          <div v-if="!consulting" class="actions">
             <UiButton type="button" :busy="state.busy" :disabled="!key.trim()" @click="consulting = key.trim()">Consultar</UiButton>
             <UiButton type="button" variant="secondary" :busy="state.busy" :disabled="!key.trim()" @click="capture('access_key', key)">Capturar</UiButton>
           </div>

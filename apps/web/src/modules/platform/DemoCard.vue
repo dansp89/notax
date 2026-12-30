@@ -74,7 +74,7 @@ async function copy(what: string, text: string) {
           </div>
           <div><UiButton type="submit" :busy="state.busy">{{ state.busy ? 'Criando…' : 'Criar demonstração' }}</UiButton></div>
         </form>
-        <div v-if="exists" class="mt-4 flex flex-wrap gap-3">
+        <div v-if="exists" class="actions mt-4">
           <UiButton variant="secondary" :disabled="state.busy" @click="recreate">Recriar</UiButton>
           <UiButton variant="danger" :disabled="state.busy" @click="remove">Apagar demonstração</UiButton>
         </div>
