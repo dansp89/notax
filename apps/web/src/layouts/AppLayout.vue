@@ -3,13 +3,16 @@ import { onBeforeUnmount, onMounted, useTemplateRef, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import AppIcon, { type IconName } from '../components/AppIcon.vue'
 import BrandMark from '../components/BrandMark.vue'
+import NoteMark from '../components/NoteMark.vue'
 import IconButton from '../components/IconButton.vue'
 import SaveBar from '../components/SaveBar.vue'
 import ThemeToggle from '../components/ThemeToggle.vue'
+import { collapsed, toggleMenu } from '../lib/menu'
 import { keyboardOpen } from '../lib/keyboard'
 import { hasChanges } from '../lib/saving'
 import { session, workspace } from '../lib/session'
 import { startWarming } from '../lib/warm'
+import ProfileLink from './ProfileLink.vue'
 import SideMenu from './SideMenu.vue'
 
 const route = useRoute()
@@ -37,13 +40,29 @@ watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
 </script>
 
 <template>
-  <div class="min-h-dvh md:pl-64">
-    <aside class="menu-panel fixed inset-y-0 left-0 z-20 hidden w-64 flex-col gap-5 px-4 pt-4 md:flex" @pointermove="glow">
-      <BrandMark />
-      <SideMenu />
+  <div class="min-h-dvh motion-safe:transition-[padding] motion-safe:duration-200 md:pl-(--menu)">
+    <aside class="menu-panel fixed inset-y-0 left-0 z-20 hidden w-(--menu) flex-col gap-3 pt-3 motion-safe:transition-[width,--glow] motion-safe:duration-200 md:flex" :class="collapsed ? 'px-3' : 'px-4'" @pointermove="glow">
+      <!-- Fica sobre a borda do menu, no mesmo lugar nos dois tamanhos. -->
+      <button
+        type="button"
+        :aria-label="collapsed ? 'Expandir menu' : 'Recolher menu'"
+        :title="collapsed ? 'Expandir menu' : 'Recolher menu'"
+        :aria-expanded="!collapsed"
+        aria-controls="menu-lateral"
+        class="absolute top-4.5 -right-3.5 z-10 grid size-7 cursor-pointer place-items-center rounded-full bg-white text-[#a63804] shadow-bar transition after:absolute after:-inset-y-2 after:-right-2 after:left-0 hover:scale-110 active:scale-95 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand"
+        @click="toggleMenu"
+      >
+        <AppIcon name="back" class="!size-4 motion-safe:transition-transform" :class="collapsed && 'rotate-180'" />
+      </button>
+      <NoteMark v-if="collapsed" class="mx-auto my-1 size-9" />
+      <div v-else class="flex items-center justify-between">
+        <BrandMark />
+        <ProfileLink />
+      </div>
+      <SideMenu id="menu-lateral" :mini="collapsed" />
     </aside>
 
-    <header class="sticky top-0 z-10 bg-canvas/85 pt-(--safe-top) backdrop-blur-lg">
+    <header class="sticky top-0 z-10 bg-canvas pt-(--safe-top)">
       <div class="mx-auto flex h-16 w-full items-center gap-1 px-2 md:px-6" :class="route.meta.wide ? 'max-w-7xl' : 'max-w-4xl'">
         <RouterLink v-if="route.meta.parent" v-slot="{ navigate }" :to="{ name: route.meta.parent }" custom>
           <IconButton icon="back" label="Voltar" @click="navigate" />
@@ -88,9 +107,10 @@ watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
 
     <!-- O elemento nativo cuida do foco, da tecla Esc e do fundo inerte. -->
     <dialog ref="drawer" aria-label="Menu" class="menu-panel drawer md:hidden" @pointermove="glow" @click.self="drawer?.close()">
-      <div class="flex h-full flex-col gap-5 px-4 pt-[calc(1rem+var(--safe-top))]">
-        <div class="flex items-center justify-between">
+      <div class="flex h-full flex-col gap-2 px-4 pt-[calc(0.5rem+var(--safe-top))]">
+        <div class="flex items-center gap-1">
           <BrandMark />
+          <ProfileLink class="ml-auto" />
           <IconButton icon="close" label="Fechar menu" @click="drawer?.close()" />
         </div>
         <SideMenu />

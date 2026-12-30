@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { ref, useTemplateRef } from 'vue'
 import { UiAlert, UiButton } from '@notax/ui'
+import { confirmAction } from '../lib/dialog'
 import { squarePhoto } from '../lib/squarePhoto'
 import { useAction } from '../lib/useAction'
 import { PHOTO_TYPES } from '../modules/capture/loadPhoto'
@@ -42,18 +43,18 @@ const useOther = () =>
     unreadable.value = false
     await props.other!.use()
   })
-const discard = () =>
-  run(async () => {
-    unreadable.value = false
-    await props.remove()
-  })
+const discard = () => {
+  unreadable.value = false
+  return confirmAction({ title: `Remover ${props.noun}?`, text: 'Para voltar a usar, será preciso escolher a imagem de novo.', confirm: 'Remover', danger: true }, props.remove)
+}
 </script>
 
 <template>
   <div>
-    <div class="flex flex-wrap items-center gap-4">
+    <div class="flex items-center gap-4">
       <slot />
-      <div class="flex flex-wrap gap-2">
+      <!-- No celular, um botão sobre o outro ao lado da imagem. -->
+      <div class="grid min-w-0 flex-1 gap-2 sm:flex sm:flex-wrap">
         <UiButton variant="secondary" :busy="state.busy" @click="input?.click()">
           {{ state.busy ? 'Salvando…' : `${present ? 'Trocar' : 'Escolher'} ${noun}` }}
         </UiButton>

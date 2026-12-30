@@ -777,6 +777,24 @@ paths:
                   items: { type: array, items: { $ref: '#/components/schemas/DocumentSummary' } }
                   nextCursor: { $ref: '#/components/schemas/NextCursor' }
         default: { $ref: '#/components/responses/Error' }
+  /nfce/documents/delete:
+    post:
+      tags: [NFC-e]
+      summary: Apagar várias notas
+      description: |
+        Apaga as notas marcadas ou todas as que atendem ao filtro, sem limite de quantidade. As de meses fechados ficam e
+        são contadas em `skipped`. Chame antes com `dryRun` para saber quantas são.
+      operationId: deleteManyNfce
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/DocumentSelection' } } }
+      responses:
+        '200':
+          description: Quantidade apagada ou, com `dryRun`, a que seria
+          content: { application/json: { schema: { $ref: '#/components/schemas/BulkResult' } } }
+        default: { $ref: '#/components/responses/Error' }
   /nfce/documents/{id}:
     get:
       tags: [NFC-e]
@@ -1135,7 +1153,7 @@ paths:
       tags: [Compartilhamento]
       summary: Criar um link para o contador
       description: |
-        Exige e-mail confirmado. O link aparece somente nesta resposta. Restrito, como as demais rotas de compartilhamento,
+        Exige e-mail confirmado. Restrito, como as demais rotas de compartilhamento,
         a proprietários e administradores.
       operationId: createShare
       parameters:
@@ -1161,6 +1179,16 @@ paths:
         - name: periodId
           in: query
           schema: { $ref: '#/components/schemas/Ulid' }
+        - name: competence
+          in: query
+          schema: { $ref: '#/components/schemas/Competence' }
+        - name: status
+          in: query
+          schema: { $ref: '#/components/schemas/ShareStatusFilter' }
+        - name: q
+          in: query
+          description: Parte do e-mail do contador.
+          schema: { type: string, maxLength: 200 }
       responses:
         '200':
           description: Do mais recente para o mais antigo
@@ -1172,6 +1200,24 @@ paths:
                 properties:
                   items: { type: array, items: { $ref: '#/components/schemas/Share' } }
                   nextCursor: { $ref: '#/components/schemas/NextCursor' }
+        default: { $ref: '#/components/responses/Error' }
+  /shares/bulk:
+    post:
+      tags: [Compartilhamento]
+      summary: Revogar ou apagar vários links
+      description: |
+        Vale para os links marcados ou para todos os que atendem ao filtro. Apagar também encerra o acesso e remove o
+        registro de acessos do link; a auditoria fica. Ao revogar, os já revogados ou vencidos contam em `skipped`.
+      operationId: bulkShares
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+      requestBody:
+        required: true
+        content: { application/json: { schema: { $ref: '#/components/schemas/ShareSelection' } } }
+      responses:
+        '200':
+          description: Quantidade alterada ou, com `dryRun`, a que seria
+          content: { application/json: { schema: { $ref: '#/components/schemas/BulkResult' } } }
         default: { $ref: '#/components/responses/Error' }
   /shares/{id}/revoke:
     post:
@@ -1187,6 +1233,22 @@ paths:
         '200':
           description: Link revogado
           content: { application/json: { schema: { $ref: '#/components/schemas/Share' } } }
+        default: { $ref: '#/components/responses/Error' }
+  /shares/{id}/link:
+    post:
+      tags: [Compartilhamento]
+      summary: Mostrar de novo um link ativo
+      description: |
+        Vale para links criados por qualquer pessoa do workspace. A consulta fica na auditoria. Links sem `hasLink` são
+        anteriores a este recurso e respondem `SHARE_LINK_UNAVAILABLE`.
+      operationId: getShareLink
+      parameters:
+        - $ref: '#/components/parameters/WorkspaceId'
+        - $ref: '#/components/parameters/Id'
+      responses:
+        '200':
+          description: Endereço para o contador
+          content: { application/json: { schema: { $ref: '#/components/schemas/ShareLink' } } }
         default: { $ref: '#/components/responses/Error' }
   /shares/{id}/accesses:
     get:
@@ -2345,6 +2407,45 @@ components:
         createdByName: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
         fileName: { type: string, examples: [Mercado-da-Ana_2026-12_2026-12-26_18h45m05.zip] }
+    BulkResult:
+      type: object
+      required: [count, skipped]
+      properties:
+        count: { type: integer }
+        skipped: { type: integer, description: 'Escolhidos, mas que não admitem a ação.' }
+    DocumentSelection:
+      type: object
+      properties:
+        ids: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/Ulid' }, description: Registros marcados. Use este campo ou `filter`. }
+        filter:
+          type: object
+          description: O mesmo da listagem. Vazio alcança todas.
+          properties:
+            competence: { type: string }
+            status: { type: string }
+            q: { type: string, maxLength: 200 }
+        dryRun: { type: boolean, description: Só conta. Nada muda. }
+        expected: { type: integer, minimum: 0, description: 'Quantidade confirmada, vinda de `dryRun`. Obrigatória para executar: se for outra, responde `SELECTION_CHANGED` e nada muda.' }
+    ShareStatusFilter:
+      type: string
+      enum: [active, ended, revoked, expired, blocked, exhausted]
+      description: '`ended`: todos os que não funcionam mais.'
+    ShareSelection:
+      type: object
+      required: [action]
+      properties:
+        action: { type: string, enum: [revoke, delete] }
+        ids: { type: array, maxItems: 1000, items: { $ref: '#/components/schemas/Ulid' }, description: Registros marcados. Use este campo ou `filter`. }
+        filter:
+          type: object
+          description: O mesmo da listagem. Vazio alcança todos.
+          properties:
+            periodId: { type: string }
+            competence: { type: string }
+            status: { type: string }
+            q: { type: string, maxLength: 200 }
+        dryRun: { type: boolean, description: Só conta. Nada muda. }
+        expected: { type: integer, minimum: 0, description: 'Quantidade confirmada, vinda de `dryRun`. Obrigatória para executar: se for outra, responde `SELECTION_CHANGED` e nada muda.' }
     ShareInput:
       type: object
       required: [recipientEmail]
@@ -2354,7 +2455,7 @@ components:
         maxAccesses: { type: integer, minimum: 1, maximum: 100, description: Quantas vezes é possível entrar com um código. }
     Share:
       type: object
-      required: [id, packageId, competence, packageVersion, recipientEmail, status, expiresAt, maxAccesses, accessCount, lastAccessAt, createdByName, createdAt, revokedAt]
+      required: [id, packageId, competence, packageVersion, recipientEmail, status, expiresAt, maxAccesses, accessCount, lastAccessAt, createdByName, createdAt, revokedAt, hasLink]
       properties:
         id: { $ref: '#/components/schemas/Ulid' }
         packageId: { $ref: '#/components/schemas/Ulid' }
@@ -2369,12 +2470,18 @@ components:
         createdByName: { type: [string, 'null'] }
         createdAt: { type: string, format: date-time }
         revokedAt: { type: [string, 'null'], format: date-time }
+        hasLink: { type: boolean, description: 'Se o endereço pode ser mostrado de novo enquanto o link estiver ativo.' }
+    ShareLink:
+      type: object
+      required: [url]
+      properties:
+        url: { type: string }
     ShareCreated:
       type: object
       required: [share, url]
       properties:
         share: { $ref: '#/components/schemas/Share' }
-        url: { type: string, description: Exibido uma única vez. }
+        url: { type: string }
     ShareAccess:
       type: object
       required: [id, action, details, ip, userAgent, createdAt]

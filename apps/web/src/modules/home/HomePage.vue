@@ -50,7 +50,7 @@ onMounted(() => {
       <h1 class="text-2xl font-bold tracking-tight break-words">Olá, {{ session.user?.name }}</h1>
       <p v-if="workspace" class="truncate text-muted">{{ workspace.name }}</p>
     </header>
-    <UiAlert v-if="session.user && !session.user.emailVerified">
+    <UiAlert v-if="session.user && !session.user.emailVerified" tone="warning">
       <p>Confirme seu e-mail pelo link enviado para <strong class="break-all">{{ session.user.email }}</strong>.</p>
       <p v-if="sent" class="mt-2 font-medium">Link enviado novamente.</p>
       <UiButton v-else variant="secondary" class="mt-3" :busy="state.busy" @click="resend">Reenviar link</UiButton>

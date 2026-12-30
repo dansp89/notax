@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
+import IconButton from '../../components/IconButton.vue'
 import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { download, type AccountingPackage } from '../../lib/api'
 import { countNotes, formatCompetence, formatDateTime, formatMoney } from '../../lib/labels'
@@ -44,15 +45,15 @@ const save = (p: AccountingPackage) =>
     </fieldset>
     <UiAlert v-if="state.error || list.error" tone="error" class="mb-4">{{ state.error || list.error }}</UiAlert>
     <ul class="-my-3 divide-y divide-line">
-      <li v-for="p in items" :key="p.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
+      <li v-for="p in items" :key="p.id" class="flex items-center justify-between gap-3 py-3">
         <div class="min-w-0">
           <p class="font-medium first-letter:uppercase"><template v-if="!periodId">{{ formatCompetence(p.competence) }} · </template>versão {{ p.version }}</p>
           <p class="text-sm text-muted">{{ countNotes(p.summary.documentCount) }} · {{ formatMoney(p.summary.totalAmount) }}</p>
           <p class="text-sm text-muted">{{ p.createdByName ?? 'Usuário removido' }} · {{ formatDateTime(p.createdAt) }}</p>
         </div>
-        <div class="flex w-full flex-wrap gap-2 *:flex-1 *:whitespace-nowrap sm:w-auto sm:*:flex-none">
-          <UiButton v-if="canShare" variant="secondary" :aria-label="`Compartilhar versão ${p.version}`" @click="$emit('share', p)">Compartilhar</UiButton>
-          <UiButton :disabled="state.busy" :aria-label="`Baixar versão ${p.version}`" @click="save(p)">Baixar ZIP</UiButton>
+        <div class="-mr-2 flex shrink-0">
+          <IconButton v-if="canShare" icon="send" :label="`Compartilhar a versão ${p.version}`" tone="brand" @click="$emit('share', p)" />
+          <IconButton icon="download" :label="`Baixar o ZIP da versão ${p.version}`" tone="brand" :disabled="state.busy" @click="save(p)" />
         </div>
       </li>
     </ul>

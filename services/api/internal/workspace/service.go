@@ -360,7 +360,7 @@ func (s *Service) RemoveMember(ctx context.Context, p authentication.Principal, 
 // todos quando ws é vazio.
 func RevokeShares(ctx context.Context, tx pgx.Tx, actor, creator, ws identity.ID) error {
 	_, err := tx.Exec(ctx, `
-		UPDATE share_links SET revoked_at = now(), revoked_by = $1
+		UPDATE share_links SET revoked_at = now(), revoked_by = $1, token_sealed = NULL
 		WHERE created_by = $2 AND ($3::text = '' OR workspace_id = $3) AND revoked_at IS NULL AND expires_at > now()`, actor, creator, ws.String())
 	return err
 }

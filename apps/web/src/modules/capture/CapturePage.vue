@@ -245,7 +245,7 @@ async function queueFiles(selected: File[]) {
 
 <template>
   <div class="grid grid-cols-1 gap-5">
-    <UiAlert v-if="!canCapture">Seu papel neste workspace permite apenas consultar notas.</UiAlert>
+    <UiAlert v-if="!canCapture" tone="warning">Seu papel neste workspace permite apenas consultar notas.</UiAlert>
     <template v-else>
       <p class="px-1 text-sm text-muted">Por enquanto, somente NFC-e emitidas no Amazonas.</p>
       <div class="flex gap-1 rounded-2xl bg-line/60 p-1" role="group" aria-label="Forma de captura">
@@ -284,17 +284,17 @@ async function queueFiles(selected: File[]) {
             autocapitalize="characters"
             spellcheck="false"
             maxlength="60"
-            hint="Ou digite os 44 caracteres impressos perto do QR Code. Consulte na SEFAZ para salvar os itens; Capturar guarda só a identificação."
+            hint="Ou digite os 44 caracteres impressos perto do QR Code. Consultar traz os itens da SEFAZ; Capturar guarda só a identificação."
           />
-          <div v-if="!consulting" class="flex flex-wrap gap-2">
-            <UiButton type="button" variant="secondary" class="justify-self-start" :busy="state.busy" :disabled="!key.trim()" @click="capture('access_key', key)">Capturar</UiButton>
-            <UiButton type="button" class="justify-self-start" :busy="state.busy" :disabled="!key.trim()" @click="consulting = key.trim()">Consultar na SEFAZ</UiButton>
+          <div v-if="!consulting" class="flex gap-2 *:flex-1 *:px-2 *:whitespace-nowrap sm:*:flex-none sm:*:px-5">
+            <UiButton type="button" :busy="state.busy" :disabled="!key.trim()" @click="consulting = key.trim()">Consultar</UiButton>
+            <UiButton type="button" variant="secondary" :busy="state.busy" :disabled="!key.trim()" @click="capture('access_key', key)">Capturar</UiButton>
           </div>
           <SefazConsult v-if="consulting" :key="consulting" :access-key="consulting" @saved="consulted" @close="consulting = ''" />
         </div>
       </UiCard>
       <PendingCard v-if="platform.native" />
-      <UiAlert v-if="batch" :tone="batch.failed ? undefined : 'success'">
+      <UiAlert v-if="batch" :tone="batch.failed ? 'warning' : 'success'">
         <p role="status">{{ batch.read === 1 ? '1 foto lida' : `${batch.read} fotos lidas` }}{{ batch.failed ? ` e ${batch.failed} com falha. Veja quais na lista abaixo.` : '.' }}</p>
       </UiAlert>
       <UiCard v-if="entries.length" title="Capturas desta visita">

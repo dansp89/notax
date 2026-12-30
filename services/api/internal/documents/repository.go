@@ -183,22 +183,28 @@ func GetSummary(ctx context.Context, q database.Querier, ws, id identity.ID) (Su
 
 // Filter restringe a listagem; campos vazios não filtram.
 type Filter struct {
-	Competence string
-	Status     string
-	Search     string // emitente, CNPJ/CPF, chave, número ou item
+	Competence string `json:"competence"`
+	Status     string `json:"status"`
+	Search     string `json:"q"` // emitente, CNPJ/CPF, chave, número ou item
+}
+
+// matching aplica o filtro, com os parâmetros de Filter.args.
+const matching = `
+	WHERE d.workspace_id = $1 AND d.model = ANY($2) AND ($3::text = '' OR d.competence = $3)
+	  AND ($4::text = '' OR d.processing_status = $4)
+	  AND ($5::text = '' OR d.number::text = $5
+	       OR ($6::text <> '' AND (strpos(d.access_key, upper($6::text)) > 0 OR strpos(d.issuer_tax_id, upper($6::text)) > 0))
+	       OR strpos(unaccent(lower(concat_ws(' ', p.trade_name, p.name))), unaccent(lower($5::text))) > 0
+	       OR EXISTS (SELECT 1 FROM fiscal_document_items i WHERE i.workspace_id = d.workspace_id AND i.document_id = d.id
+	                  AND strpos(unaccent(lower(i.description)), unaccent(lower($5::text))) > 0)) `
+
+func (f Filter) args(ws identity.ID, models []string, more ...any) []any {
+	return append([]any{ws, models, f.Competence, f.Status, f.Search, compact(f.Search)}, more...)
 }
 
 func List(ctx context.Context, q database.Querier, ws identity.ID, models []string, f Filter, page httpx.Page) (httpx.List[Summary], error) {
-	rows, err := q.Query(ctx, `SELECT `+summaryColumns+fromDocuments+`
-		WHERE d.workspace_id = $1 AND d.model = ANY($2) AND ($3::text = '' OR d.competence = $3)
-		  AND ($4::text = '' OR d.id < $4::text)
-		  AND ($6::text = '' OR d.processing_status = $6)
-		  AND ($7::text = '' OR d.number::text = $7
-		       OR ($8::text <> '' AND (strpos(d.access_key, upper($8::text)) > 0 OR strpos(d.issuer_tax_id, upper($8::text)) > 0))
-		       OR strpos(unaccent(lower(concat_ws(' ', p.trade_name, p.name))), unaccent(lower($7::text))) > 0
-		       OR EXISTS (SELECT 1 FROM fiscal_document_items i WHERE i.workspace_id = d.workspace_id AND i.document_id = d.id
-		                  AND strpos(unaccent(lower(i.description)), unaccent(lower($7::text))) > 0))
-		ORDER BY d.id DESC LIMIT $5`, ws, models, f.Competence, page.Cursor, page.Limit+1, f.Status, f.Search, compact(f.Search))
+	rows, err := q.Query(ctx, `SELECT `+summaryColumns+fromDocuments+matching+`
+		AND ($7::text = '' OR d.id < $7::text) ORDER BY d.id DESC LIMIT $8`, f.args(ws, models, page.Cursor, page.Limit+1)...)
 	if err != nil {
 		return httpx.List[Summary]{}, err
 	}

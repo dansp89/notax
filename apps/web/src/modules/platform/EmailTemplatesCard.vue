@@ -5,6 +5,7 @@ import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TabBar from '../../components/TabBar.vue'
 import { api, type EmailTemplate } from '../../lib/api'
+import { confirmAction } from '../../lib/dialog'
 import { saveAll, useSave } from '../../lib/saving'
 import { session } from '../../lib/session'
 import { once, one } from '../../lib/live'
@@ -47,7 +48,8 @@ async function save() {
   return true
 }
 useSave({ dirty: () => items.value.some(dirty), save, discard: () => items.value.filter(dirty).forEach(reset) })
-const restore = () => (drafts[key.value] = { ...current.value!.default })
+const restore = () =>
+  confirmAction({ title: 'Usar o texto padrão?', text: 'O texto que está na tela é trocado. Só vale depois de salvar.', confirm: 'Trocar' }, async () => void (drafts[key.value] = { ...current.value!.default }))
 
 const editor = useTemplateRef<HTMLElement>('editor')
 const token = (name: string) => `{${name}}`

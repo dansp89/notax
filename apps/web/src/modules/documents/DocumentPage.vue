@@ -1,16 +1,17 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { UiAlert, UiButton } from '@notax/ui'
 import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import TabBar from '../../components/TabBar.vue'
 import { api, type DocumentDetail } from '../../lib/api'
-import { authorizationLabel, fieldLabels, formatDateTime, formatMoney, issuerLabel } from '../../lib/labels'
+import { fieldLabels, formatDateTime, formatMoney, issuerLabel } from '../../lib/labels'
 import { live, one } from '../../lib/live'
 import { followLookup } from '../../lib/lookup'
 import { discardAll } from '../../lib/saving'
 import { workspace } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
+import DetailsDialog from './DetailsDialog.vue'
 import DocumentContent from './DocumentContent.vue'
 import HistoryCard from './HistoryCard.vue'
 import PdfCard from './PdfCard.vue'
@@ -37,6 +38,7 @@ const tabs = computed(() => {
   return all.filter((t) => t.show)
 })
 /** Enquanto ninguém escolhe, vale a primeira: os itens assumem quando chegam da SEFAZ. */
+const details = useTemplateRef('details')
 const chosen = ref<Tab | undefined>(useRoute().query.aba === 'pdf' ? 'pdf' : undefined)
 const pdfOpened = computed<boolean>((before) => before || tab.value === 'pdf') // só é gerado quando alguém abre
 const tab = computed({
@@ -101,14 +103,18 @@ const lookupErrors: Record<string, string> = {
     <LoadingShimmer v-if="!doc && !state.error" kind="detail" :count="6" />
     <template v-if="doc">
       <Teleport defer to="#page-heading">
-        <div class="flex flex-col md:flex-row md:items-center md:justify-between md:gap-6">
-          <h1 class="min-w-0 truncate text-lg leading-tight font-bold tracking-tight md:text-2xl" :title="issuerLabel(doc)">{{ issuerLabel(doc) }}</h1>
+        <div class="relative flex flex-col rounded-xl transition hover:opacity-80 active:scale-[.99] md:flex-row md:items-center md:justify-between md:gap-6">
+          <!-- A área do botão cobre o título inteiro, com o valor e a etiqueta. -->
+          <h1 class="flex min-w-0 text-lg leading-tight font-bold tracking-tight md:text-2xl">
+            <button type="button" aria-haspopup="dialog" title="Ver os detalhes da nota" class="min-w-0 cursor-pointer truncate text-left after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none focus-visible:after:outline-2 focus-visible:after:outline-brand" @click="details?.show()">{{ issuerLabel(doc) }}</button>
+          </h1>
           <p class="flex shrink-0 items-center gap-2 md:gap-3">
-            <span class="text-sm font-semibold tabular-nums md:text-xl">{{ doc.totalAmount ? formatMoney(doc.totalAmount) : 'Valor não informado' }}</span>
+            <span class="text-sm font-semibold whitespace-nowrap tabular-nums md:text-xl">{{ doc.totalAmount ? formatMoney(doc.totalAmount) : 'Valor não informado' }}</span>
             <StatusText :document="doc" />
           </p>
         </div>
       </Teleport>
+      <DetailsDialog ref="details" :document="doc" />
       <div v-if="doc.manualFields.length || doc.reviewedAt" class="grid gap-1 px-1 text-sm text-muted">
         <p v-if="doc.manualFields.length">Informado manualmente: {{ doc.manualFields.map((f) => fieldLabels[f]).join(', ') }}.</p>
         <p v-if="doc.reviewedAt">Revisada por {{ doc.reviewedByName }} em {{ formatDateTime(doc.reviewedAt) }}.</p>
@@ -116,7 +122,7 @@ const lookupErrors: Record<string, string> = {
 
       <UiAlert v-if="doc.fiscalStatus === 'cancelled'" tone="error">Esta nota foi cancelada pelo emitente, segundo a SEFAZ. Ela não entra nos totais da contabilidade.</UiAlert>
       <UiAlert v-if="doc.lookup?.status === 'pending' && !complete"><p role="status">Buscando os dados desta nota na SEFAZ…</p><LoadingShimmer kind="lines" :count="2" class="mt-3" label="Buscando na SEFAZ" /></UiAlert>
-      <UiAlert v-else-if="!complete">
+      <UiAlert v-else-if="!complete" tone="warning">
         <p v-if="doc.lookup?.error">{{ lookupErrors[doc.lookup.error] }}</p>
         <p v-else>
           Esta nota foi identificada, mas {{ doc.dataSource === 'qr_code' ? 'o QR Code' : 'a chave de acesso' }} não informa os itens. Leia o QR Code do cupom ou consulte a chave na SEFAZ para completá-la.
@@ -128,9 +134,8 @@ const lookupErrors: Record<string, string> = {
           <UiButton v-else :variant="doc.lookup ? 'secondary' : 'primary'" class="mt-3" @click="consulting = true">Trazer os itens da SEFAZ</UiButton>
         </template>
       </UiAlert>
-      <UiAlert v-else-if="doc.dataSource === 'xml' && doc.fiscalStatus === 'unknown'">Esta nota não traz um protocolo de autorização. A situação fiscal dela não está comprovada.</UiAlert>
-      <UiAlert v-else-if="doc.fiscalStatus === 'authorized'" tone="success">{{ authorizationLabel(doc) }}</UiAlert>
-      <UiAlert v-if="doc.warnings.includes('SEFAZ_NOTICE')" tone="error">
+      <UiAlert v-else-if="doc.dataSource === 'xml' && doc.fiscalStatus === 'unknown'" tone="warning">Esta nota não traz um protocolo de autorização. A situação fiscal dela não está comprovada.</UiAlert>
+      <UiAlert v-if="doc.warnings.includes('SEFAZ_NOTICE')" tone="warning">
         <p>A página da SEFAZ traz um aviso sobre esta nota, que pode ter sido cancelada. Confira antes de usá-la.</p>
       </UiAlert>
       <UiAlert v-if="doc.warnings.includes('ITEMS_TOTAL_MISMATCH')" tone="error">A soma dos itens é diferente do total declarado na nota.</UiAlert>

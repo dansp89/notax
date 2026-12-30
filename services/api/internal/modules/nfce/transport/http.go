@@ -10,6 +10,7 @@ import (
 	"notax/api/internal/accounting"
 	"notax/api/internal/authentication"
 	"notax/api/internal/core/apperr"
+	"notax/api/internal/core/bulk"
 	"notax/api/internal/documents"
 	"notax/api/internal/infrastructure/httpx"
 	"notax/api/internal/modules/nfce/application"
@@ -95,6 +96,20 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 		out, err := s.List(r.Context(), a, documents.Filter{
 			Competence: r.URL.Query().Get("competence"), Status: r.URL.Query().Get("status"), Search: r.URL.Query().Get("q"),
 		}, page)
+		if err != nil {
+			return err
+		}
+		return httpx.WriteJSON(w, http.StatusOK, out)
+	}))
+	handle("POST /nfce/documents/delete", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
+		var in bulk.Selection[documents.Filter]
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return err
+		}
+		if err := httpx.ExtendDeadlines(w, 10*time.Minute); err != nil {
+			return err
+		}
+		out, err := s.DeleteMany(r.Context(), a, in)
 		if err != nil {
 			return err
 		}

@@ -1,13 +1,26 @@
 import type {} from 'sweetalert2' // declara os tipos do arquivo carregado abaixo
 import { ApiError } from './api'
 
-interface Question {
+export interface Question {
   title: string
   text?: string
   confirm: string
+  /** O outro botão, quando "Cancelar" confundiria. */
+  cancel?: string
   danger?: boolean
   /** Para o que não tem volta: o texto que a pessoa precisa digitar. */
   typed?: string
+}
+
+// Versão sem CSS embutido: a política de segurança não aceita estilos injetados.
+async function load() {
+  const [{ default: Swal }] = await Promise.all([import('sweetalert2/dist/sweetalert2.js'), import('sweetalert2/dist/sweetalert2.css'), import('./dialog.css')])
+  return Swal
+}
+
+/** Aviso que só precisa ser lido. */
+export async function notify(title: string) {
+  await (await load()).fire({ title, icon: 'info', confirmButtonText: 'Entendi', heightAuto: false })
 }
 
 /**
@@ -16,14 +29,13 @@ interface Question {
  * O NotaX nunca usa alert, confirm ou prompt do navegador.
  */
 export async function confirmAction(q: Question, action: () => Promise<unknown>): Promise<boolean> {
-  // Versão sem CSS embutido: a política de segurança não aceita estilos injetados.
-  const [{ default: Swal }] = await Promise.all([import('sweetalert2/dist/sweetalert2.js'), import('sweetalert2/dist/sweetalert2.css'), import('./dialog.css')])
+  const Swal = await load()
   const result = await Swal.fire({
     title: q.title,
     text: q.text,
     icon: 'warning',
     confirmButtonText: q.confirm,
-    cancelButtonText: 'Cancelar',
+    cancelButtonText: q.cancel ?? 'Cancelar',
     showCancelButton: true,
     reverseButtons: true,
     focusCancel: !q.typed,

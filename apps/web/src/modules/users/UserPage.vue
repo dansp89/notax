@@ -2,10 +2,12 @@
 import { computed, onMounted, reactive, ref } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
 import LoadingShimmer from '../../components/LoadingShimmer.vue'
+import IconButton from '../../components/IconButton.vue'
 import NameBadge from '../../components/NameBadge.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TabBar from '../../components/TabBar.vue'
 import { api, type PlatformUser, type PlatformUserDetail } from '../../lib/api'
+import { confirmAction } from '../../lib/dialog'
 import { formatDateTime, roleHints, roleOptions, systemRoleLabels } from '../../lib/labels'
 import { session } from '../../lib/session'
 import { saveAll, useSave } from '../../lib/saving'
@@ -66,7 +68,6 @@ useSave({
 
 const access = useAction()
 const add = reactive({ workspaceId: '', role: 'member' })
-const removing = ref('')
 const available = computed(() => session.workspaces.filter((w) => !user.value?.memberships.some((m) => m.workspaceId === w.id)).map((w) => ({ value: w.id, label: w.name })))
 const members = (workspaceId: string) => `/workspaces/${workspaceId}/members`
 const join = () =>
@@ -81,25 +82,25 @@ const { roleOf, setRole } = useRoles(
   (m, role) => api('PATCH', `${members(m.workspaceId)}/${m.id}`, { role }),
   load,
 )
-const leave = (m: PlatformUserDetail['memberships'][number]) =>
-  access.run(async () => {
-    await api('DELETE', `${members(m.workspaceId)}/${m.id}`)
-    removing.value = ''
-    await load()
-  })
+async function leave(m: PlatformUserDetail['memberships'][number]) {
+  const question = { title: `Remover de ${m.workspaceName}?`, text: 'A pessoa perde o acesso só a este workspace. Os links que ela criou nele para o contador deixam de valer.', confirm: 'Remover', danger: true }
+  if (await confirmAction(question, () => api('DELETE', `${members(m.workspaceId)}/${m.id}`))) await access.run(load)
+}
 
 const security = useAction()
 const done = ref('')
 const password = ref('')
-const suspending = ref(false)
 const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', message: string) => {
   done.value = ''
   return security.run(async () => {
     merge(await api<PlatformUser>('POST', `${path}/${action}`, action === 'password' ? { password: password.value } : undefined))
     password.value = ''
-    suspending.value = false
     done.value = message
   })
+}
+const suspend = async () => {
+  const question = { title: `Suspender ${user.value!.name}?`, text: 'As sessões e os links que a pessoa criou para o contador terminam, e ela não consegue mais entrar. Os dados continuam guardados.', confirm: 'Suspender', danger: true }
+  if (await confirmAction(question, async () => {})) await act('suspend', 'Conta suspensa.')
 }
 </script>
 
@@ -112,7 +113,7 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
         <NameBadge :name="user.name" class="!size-14 text-xl" />
         <div class="min-w-0 flex-1 basis-48">
           <h1 class="text-xl font-bold break-words">{{ user.name }}</h1>
-          <p class="text-sm break-all text-muted">{{ user.email }}</p>
+          <p class="truncate text-sm text-muted" :title="user.email">{{ user.email }}</p>
         </div>
         <StatusPill v-if="user.systemRole && !user.suspendedAt" tone="brand">{{ systemRoleLabels[user.systemRole] }}</StatusPill>
         <StatusPill v-else :tone="userStatus(user).tone">{{ userStatus(user).label }}</StatusPill>
@@ -147,11 +148,10 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
           <p v-if="user.systemRole" class="mb-4 text-sm text-muted">Esta conta acessa todos. Abaixo, só aqueles em que ela é membro.</p>
           <p v-if="!user.memberships.length" class="text-sm text-muted">Esta pessoa não participa de nenhum workspace.</p>
           <ul v-else class="-my-3 divide-y divide-line">
-            <li v-for="m in user.memberships" :key="m.id" class="grid grid-cols-1 gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_11rem_7rem] sm:items-center">
+            <li v-for="m in user.memberships" :key="m.id" class="grid grid-cols-[minmax(0,1fr)_2.75rem] items-center gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_11rem_2.75rem]">
               <RouterLink :to="{ name: 'workspace', params: { id: m.workspaceId } }" class="font-medium break-words underline-offset-4 hover:underline">{{ m.workspaceName }}</RouterLink>
-              <UiCombobox :model-value="roleOf(m)" :label="`Papel em ${m.workspaceName}`" hide-label :options="roleOptions" :disabled="access.state.busy" @update:model-value="setRole(m, $event)" />
-              <UiButton v-if="removing !== m.id" variant="danger" class="justify-self-start" :aria-label="`Remover de ${m.workspaceName}`" @click="removing = m.id">Remover</UiButton>
-              <UiButton v-else variant="danger" class="justify-self-start" :busy="access.state.busy" @click="leave(m)">Confirmar</UiButton>
+              <UiCombobox class="order-last col-span-2 sm:order-none sm:col-span-1" :model-value="roleOf(m)" :label="`Papel em ${m.workspaceName}`" hide-label :options="roleOptions" :disabled="access.state.busy" @update:model-value="setRole(m, $event)" />
+              <IconButton icon="trash" :label="`Remover de ${m.workspaceName}`" tone="danger" :disabled="access.state.busy" @click="leave(m)" />
             </li>
           </ul>
         </UiCard>
@@ -175,10 +175,10 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
         <template v-else>
           <UiCard v-if="!user.suspendedAt" title="Senha">
             <form class="grid gap-4" novalidate @submit.prevent="act('password', 'Senha definida. As sessões da pessoa foram encerradas.')">
-              <UiInput v-model="password" label="Definir nova senha" type="text" autocomplete="off" hint="Use pelo menos 10 caracteres e informe à pessoa." :error="security.state.fields.password" />
-              <div class="flex flex-wrap gap-2">
+              <UiInput v-model="password" label="Definir nova senha" type="text" autocomplete="off" hint="Use pelo menos 10 caracteres e informe à pessoa. Ou envie a ela, por e-mail, um link para criar a senha." :error="security.state.fields.password" />
+              <div class="flex gap-2 *:flex-1 *:px-2 *:whitespace-nowrap sm:*:flex-none sm:*:px-5">
                 <UiButton type="submit" :busy="security.state.busy" :disabled="!password">Definir senha</UiButton>
-                <UiButton variant="secondary" :disabled="security.state.busy" @click="act('access-link', `Enviamos a ${user.email} um link para criar a senha.`)">Enviar link por e-mail</UiButton>
+                <UiButton variant="secondary" :disabled="security.state.busy" @click="act('access-link', `Enviamos a ${user.email} um link para criar a senha.`)">Enviar link</UiButton>
               </div>
             </form>
           </UiCard>
@@ -187,8 +187,7 @@ const act = (action: 'suspend' | 'reactivate' | 'access-link' | 'password', mess
               {{ user.suspendedAt ? `Suspensa em ${formatDateTime(user.suspendedAt)}. A pessoa não consegue entrar.` : 'Encerra as sessões e os links que a pessoa criou para o contador, e impede a entrada. Os dados continuam guardados.' }}
             </p>
             <UiButton v-if="user.suspendedAt" :busy="security.state.busy" @click="act('reactivate', 'Conta reativada.')">Reativar conta</UiButton>
-            <UiButton v-else-if="!suspending" variant="danger" @click="suspending = true">Suspender conta</UiButton>
-            <UiButton v-else variant="danger" :busy="security.state.busy" @click="act('suspend', 'Conta suspensa.')">Confirmar suspensão</UiButton>
+            <UiButton v-else variant="danger" class="-ml-5" :busy="security.state.busy" @click="suspend">Suspender conta</UiButton>
           </UiCard>
         </template>
       </div>

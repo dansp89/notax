@@ -361,3 +361,46 @@ func TestSharePermissions(t *testing.T) {
 	y.expect(404, "NOT_FOUND", y.call("GET", "/accounting-package/files/"+fileID, nil))
 	x.expect(403, "CROSS_ORIGIN_BLOCKED", x.do("POST", "/public/share-sessions/logout", nil, "Cookie", x.cookie, "Sec-Fetch-Site", "cross-site"))
 }
+
+func TestShareLinkShownAgain(t *testing.T) {
+	e := setup(t)
+	a, admin, member, b := e.verified(), e.verified(), e.verified(), e.verified()
+	ws := a.workspace()
+	a.expect(201, "", a.do("POST", "/workspaces/"+ws+"/members", m{"email": admin.email, "role": "admin"}))
+	a.expect(201, "", a.do("POST", "/workspaces/"+ws+"/members", m{"email": member.email, "role": "member"}))
+	_, share, token := a.shared(ws, nil)
+	path := "/shares/" + share["id"].(string) + "/link"
+	if share["hasLink"] != true {
+		t.Errorf("%v", share)
+	}
+	if n := e.count(`SELECT count(*) FROM share_links WHERE position(convert_to($1, 'UTF8') IN token_sealed) > 0`, token); n != 0 {
+		t.Error("segredo gravado em claro")
+	}
+
+	// Quem compartilha vê o link criado por outra pessoa, e ele abre o portal.
+	r := admin.expect(200, "", admin.in(ws, "POST", path, nil))
+	if r.str("url") != "https://notax.test/contador#token="+token {
+		t.Errorf("link diferente do criado")
+	}
+	e.open(token)
+	if n := e.count(`SELECT count(*) FROM audit_logs WHERE action = 'share.link_viewed' AND metadata::text NOT LIKE '%' || $1 || '%'`, token); n != 1 {
+		t.Errorf("%d consultas auditadas", n)
+	}
+	member.expect(403, "FORBIDDEN", member.in(ws, "POST", path, nil))
+	b.expect(404, "NOT_FOUND", b.in(ws, "POST", path, nil))
+	b.expect(404, "NOT_FOUND", b.in(b.workspace(), "POST", path, nil))
+
+	e.exec(`UPDATE share_links SET token_sealed = '\x00'`) // APP_SECRET trocado
+	a.expect(422, "SHARE_LINK_UNAVAILABLE", a.in(ws, "POST", path, nil))
+	e.exec(`UPDATE share_links SET token_sealed = NULL`) // criado antes deste recurso
+	a.expect(422, "SHARE_LINK_UNAVAILABLE", a.in(ws, "POST", path, nil))
+	if s := a.shares(ws)[0].(m); s["hasLink"] != false || s["status"] != "active" {
+		t.Errorf("%v", s)
+	}
+	e.exec(`UPDATE share_links SET token_sealed = '\x00'`)
+	a.expect(200, "", a.in(ws, "POST", "/shares/"+share["id"].(string)+"/revoke", nil))
+	a.expect(422, "SHARE_NOT_ACTIVE", a.in(ws, "POST", path, nil))
+	if n := e.count(`SELECT count(*) FROM share_links WHERE token_sealed IS NOT NULL`); n != 0 {
+		t.Error("o segredo deve sair do banco na revogação")
+	}
+}

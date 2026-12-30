@@ -51,7 +51,7 @@ function submit() {
       <UiInput v-model="captcha" label="Código da imagem" autocomplete="off" autocapitalize="characters" maxlength="4" spellcheck="false" :error="state.fields.captcha" />
     </template>
     <LoadingShimmer v-else-if="state.busy" kind="lines" :count="2" label="Buscando a imagem da SEFAZ" />
-    <div class="flex flex-wrap gap-2">
+    <div class="flex flex-wrap gap-2 *:grow sm:*:grow-0">
       <UiButton v-if="challenge" type="submit" :busy="state.busy" :disabled="captcha.trim().length !== 4">Buscar e salvar</UiButton>
       <UiButton type="button" variant="secondary" :busy="state.busy" @click="start">{{ challenge ? 'Trocar imagem' : 'Tentar de novo' }}</UiButton>
       <UiButton type="button" variant="secondary" @click="emit('close')">Cancelar</UiButton>

@@ -645,6 +645,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/nfce/documents/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Apagar várias notas
+         * @description Apaga as notas marcadas ou todas as que atendem ao filtro, sem limite de quantidade. As de meses fechados ficam e
+         *     são contadas em `skipped`. Chame antes com `dryRun` para saber quantas são.
+         */
+        post: operations["deleteManyNfce"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/nfce/documents/{id}": {
         parameters: {
             query?: never;
@@ -995,7 +1016,7 @@ export interface paths {
         put?: never;
         /**
          * Criar um link para o contador
-         * @description Exige e-mail confirmado. O link aparece somente nesta resposta. Restrito, como as demais rotas de compartilhamento,
+         * @description Exige e-mail confirmado. Restrito, como as demais rotas de compartilhamento,
          *     a proprietários e administradores.
          */
         post: operations["createShare"];
@@ -1022,6 +1043,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/shares/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revogar ou apagar vários links
+         * @description Vale para os links marcados ou para todos os que atendem ao filtro. Apagar também encerra o acesso e remove o
+         *     registro de acessos do link; a auditoria fica. Ao revogar, os já revogados ou vencidos contam em `skipped`.
+         */
+        post: operations["bulkShares"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/shares/{id}/revoke": {
         parameters: {
             query?: never;
@@ -1036,6 +1078,27 @@ export interface paths {
          * @description Vale na hora, também para quem já entrou. Repetir não tem efeito.
          */
         post: operations["revokeShare"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/shares/{id}/link": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Mostrar de novo um link ativo
+         * @description Vale para links criados por qualquer pessoa do workspace. A consulta fica na auditoria. Links sem `hasLink` são
+         *     anteriores a este recurso e respondem `SHARE_LINK_UNAVAILABLE`.
+         */
+        post: operations["getShareLink"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2166,6 +2229,47 @@ export interface components {
             /** @example Mercado-da-Ana_2026-12_2026-12-26_18h45m05.zip */
             fileName: string;
         };
+        BulkResult: {
+            count: number;
+            /** @description Escolhidos, mas que não admitem a ação. */
+            skipped: number;
+        };
+        DocumentSelection: {
+            /** @description Registros marcados. Use este campo ou `filter`. */
+            ids?: components["schemas"]["Ulid"][];
+            /** @description O mesmo da listagem. Vazio alcança todas. */
+            filter?: {
+                competence?: string;
+                status?: string;
+                q?: string;
+            };
+            /** @description Só conta. Nada muda. */
+            dryRun?: boolean;
+            /** @description Quantidade confirmada, vinda de `dryRun`. Obrigatória para executar: se for outra, responde `SELECTION_CHANGED` e nada muda. */
+            expected?: number;
+        };
+        /**
+         * @description `ended`: todos os que não funcionam mais.
+         * @enum {string}
+         */
+        ShareStatusFilter: "active" | "ended" | "revoked" | "expired" | "blocked" | "exhausted";
+        ShareSelection: {
+            /** @enum {string} */
+            action: "revoke" | "delete";
+            /** @description Registros marcados. Use este campo ou `filter`. */
+            ids?: components["schemas"]["Ulid"][];
+            /** @description O mesmo da listagem. Vazio alcança todos. */
+            filter?: {
+                periodId?: string;
+                competence?: string;
+                status?: string;
+                q?: string;
+            };
+            /** @description Só conta. Nada muda. */
+            dryRun?: boolean;
+            /** @description Quantidade confirmada, vinda de `dryRun`. Obrigatória para executar: se for outra, responde `SELECTION_CHANGED` e nada muda. */
+            expected?: number;
+        };
         ShareInput: {
             /**
              * Format: email
@@ -2198,10 +2302,14 @@ export interface components {
             createdAt: string;
             /** Format: date-time */
             revokedAt: string | null;
+            /** @description Se o endereço pode ser mostrado de novo enquanto o link estiver ativo. */
+            hasLink: boolean;
+        };
+        ShareLink: {
+            url: string;
         };
         ShareCreated: {
             share: components["schemas"]["Share"];
-            /** @description Exibido uma única vez. */
             url: string;
         };
         ShareAccess: {
@@ -3598,6 +3706,33 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    deleteManyNfce: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DocumentSelection"];
+            };
+        };
+        responses: {
+            /** @description Quantidade apagada ou, com `dryRun`, a que seria */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkResult"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     getNfce: {
         parameters: {
             query?: never;
@@ -4203,6 +4338,10 @@ export interface operations {
                 /** @description Valor de `nextCursor` da página anterior. */
                 cursor?: components["parameters"]["Cursor"];
                 periodId?: components["schemas"]["Ulid"];
+                competence?: components["schemas"]["Competence"];
+                status?: components["schemas"]["ShareStatusFilter"];
+                /** @description Parte do e-mail do contador. */
+                q?: string;
             };
             header: {
                 "X-Workspace-Id": components["parameters"]["WorkspaceId"];
@@ -4222,6 +4361,33 @@ export interface operations {
                         items: components["schemas"]["Share"][];
                         nextCursor: components["schemas"]["NextCursor"];
                     };
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    bulkShares: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ShareSelection"];
+            };
+        };
+        responses: {
+            /** @description Quantidade alterada ou, com `dryRun`, a que seria */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkResult"];
                 };
             };
             default: components["responses"]["Error"];
@@ -4247,6 +4413,31 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Share"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getShareLink: {
+        parameters: {
+            query?: never;
+            header: {
+                "X-Workspace-Id": components["parameters"]["WorkspaceId"];
+            };
+            path: {
+                id: components["parameters"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Endereço para o contador */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ShareLink"];
                 };
             };
             default: components["responses"]["Error"];

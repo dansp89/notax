@@ -11,6 +11,7 @@ const step = ref<'loading' | 'code' | 'package' | 'closed'>('loading')
 const recipient = ref('')
 const shared = ref<SharedPackage>()
 const message = ref('')
+const left = ref(false)
 
 async function load() {
   try {
@@ -25,6 +26,7 @@ async function load() {
     if (!(e instanceof ApiError)) throw e
     step.value = e.code === 'SHARE_CODE_REQUIRED' ? 'code' : 'closed'
     message.value = e.message
+    left.value = false
   }
 }
 onMounted(load)
@@ -32,6 +34,7 @@ onMounted(load)
 watch(linkToken, (token) => token && load())
 
 function leave() {
+  left.value = true
   message.value = 'Você saiu. Para entrar de novo, abra o link recebido.'
   step.value = 'closed'
 }
@@ -40,6 +43,6 @@ function leave() {
 <template>
   <CodeStep v-if="step === 'code'" :recipient="recipient" @verified="load" />
   <PackageView v-else-if="step === 'package' && shared" :shared="shared" @left="leave" />
-  <UiAlert v-else-if="step === 'closed'">{{ message }}</UiAlert>
+  <UiAlert v-else-if="step === 'closed'" :tone="left ? 'success' : 'warning'">{{ message }}</UiAlert>
   <LoadingShimmer v-else kind="detail" label="Abrindo" />
 </template>

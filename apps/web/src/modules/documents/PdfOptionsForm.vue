@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, reactive, ref } from 'vue'
-import { UiAlert, UiInput } from '@notax/ui'
+import { UiAlert, UiButton, UiInput } from '@notax/ui'
 import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { api, type PdfOptions } from '../../lib/api'
 import { onShown } from '../../lib/onShown'
@@ -8,8 +8,12 @@ import { saveAll, useSave } from '../../lib/saving'
 import { once, one } from '../../lib/live'
 import { useAction } from '../../lib/useAction'
 
-const props = defineProps<{ workspaceId: string }>()
-const emit = defineEmits<{ saved: [] }>()
+const props = defineProps<{
+  workspaceId: string
+  /** Em uma janela, a barra de salvar da tela fica por baixo: o formulário traz os próprios botões. */
+  modal?: boolean
+}>()
+const emit = defineEmits<{ saved: []; cancel: [] }>()
 const scope = { workspaceId: props.workspaceId }
 type Field = PdfOptions['sideFields'][number]
 const fields: { id: Field; label: string }[] = [
@@ -43,12 +47,13 @@ const save = () =>
     show(await api<PdfOptions>('PUT', '/accounting/pdf-options', form, scope))
     emit('saved')
   })
+defineExpose({ changed })
 useSave({ dirty: () => changed.value, save, discard: () => show(before) })
 </script>
 
 <template>
   <LoadingShimmer v-if="!current && !state.error" kind="form" />
-  <form v-else class="grid gap-x-8 gap-y-4 lg:grid-cols-2" novalidate @submit.prevent="saveAll">
+  <form v-else class="grid gap-x-8 gap-y-4" :class="!modal && 'lg:grid-cols-2'" novalidate @submit.prevent="modal ? save() : saveAll()">
     <fieldset class="grid content-start gap-2">
       <label class="flex min-h-11 cursor-pointer items-center gap-3 font-medium">
         <input v-model="form.footer" type="checkbox" class="size-5 shrink-0 accent-brand" />
@@ -76,8 +81,12 @@ useSave({ dirty: () => changed.value, save, discard: () => show(before) })
         <p v-if="state.fields.sideFields" role="alert" class="text-sm text-danger">{{ state.fields.sideFields }}</p>
       </template>
     </fieldset>
-    <p class="text-sm text-muted lg:col-span-2">Vale para os dois layouts, na tela e nos próximos ZIP do mês.</p>
-    <button type="submit" class="hidden" tabindex="-1">Salvar</button>
-    <UiAlert v-if="state.error" tone="error" class="lg:col-span-2">{{ state.error }}</UiAlert>
+    <p class="text-sm text-muted" :class="!modal && 'lg:col-span-2'">Vale para os dois layouts, na tela e nos próximos ZIP do mês.</p>
+    <UiAlert v-if="state.error" tone="error" :class="!modal && 'lg:col-span-2'">{{ state.error }}</UiAlert>
+    <div v-if="modal" class="sticky bottom-0 -mx-5 -mb-5 flex gap-2 rounded-b-2xl bg-surface px-5 pt-2 pb-4 *:flex-1">
+      <UiButton variant="secondary" :disabled="state.busy" @click="emit('cancel')">Cancelar</UiButton>
+      <UiButton type="submit" :busy="state.busy" :disabled="!changed">Salvar</UiButton>
+    </div>
+    <button v-else type="submit" class="hidden" tabindex="-1">Salvar</button>
   </form>
 </template>

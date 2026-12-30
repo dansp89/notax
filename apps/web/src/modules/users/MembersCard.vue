@@ -1,11 +1,14 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onDeactivated, reactive, ref } from 'vue'
 import { UiAlert, UiButton, UiCard, UiCombobox, UiInput } from '@notax/ui'
+import IconButton from '../../components/IconButton.vue'
+import SelectBar from '../../components/SelectBar.vue'
 import { api, ApiError, type Invite, type Member } from '../../lib/api'
 import { confirmAction } from '../../lib/dialog'
-import { formatDateTime, roleHints, roleLabels, roleOptions } from '../../lib/labels'
+import { countPeople, formatDateTime, roleHints, roleLabels, roleOptions } from '../../lib/labels'
 import { all, live } from '../../lib/live'
 import { onShown } from '../../lib/onShown'
+import { confirmEach, useSelection } from '../../lib/selection'
 import { loadWorkspaces, session } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 import { useRoles } from './useRoles'
@@ -67,11 +70,12 @@ const resend = (i: Invite) =>
     done.value = await addOrInvite({ email: i.email, role: i.role })
     await load()
   })
-const cancel = (i: Invite) =>
-  list.run(async () => {
-    await api('DELETE', `${base}/invites/${i.id}`)
-    await load()
-  })
+const inviteSelection = useSelection(() => invites.value.map((i) => i.id))
+async function cancel(ids: string[]) {
+  const question = { title: ids.length === 1 ? 'Cancelar este convite?' : `Cancelar ${ids.length} convites?`, text: 'O link enviado por e-mail deixa de funcionar.', confirm: 'Cancelar convite', cancel: 'Voltar', danger: true }
+  if (await confirmEach(question, ids, (id) => api('DELETE', `${base}/invites/${id}`))) inviteSelection.stop()
+  await list.run(() => load())
+}
 const inviteStatus = (i: Invite) => (!i.expiresAt ? 'Aguardando o envio do e-mail' : new Date(i.expiresAt) < new Date() ? 'Expirou. Envie de novo.' : `Vale até ${formatDateTime(i.expiresAt)}`)
 
 // O próprio papel muda por último: sem ele, as outras trocas seriam recusadas.
@@ -84,6 +88,16 @@ const { roleOf, setRole } = useRoles(
   },
   load,
 )
+const search = ref('')
+const normalize = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
+const shown = computed(() => members.value.filter((m) => normalize(`${m.name} ${m.email} ${roleLabels[m.role]}`).includes(normalize(search.value.trim()))))
+const selection = useSelection(() => shown.value.filter((m) => !isMe(m)).map((m) => m.id))
+const LOSES = 'só a este workspace. As contas continuam nos outros. Os links criados aqui para o contador deixam de valer.'
+async function removeMany() {
+  const ids = selection.chosen.value
+  if (await confirmEach({ title: `Remover ${countPeople(ids.length)}?`, text: `Perdem o acesso ${LOSES}`, confirm: 'Remover', danger: true }, ids, (id) => api('DELETE', `${base}/members/${id}`))) selection.stop()
+  await list.run(() => load())
+}
 async function remove(m: Member) {
   const me = isMe(m)
   const question = me
@@ -114,16 +128,22 @@ async function remove(m: Member) {
 
     <UiAlert v-if="list.state.error" tone="error">{{ list.state.error }}</UiAlert>
     <UiCard v-if="invites.length" title="Convites pendentes">
+      <SelectBar v-if="canManage && invites.length > 1" v-slot="{ empty }" :selection="inviteSelection" :summary="`${invites.length} convites`" all-label="Todos os convites" card class="mb-2">
+        <IconButton icon="trash" label="Cancelar os selecionados" tone="danger" :disabled="empty || list.state.busy" @click="cancel(inviteSelection.chosen.value)" />
+      </SelectBar>
       <ul class="-my-3 divide-y divide-line">
-        <li v-for="i in invites" :key="i.id" class="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 py-3">
-          <div class="min-w-0">
-            <p class="font-medium break-all">{{ i.email }}</p>
-            <p class="text-sm text-muted">{{ roleLabels[i.role] }} · {{ inviteStatus(i) }}</p>
-          </div>
-          <div v-if="canManage" class="flex gap-1">
-            <UiButton variant="secondary" :disabled="list.state.busy" :aria-label="`Reenviar convite para ${i.email}`" @click="resend(i)">Reenviar</UiButton>
-            <UiButton variant="danger" :disabled="list.state.busy" :aria-label="`Cancelar convite de ${i.email}`" @click="cancel(i)">Cancelar</UiButton>
-          </div>
+        <li v-for="i in invites" :key="i.id">
+          <component :is="inviteSelection.on.value ? 'label' : 'div'" class="flex items-center gap-3 py-3">
+            <input v-if="inviteSelection.on.value" type="checkbox" class="size-5 shrink-0 accent-brand" :checked="inviteSelection.has(i.id)" @change="inviteSelection.toggle(i.id)" />
+            <div class="min-w-0 flex-1">
+              <p class="truncate font-medium" :title="i.email">{{ i.email }}</p>
+              <p class="text-sm text-muted">{{ roleLabels[i.role] }} · {{ inviteStatus(i) }}</p>
+            </div>
+            <div v-if="canManage && !inviteSelection.on.value" class="-mr-2 flex shrink-0">
+              <IconButton icon="refresh" :label="`Reenviar convite para ${i.email}`" tone="brand" :disabled="list.state.busy" @click="resend(i)" />
+              <IconButton icon="trash" :label="`Cancelar convite de ${i.email}`" tone="danger" :disabled="list.state.busy" @click="cancel([i.id])" />
+            </div>
+          </component>
         </li>
       </ul>
     </UiCard>
@@ -136,17 +156,23 @@ async function remove(m: Member) {
         </div>
         <UiButton v-if="canManage && !adding" @click="((adding = true), (done = ''))">Adicionar pessoa</UiButton>
       </div>
+      <UiInput v-if="members.length > 6" v-model="search" label="Buscar" type="search" placeholder="Nome, e-mail ou papel" autocomplete="off" class="mb-3" />
+      <SelectBar v-if="canManage && members.length > 2 && shown.length" v-slot="{ empty }" :selection="selection" :all-label="search.trim() ? 'Todas desta busca' : 'Todas, menos você'" :summary="countPeople(shown.length)" card class="mb-2">
+        <IconButton icon="trash" label="Remover as selecionadas" tone="danger" :disabled="empty || list.state.busy" @click="removeMany" />
+      </SelectBar>
+      <p v-if="members.length && !shown.length" class="py-3 text-sm text-muted">Ninguém com este nome, e-mail ou papel.</p>
       <ul class="-my-3 divide-y divide-line">
-        <li v-for="m in members" :key="m.id" class="grid grid-cols-1 gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_11rem_6.5rem] sm:items-center">
+        <li v-for="m in shown" :key="m.id" class="grid grid-cols-[minmax(0,1fr)_2.75rem] items-center gap-3 py-3 sm:grid-cols-[minmax(0,1fr)_11rem_2.75rem]" :class="selection.on.value && '!grid-cols-[1.25rem_minmax(0,1fr)]'">
+          <input v-if="selection.on.value" type="checkbox" class="size-5 accent-brand" :aria-label="m.name" :disabled="isMe(m)" :checked="!isMe(m) && selection.has(m.id)" @change="selection.toggle(m.id)" />
           <div class="min-w-0">
             <p class="truncate font-medium">{{ m.name }}<span v-if="isMe(m)" class="text-muted"> (você)</span></p>
             <p class="truncate text-sm text-muted">{{ m.email }}</p>
           </div>
-          <UiCombobox v-if="canManage" :model-value="roleOf(m)" :label="`Papel de ${m.name}`" hide-label :options="roleOptions" :disabled="list.state.busy" @update:model-value="setRole(m, $event)" />
-          <p v-else class="text-sm">{{ roleLabels[m.role] }}</p>
-          <UiButton v-if="canManage || isMe(m)" variant="danger" class="justify-self-start" :disabled="list.state.busy" @click="remove(m)">
-            {{ isMe(m) ? 'Sair' : 'Remover' }}
-          </UiButton>
+          <template v-if="!selection.on.value">
+            <UiCombobox v-if="canManage" class="order-last col-span-2 sm:order-none sm:col-span-1" :model-value="roleOf(m)" :label="`Papel de ${m.name}`" hide-label :options="roleOptions" :disabled="list.state.busy" @update:model-value="setRole(m, $event)" />
+            <p v-else class="order-last col-span-2 text-sm sm:order-none sm:col-span-1">{{ roleLabels[m.role] }}</p>
+            <IconButton v-if="canManage || isMe(m)" :icon="isMe(m) ? 'exit' : 'trash'" :label="isMe(m) ? 'Sair deste workspace' : `Remover ${m.name}`" tone="danger" class="translate-x-2" :disabled="list.state.busy" @click="remove(m)" />
+          </template>
         </li>
       </ul>
     </UiCard>

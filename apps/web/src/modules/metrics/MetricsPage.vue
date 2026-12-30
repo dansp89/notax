@@ -184,7 +184,8 @@ const payments = computed<Bar[]>(() =>
 
 <template>
   <div class="grid grid-cols-1 gap-5">
-    <div role="search" aria-label="Filtros" class="grid grid-cols-1 gap-4">
+    <!-- Sem caixa própria: as abas ficam presas no topo durante a tela inteira. -->
+    <div role="search" aria-label="Filtros" class="contents">
       <TabBar v-model="mode" :tabs="modes" label="Período" />
       <div class="grid grid-cols-2 items-end gap-3 md:flex">
         <div v-if="step" class="col-span-2 flex min-w-0 flex-1 basis-64 items-end gap-1">
@@ -292,10 +293,10 @@ const payments = computed<Bar[]>(() =>
           </details>
         </UiCard>
 
-        <div class="grid grid-cols-1 items-start gap-5 lg:grid-cols-2">
+        <div class="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <PatternCard title="Dias da semana" :columns="weekdays" lead="Dia com maior valor" />
           <PatternCard title="Horários" :columns="hours" lead="Horário com maior valor" :notice="withoutTime" />
-          <UiCard title="Onde foi gasto">
+          <UiCard title="Onde foi gasto" :class="!payments.length && 'lg:col-span-2'">
             <RankBars :key="path" :bars="stores" hint="Ver só esta loja" @pick="go({ issuer: $event }, true)" />
             <p v-if="data.issuerCount > stores.length" class="mt-2 text-sm text-muted">As {{ stores.length }} maiores de {{ data.issuerCount.toLocaleString('pt-BR') }} lojas.</p>
           </UiCard>

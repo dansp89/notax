@@ -27,6 +27,8 @@ export interface Platform {
   native?: NativePlatform
   themeChanged?(dark: boolean, background: string): void
   saveFile(file: Blob, name: string): Promise<void>
+  /** Imprime um PDF. Ausente no navegador, que imprime por conta própria. */
+  printPdf?(file: Blob, name: string): Promise<void>
 }
 
 export interface NativePlatform {

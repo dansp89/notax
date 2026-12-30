@@ -43,9 +43,9 @@ async function choose(event: Event) {
 <template>
   <div class="grid grid-cols-1 gap-3">
     <UiAlert v-if="error" tone="error">{{ error }}</UiAlert>
-    <div class="flex flex-wrap gap-2">
-      <div class="hidden pointer-coarse:block"><UiButton type="button" :busy="reading" :disabled="busy" @click="camera?.click()">Tirar foto da chave</UiButton></div>
-      <UiButton type="button" variant="secondary" :busy="reading" :disabled="busy" @click="gallery?.click()">Escolher foto da chave</UiButton>
+    <div class="flex gap-2 *:flex-1 *:px-2 *:whitespace-nowrap sm:*:flex-none sm:*:px-5">
+      <UiButton type="button" class="not-pointer-coarse:hidden" :busy="reading" :disabled="busy" @click="camera?.click()">Tirar foto</UiButton>
+      <UiButton type="button" variant="secondary" :busy="reading" :disabled="busy" @click="gallery?.click()">Escolher foto</UiButton>
     </div>
     <p class="text-sm text-muted" role="status">{{ reading ? 'Lendo a chave…' : 'Enquadre os números da chave de acesso. A foto é lida no aparelho e não é enviada.' }}</p>
     <input ref="camera" type="file" accept="image/*" capture="environment" class="hidden" aria-label="Foto da chave tirada agora" @change="choose" />

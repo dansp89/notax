@@ -46,7 +46,7 @@ O NotaX lê os cupons fiscais de compra (NFC-e), busca os dados na SEFAZ, organi
 - **Captura** por câmera, fotos do QR Code (várias de uma vez) ou chave de acesso, digitada ou lida de uma foto.
 - **Dados da SEFAZ-AM:** loja, itens, valores, pagamento e protocolo de autorização.
 - **Organização** por mês, com busca, filtros, revisão, observações e histórico de cada nota.
-- **PDF de cada nota** em dois layouts, NotaX e SEFAZ, com rodapé e identificação lateral opcionais.
+- **PDF de cada nota** em dois layouts, NotaX e SEFAZ, com rodapé e identificação lateral opcionais. No celular, com pinça para ampliar, giro e tela cheia, e botão para imprimir.
 - **Fechamento do mês** em um ZIP com os PDFs, o resumo e planilhas CSV.
 - **Portal do contador:** link temporário, protegido por um código enviado por e-mail.
 - **Vários workspaces**, cada um com suas pessoas, papéis e logotipo.
@@ -165,7 +165,7 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 |---|---|
 | **Câmera** | Aponte para o QR Code do cupom. Ela continua aberta: passe um cupom atrás do outro e toque em **Concluir** no fim. Se ele não ler, toque em **Chave de acesso** e aponte para os 44 números |
 | **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP. Se o QR Code não ler, o NotaX procura a chave de acesso na mesma foto |
-| **Chave de acesso** | Fotografe os números, ou digite os 44 caracteres e escolha **Consultar na SEFAZ**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita ali mesmo, sem sair do NotaX |
+| **Chave de acesso** | Fotografe os números, ou digite os 44 caracteres e escolha **Consultar**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita ali mesmo, sem sair do NotaX |
 
 Pelo QR Code, os dados chegam em segundo plano, uma nota por vez. Em um lote de fotos, uma falha não interrompe as demais, e as fotos com problema ficam no topo da lista. O limite inicial é de 120 capturas por minuto; acima disso, o lote espera e continua.
 
@@ -194,7 +194,11 @@ O download pode trazer o layout NotaX, o da SEFAZ ou ambos. Um pacote gerado nã
 
 ### 4. Entregar ao contador
 
-Baixe o ZIP ou crie um link temporário. O contador abre o link, recebe um código por e-mail e vê somente aquele pacote, sem precisar de conta. O link tem validade, limite de acessos e pode ser revogado. Cada acesso fica registrado.
+Baixe o ZIP ou crie um link temporário. O contador abre o link, recebe um código por e-mail e vê somente aquele pacote, sem precisar de conta. O link tem validade, limite de acessos e pode ser revogado. Cada acesso fica registrado. Em **Entregas**, proprietários e administradores copiam ou abrem de novo qualquer link ativo, seja quem for que o criou.
+
+### Apagar ou revogar vários de uma vez
+
+Em **Cupons**, **Entregas**, **Usuários**, **Workspaces** e nas sessões do perfil, o ícone de seleção acima da lista permite marcar itens ou escolher todos. Em Cupons e Entregas, "todos" vale para tudo o que atende aos filtros, inclusive o que ainda não foi carregado na tela. O NotaX sempre confirma antes e mostra a quantidade. Notas de meses fechados não são apagadas.
 
 ### Acompanhar os valores
 
@@ -253,7 +257,7 @@ Ficam em `deployments/docker/.env`. O modelo é o `.env.example`.
 | Variável | Uso |
 |---|---|
 | `POSTGRES_PASSWORD`, `DRAGONFLY_PASSWORD` | Senhas internas. Só letras e números |
-| `APP_SECRET` | Pelo menos 32 caracteres. Protege os códigos do contador e cifra os certificados digitais e a senha do SMTP |
+| `APP_SECRET` | Pelo menos 32 caracteres. Protege os códigos do contador e cifra os links dele, os certificados digitais e a senha do SMTP |
 | `SITE_ADDRESS`, `APP_URL` | Domínio e endereço público, com `https://` |
 | `BIND_ADDRESS`, `HTTP_PORT`, `HTTPS_PORT` | Onde o proxy escuta. Padrão: `127.0.0.1`, 28380 e 28343 |
 | `TRUSTED_PROXIES` | Endereços de outro proxy ou CDN na frente, separados por espaço. Padrão: nenhum |
@@ -466,9 +470,9 @@ Para ver os registros da API, em `deployments/docker`: `docker compose logs -f a
 
 ## Segurança e privacidade
 
-- Senhas são guardadas só como hash. Certificados digitais e a senha do SMTP ficam cifrados.
+- Senhas são guardadas só como hash. Certificados digitais, a senha do SMTP e os links do contador ficam cifrados.
 - Os arquivos fiscais são privados e só saem com autorização.
-- Links e códigos valem por tempo limitado, e o banco guarda apenas o hash do segredo.
+- Links e códigos valem por tempo limitado, e os códigos são guardados só como hash. Mostrar de novo um link do contador fica na auditoria.
 - As alterações importantes ficam na auditoria, com autor e horário.
 - Os registros da aplicação não levam senhas, códigos nem o conteúdo das notas.
 

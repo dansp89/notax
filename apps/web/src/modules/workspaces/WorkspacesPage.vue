@@ -8,7 +8,9 @@ import { countNotes, countPeople, roleLabels } from '../../lib/labels'
 import { loadWorkspaces, session } from '../../lib/session'
 import { useAction } from '../../lib/useAction'
 import IconButton from '../../components/IconButton.vue'
-import { removeWorkspace } from './removeWorkspace'
+import SelectBar from '../../components/SelectBar.vue'
+import { useSelection } from '../../lib/selection'
+import { removeWorkspace, removeWorkspaces } from './removeWorkspace'
 
 const { state, run } = useAction()
 onMounted(() => run(loadWorkspaces)) // atualiza as quantidades
@@ -16,6 +18,10 @@ const canDelete = computed(() => session.user?.systemRole === 'develop')
 const search = ref('')
 const normalize = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase()
 const shown = computed(() => session.workspaces.filter((w) => normalize(w.name).includes(normalize(search.value.trim()))))
+const selection = useSelection(() => shown.value.map((w) => w.id))
+async function removeMany() {
+  if (await removeWorkspaces(shown.value.filter((w) => selection.has(w.id)))) selection.stop()
+}
 </script>
 
 <template>
@@ -24,9 +30,16 @@ const shown = computed(() => session.workspaces.filter((w) => normalize(w.name).
     <UiAlert v-if="state.error" tone="error">{{ state.error }}</UiAlert>
     <UiInput v-if="session.workspaces.length > 6" v-model="search" label="Buscar workspace" type="search" autocomplete="off" />
     <UiAlert v-if="!shown.length">{{ search.trim() ? 'Nenhum workspace com este nome.' : 'Você ainda não participa de nenhum workspace.' }}</UiAlert>
+    <SelectBar v-if="canDelete && shown.length > 1" v-slot="{ empty }" :selection="selection" :all-label="search.trim() ? 'Todos desta busca' : 'Todos os workspaces'" :summary="`${shown.length} workspaces`" class="-my-2">
+      <IconButton icon="trash" label="Apagar os selecionados" tone="danger" :disabled="empty" @click="removeMany" />
+    </SelectBar>
     <ul class="grid grid-cols-1 gap-4 sm:grid-cols-2">
       <li v-for="w in shown" :key="w.id" class="relative">
+        <label v-if="selection.on.value" class="absolute inset-0 z-10 flex cursor-pointer items-end justify-end rounded-2xl p-5" :class="selection.has(w.id) && 'ring-2 ring-brand'">
+          <input type="checkbox" class="size-5 accent-brand" :aria-label="w.name" :checked="selection.has(w.id)" @change="selection.toggle(w.id)" />
+        </label>
         <RouterLink
+          :inert="selection.on.value"
           :to="{ name: 'workspace', params: { id: w.id } }"
           class="flex h-full flex-col gap-4 rounded-2xl bg-surface p-5 shadow-card transition active:scale-[.98] hover:ring-2 hover:ring-brand/40 focus-visible:outline-2 focus-visible:outline-brand"
         >
@@ -42,7 +55,7 @@ const shown = computed(() => session.workspaces.filter((w) => normalize(w.name).
             <span>{{ countNotes(w.documentCount) }}</span><span>{{ countPeople(w.memberCount) }}</span>
           </span>
         </RouterLink>
-        <IconButton v-if="canDelete" icon="trash" :label="`Apagar ${w.name}`" tone="danger" class="!absolute right-2 bottom-1.5" @click="removeWorkspace(w)" />
+        <IconButton v-if="canDelete && !selection.on.value" icon="trash" :label="`Apagar ${w.name}`" tone="danger" class="!absolute right-2 bottom-1.5" @click="removeWorkspace(w)" />
       </li>
     </ul>
   </div>

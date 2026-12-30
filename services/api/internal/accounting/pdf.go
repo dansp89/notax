@@ -76,7 +76,7 @@ var (
 	muted  = rgb{110, 104, 100}
 	line   = rgb{225, 220, 216}
 	soft   = rgb{250, 246, 243}
-	orange = rgb{234, 88, 12}
+	orange = rgb{207, 74, 8} // o mesmo das telas
 	red    = rgb{185, 28, 28}
 	white  = rgb{255, 255, 255}
 )
@@ -201,13 +201,17 @@ func (p *page) banner(title, subtitle, label, value string) {
 	y := p.GetY()
 	p.fill(orange)
 	p.Rect(pageMargin, y, contentWidth, height, "F")
-	p.font("B", 9, white)
+	p.font("", 9, white)
 	p.SetXY(pageMargin+5, y+3.5)
 	p.CellFormat(115, 4, p.fit(subtitle, 115), "", 0, "L", false, 0, "")
 	p.CellFormat(contentWidth-125, 4, p.tr(label), "", 0, "R", false, 0, "")
 	p.SetXY(pageMargin+5, y+10)
-	p.font("B", 15, white)
+	size := 15.0
+	for p.font("B", size, white); size > 10 && p.GetStringWidth(p.tr(title)) > 113; p.font("B", size, white) {
+		size-- // um nome comprido diminui antes de ser cortado
+	}
 	p.CellFormat(115, 9, p.fit(title, 115), "", 0, "L", false, 0, "")
+	p.font("B", 15, white)
 	p.CellFormat(contentWidth-125, 9, p.fit(value, contentWidth-125), "", 0, "R", false, 0, "")
 	p.SetXY(pageMargin, y+height+3)
 }
@@ -218,13 +222,16 @@ type column struct {
 	align string
 }
 
-// table repete o cabeçalho a cada página e quebra a coluna wrap em linhas. Com ela,
-// a tabela é a dos itens: a descrição e a última coluna ficam em negrito.
+// codeMark separa, na coluna wrap, o texto principal do código, que sai menor e em cinza.
+const codeMark = "\x1f"
+
+// table repete o cabeçalho a cada página e quebra a coluna wrap em linhas. O negrito
+// fica só para o nome, o valor da nota e os títulos: aqui, a cor é que separa os dados.
 func (p *page) table(cols []column, wrap int, rows func(add func(c rgb, cells ...string))) {
 	p.SetDrawColor(line[0], line[1], line[2])
 	header := func() {
 		p.fill(soft)
-		p.font("B", 8, muted)
+		p.font("", 8, muted)
 		for _, c := range cols {
 			p.CellFormat(c.width, 6.5, p.fit(c.title, c.width), "B", 0, c.align, true, 0, "")
 		}
@@ -232,14 +239,24 @@ func (p *page) table(cols []column, wrap int, rows func(add func(c rgb, cells ..
 	}
 	header()
 	rows(func(color rgb, cells ...string) {
-		style := ""
+		var lines [][]byte
+		code, codeAt := "", 0.0
 		if wrap >= 0 {
-			style = "B"
-		}
-		p.font(style, 8.5, color)
-		lines := [][]byte{[]byte(p.fit(cells[max(wrap, 0)], cols[max(wrap, 0)].width))}
-		if wrap >= 0 {
-			lines = p.SplitLines([]byte(p.tr(cells[wrap])), cols[wrap].width)
+			width := cols[wrap].width
+			text, rest, _ := strings.Cut(cells[wrap], codeMark)
+			p.font("", 7.5, muted)
+			code = p.fit(rest, width)
+			codeWidth := p.GetStringWidth(code)
+			p.font("", 8.5, color)
+			lines = p.SplitLines([]byte(p.tr(text)), width)
+			if code != "" {
+				if len(lines) > 0 {
+					codeAt = p.GetStringWidth(string(lines[len(lines)-1])) + 1.5
+				}
+				if len(lines) == 0 || codeAt+codeWidth > width-2 { // não cabe ao lado: desce
+					lines, codeAt = append(lines, nil), 0
+				}
+			}
 		}
 		height := float64(max(len(lines), 1))*4 + 2
 		if p.GetY()+height > pageBottom {
@@ -249,13 +266,15 @@ func (p *page) table(cols []column, wrap int, rows func(add func(c rgb, cells ..
 		y, x := p.GetY(), pageMargin
 		for i, c := range cols {
 			p.font("", 8.5, color)
-			if i == wrap || i == len(cols)-1 {
-				p.font(style, 8.5, color)
-			}
 			if i == wrap {
 				for n, l := range lines {
 					p.SetXY(x, y+1+float64(n)*4)
 					p.CellFormat(c.width, 4, string(l), "", 0, c.align, false, 0, "")
+				}
+				if code != "" {
+					p.font("", 7.5, muted)
+					p.SetXY(x+codeAt, y+1+float64(len(lines)-1)*4)
+					p.CellFormat(c.width-codeAt, 4, code, "", 0, "L", false, 0, "")
 				}
 			} else {
 				p.SetXY(x, y+1)
@@ -274,10 +293,10 @@ func (p *page) facts(pairs ...string) {
 		if pairs[i+1] == "" {
 			continue
 		}
-		p.font("B", 8.5, muted)
+		p.font("", 8.5, muted)
 		if p.GetY()+5 > pageBottom {
 			p.AddPage()
-			p.font("B", 8.5, muted)
+			p.font("", 8.5, muted)
 		}
 		width := max(48, p.GetStringWidth(p.tr(pairs[i]))+4)
 		p.CellFormat(width, 5, p.tr(pairs[i]), "", 0, "L", false, 0, "")
@@ -430,7 +449,7 @@ func NotePDF(d documents.Detail, o PDFOptions, at time.Time) ([]byte, error) {
 				if i.DiscountAmount != nil && strings.Trim(string(*i.DiscountAmount), "0.") != "" {
 					discount = strings.TrimPrefix(money(*i.DiscountAmount), "R$ ")
 				}
-				add(ink, strconv.Itoa(i.Position), i.Description+" (cód. "+i.Code+")", quantity(i.Quantity), i.Unit, unitPrice(i.UnitPrice), discount, strings.TrimPrefix(money(i.GrossAmount), "R$ "))
+				add(ink, strconv.Itoa(i.Position), i.Description+codeMark+i.Code, quantity(i.Quantity), i.Unit, unitPrice(i.UnitPrice), discount, strings.TrimPrefix(money(i.GrossAmount), "R$ "))
 			}
 		})
 	}
@@ -463,7 +482,7 @@ func NotePDF(d documents.Detail, o PDFOptions, at time.Time) ([]byte, error) {
 		for _, s := range d.Receipt.Sections {
 			p.heading(s.Title)
 			for _, l := range s.Lines {
-				p.rich(pageMargin+1, contentWidth-1, 9, 5, ink, p.room, spans(s.Title, l))
+				p.rich(pageMargin+1, contentWidth-1, 5, p.room, quiet, spans(s.Title, l))
 			}
 		}
 	}

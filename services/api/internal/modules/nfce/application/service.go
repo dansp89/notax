@@ -433,6 +433,19 @@ func (s *Service) List(ctx context.Context, a Actor, f documents.Filter, page ht
 	if _, err := s.authorize(ctx, a, authorization.DocumentsRead); err != nil {
 		return httpx.List[documents.Summary]{}, err
 	}
+	f, err := checkFilter(f)
+	if err != nil {
+		return httpx.List[documents.Summary]{}, err
+	}
+	var out httpx.List[documents.Summary]
+	err = s.searching(ctx, a, func(ctx context.Context) (err error) {
+		out, err = documents.List(ctx, s.pool, a.WorkspaceID, domain.Models, f, page)
+		return err
+	})
+	return out, err
+}
+
+func checkFilter(f documents.Filter) (documents.Filter, error) {
 	fields := map[string]string{}
 	if f.Competence != "" && !competencePattern.MatchString(f.Competence) {
 		fields["competence"] = "Use o formato AAAA-MM."
@@ -446,10 +459,14 @@ func (s *Service) List(ctx context.Context, a Actor, f documents.Filter, page ht
 		fields["q"] = "Use um texto de até 200 caracteres."
 	}
 	if len(fields) > 0 {
-		return httpx.List[documents.Summary]{}, apperr.Validation(fields)
+		return f, apperr.Validation(fields)
 	}
+	return f, nil
+}
+
+func (s *Service) searching(ctx context.Context, a Actor, search func(ctx context.Context) error) error {
 	if err := s.limiter.Allow(ctx, ruleList, a.UserID.String()); err != nil {
-		return httpx.List[documents.Summary]{}, err
+		return err
 	}
 	// A busca percorre as notas do workspace: poucas de cada vez, e nenhuma sem fim.
 	limited, cancel := context.WithTimeout(ctx, listTimeout)
@@ -457,15 +474,14 @@ func (s *Service) List(ctx context.Context, a Actor, f documents.Filter, page ht
 	leave, err := s.lists.Enter(limited, a.UserID.String())
 	if err == nil {
 		defer leave()
-		var out httpx.List[documents.Summary]
-		if out, err = documents.List(limited, s.pool, a.WorkspaceID, domain.Models, f, page); err == nil {
-			return out, nil
+		if err = search(limited); err == nil {
+			return nil
 		}
 	}
 	if limited.Err() != nil && ctx.Err() == nil {
 		err = apperr.New(apperr.KindUnprocessable, "SEARCH_TIMEOUT", "A busca demorou demais. Escolha um mês ou use um texto mais específico.")
 	}
-	return httpx.List[documents.Summary]{}, err
+	return err
 }
 
 type Detail struct {

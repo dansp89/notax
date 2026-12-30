@@ -13,6 +13,8 @@ import { captureStore, openDatabase, preferences } from './database'
 const BarcodeScanner = registerPlugin<CapacitorBarcodeScannerPlugin>('CapacitorBarcodeScanner')
 // Complemento próprio, só no Android: WindowThemePlugin.java.
 const WindowTheme = registerPlugin<{ setBackground(options: { color: string }): Promise<void> }>('WindowTheme')
+// Também próprio e só no Android: PdfPrintPlugin.java.
+const PdfPrint = registerPlugin<{ print(options: { uri: string; name: string }): Promise<void> }>('PdfPrint')
 const QR_CODE = 0
 const BACK_CAMERA = 1
 const ADAPTIVE = 3
@@ -58,6 +60,7 @@ export async function createNativePlatform(): Promise<Platform> {
       if (Capacitor.getPlatform() === 'android') void WindowTheme.setBackground({ color: background })
     },
     saveFile,
+    printPdf,
   }
 }
 
@@ -88,16 +91,28 @@ async function forgetPhotos() {
   await Filesystem.rmdir({ path: 'Pictures', directory: Directory.External, recursive: true }).catch(() => {}) // nada a apagar
 }
 
-/** Entrega o arquivo ao sistema, que oferece salvar ou enviar a outro aplicativo. */
-async function saveFile(file: Blob, name: string) {
+/** Deixa o arquivo na pasta do aplicativo e devolve o endereço dele. */
+async function store(file: Blob, name: string) {
   // Notas são dados privados: a cópia anterior não fica acumulada no aparelho.
   await Filesystem.rmdir({ path: DOWNLOADS, directory: Directory.Cache, recursive: true }).catch(() => {})
   const target = { path: `${DOWNLOADS}/${name.replace(/[^\p{L}\p{N}._ -]/gu, '_')}`, directory: Directory.Cache }
   const { uri } = await Filesystem.writeFile({ ...target, data: await toBase64(file.slice(0, PIECE)), recursive: true })
   for (let i = PIECE; i < file.size; i += PIECE) await Filesystem.appendFile({ ...target, data: await toBase64(file.slice(i, i + PIECE)) })
+  return uri
+}
+
+/** Entrega o arquivo ao sistema, que oferece salvar ou enviar a outro aplicativo. */
+async function saveFile(file: Blob, name: string) {
+  const uri = await store(file, name)
   await Share.share({ files: [uri] }).catch((e: Error) => {
     if (!/cancel/i.test(e.message)) throw e
   })
+}
+
+/** No iOS, Imprimir é uma das opções do menu de compartilhar. */
+async function printPdf(file: Blob, name: string) {
+  if (Capacitor.getPlatform() !== 'android') return saveFile(file, name)
+  await PdfPrint.print({ uri: await store(file, name), name })
 }
 
 function closeWithBackButton() {

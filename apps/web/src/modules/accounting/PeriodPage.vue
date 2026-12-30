@@ -5,6 +5,7 @@ import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import TabBar from '../../components/TabBar.vue'
 import { api, ApiError, type AccountingPackage, type FiscalPeriod, type FiscalPeriodReview } from '../../lib/api'
+import { confirmAction } from '../../lib/dialog'
 import { countNotes, competenceTitle, formatDateTime, formatMoney } from '../../lib/labels'
 import { forget, live, one } from '../../lib/live'
 import { workspace } from '../../lib/session'
@@ -88,7 +89,16 @@ const change = (path: string, body?: unknown) =>
     await load()
   })
 const close = () => change('/close', { revision: review.value?.revision, acknowledgePending: acknowledged.value })
-const reopen = () => change('/reopen')
+const reopen = async () => {
+  const closing = period.value?.status === 'closing'
+  const yes = await confirmAction(
+    closing
+      ? { title: 'Cancelar o fechamento?', text: 'O mês volta a ficar aberto e o pacote não é gerado.', confirm: 'Cancelar fechamento', cancel: 'Voltar' }
+      : { title: 'Reabrir o mês?', text: 'As notas voltam a poder ser editadas. O pacote já gerado não muda.', confirm: 'Reabrir' },
+    async () => {},
+  )
+  if (yes) await change('/reopen')
+}
 </script>
 
 <template>
@@ -101,12 +111,12 @@ const reopen = () => change('/reopen')
           <h1 class="text-lg leading-tight font-bold tabular-nums md:text-2xl">{{ competenceTitle(period.competence) }}</h1>
           <p class="flex shrink-0 items-center gap-2 md:gap-3">
             <span class="text-sm font-semibold tabular-nums md:text-xl">{{ formatMoney(review.totalAmount) }}</span>
-            <StatusPill :tone="period.status === 'open' ? 'neutral' : 'brand'">{{ statusLabel }}</StatusPill>
+            <StatusPill :tone="({ open: 'neutral', closing: 'info', closed: 'success' } as const)[period.status]">{{ statusLabel }}</StatusPill>
           </p>
         </div>
       </Teleport>
 
-      <UiAlert v-if="period.changedAfterClosing">
+      <UiAlert v-if="period.changedAfterClosing" tone="warning">
         {{ countNotes(period.changedAfterClosing) }} {{ period.changedAfterClosing === 1 ? 'chegou ou mudou' : 'chegaram ou mudaram' }} depois do fechamento.
         O pacote entregue continua igual. Para incluir as novidades, reabra e feche o mês de novo.
       </UiAlert>
@@ -115,7 +125,7 @@ const reopen = () => change('/reopen')
 
       <TabBar v-model="tab" :tabs="tabs" label="Detalhes do mês" />
       <!-- Os painéis continuam montados: trocar de aba não perde o que foi digitado. -->
-      <div v-show="tab === 'resumo'" id="painel-resumo" role="tabpanel" aria-labelledby="aba-resumo" class="grid grid-cols-1 items-start gap-4 lg:grid-cols-2">
+      <div v-show="tab === 'resumo'" id="painel-resumo" role="tabpanel" aria-labelledby="aba-resumo" class="grid grid-cols-1 gap-4 lg:grid-cols-2">
         <SummaryCards :summary="review" section="totals">
           <div class="mt-5 flex flex-wrap items-center gap-x-6 gap-y-3">
             <UiButton @click="tab = 'exportar'">{{ period.status === 'open' && canManage ? 'Fechar e exportar' : 'Exportar' }}</UiButton>

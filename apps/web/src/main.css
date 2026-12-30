@@ -18,7 +18,11 @@
   --color-on-brand: var(--on-brand);
   /* O laranja da marca é claro demais para letras pequenas: textos e ícones usam um tom próprio. */
   --text-color-brand: var(--brand-text);
-  --color-success: #0b6b50;
+  /* Situações: verde deu certo, âmbar pede atenção, vermelho é erro, azul só informa. */
+  --color-success: var(--success);
+  --color-success-strong: #0b6b50; /* fundo para texto branco */
+  --color-warning: var(--warning);
+  --color-info: var(--info);
   --color-danger: var(--danger);
   --shadow-card: var(--card-shadow);
   --shadow-bar: 0 8px 28px rgb(0 0 0 / 0.16);
@@ -40,10 +44,14 @@
   --brand-text: #a63804;
   --on-brand: #ffffff;
   --danger: #b4123a;
+  --success: #0b6b50;
+  --warning: #855000;
+  --info: #1b5a9e;
   --card-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 4px 16px rgb(0 0 0 / 0.05);
   /* O Capacitor fornece as variáveis nas versões do Android em que env() falha. */
   --safe-top: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
   --safe-bottom: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+  --menu: 16rem; /* largura do menu lateral */
   /* Onde o menu de baixo se apoia: com folga, para ninguém tocar sem querer nos botões do aparelho. */
   --dock: max(1.25rem, calc(var(--safe-bottom) + 0.75rem));
 }
@@ -63,7 +71,14 @@
   --brand-text: #ff9a4d;
   --on-brand: #ffffff;
   --danger: #ff8fa0;
+  --success: #5fd3a8;
+  --warning: #f5c04a;
+  --info: #8cc0ff;
   --card-shadow: 0 0 0 1px rgb(255 255 255 / 0.05);
+}
+
+:root.menu-mini {
+  --menu: 4.5rem;
 }
 
 html {
@@ -95,7 +110,7 @@ body:has(dialog[open]) {
   --menu-from: #c74608;
   --menu-to: #9c3206;
   --glow-max: 0.12; /* mais brilho apagaria o texto branco */
-  --brand-x: #ffffff; /* o X do nome fica direto sobre o laranja */
+  --brand-x: #000000; /* o nome tem sempre duas cores, e o laranja da marca sumiria aqui */
   --menu-thumb: #ffffff; /* laranja sumiria sobre o laranja */
   color: var(--ink);
   scrollbar-color: var(--menu-thumb) transparent;
@@ -115,11 +130,8 @@ body:has(dialog[open]) {
 .menu-panel:hover {
   --glow: 1;
 }
-.menu-panel input:focus {
-  outline-color: #ffffff;
-}
-/* A escolha do workspace tem fundo branco no tema claro: nela, o texto continua escuro. */
-:root:not(.dark) .menu-panel :is(input, input + span, [role='listbox']) {
+/* A lista de workspaces tem fundo branco no tema claro: nela, o texto continua escuro. */
+:root:not(.dark) .menu-popover {
   --ink: #141414;
   --muted: #5c5c5c;
   --line: #e3e3e3;
@@ -137,6 +149,32 @@ body:has(dialog[open]) {
 }
 .drawer::backdrop {
   background: rgb(0 0 0 / 0.45);
+}
+
+.print-sheets {
+  display: none;
+}
+@media print {
+  body:has(> .print-sheets) > :not(.print-sheets) {
+    display: none;
+  }
+  .print-sheets {
+    display: block;
+  }
+  .print-sheets canvas {
+    page: pdf;
+    display: block;
+    width: 100%;
+    max-height: 100vh;
+    object-fit: contain;
+    break-inside: avoid;
+  }
+  .print-sheets canvas + canvas {
+    break-before: page;
+  }
+}
+@page pdf {
+  margin: 0;
 }
 
 .shimmer {

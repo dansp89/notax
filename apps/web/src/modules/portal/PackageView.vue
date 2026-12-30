@@ -2,6 +2,7 @@
 import { onMounted } from 'vue'
 import { UiAlert, UiButton, UiCard } from '@notax/ui'
 import { api, download, type SharedDocument, type SharedPackage } from '../../lib/api'
+import { confirmAction } from '../../lib/dialog'
 import { formatCompetence, formatDate, formatDateTime, formatMoney, issuerLabel } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
 import { usePagedList } from '../../lib/usePagedList'
@@ -14,11 +15,10 @@ const { state, run } = useAction()
 onMounted(reload)
 
 const save = () => run(() => download('/public/accounting-package/download', props.shared.fileName))
-const leave = () =>
-  run(async () => {
-    await api('POST', '/public/share-sessions/logout')
-    emit('left')
-  })
+async function leave() {
+  const left = await confirmAction({ title: 'Sair do pacote?', text: 'Para voltar, abra de novo o link que você recebeu.', confirm: 'Sair' }, () => api('POST', '/public/share-sessions/logout'))
+  if (left) emit('left')
+}
 </script>
 
 <template>

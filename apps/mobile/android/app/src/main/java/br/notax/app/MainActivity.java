@@ -9,6 +9,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(WindowThemePlugin.class);
+        registerPlugin(PdfPrintPlugin.class);
         super.onCreate(savedInstanceState);
         EdgeToEdge.enable(this);
     }

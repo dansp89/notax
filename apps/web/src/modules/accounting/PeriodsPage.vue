@@ -16,10 +16,10 @@ onMounted(reload)
 /** O que pede ação vem antes. Um mês aberto que ficou sem notas não aparece. */
 const groups = computed(() =>
   [
-    { title: 'Fechados, com notas novas', items: items.value.filter((p) => p.changedAfterClosing), pill: 'Refazer', tone: 'danger' as const },
-    { title: 'Em fechamento', items: items.value.filter((p) => p.status === 'closing'), pill: 'Gerando', tone: 'brand' as const },
+    { title: 'Fechados, com notas novas', items: items.value.filter((p) => p.changedAfterClosing), pill: 'Refazer', tone: 'warning' as const },
+    { title: 'Em fechamento', items: items.value.filter((p) => p.status === 'closing'), pill: 'Gerando', tone: 'info' as const },
     { title: 'Abertos', items: items.value.filter((p) => p.status === 'open' && p.documentCount), pill: 'Aberto', tone: 'neutral' as const },
-    { title: 'Fechados', items: items.value.filter((p) => p.status === 'closed' && !p.changedAfterClosing), pill: 'Fechado', tone: 'brand' as const },
+    { title: 'Fechados', items: items.value.filter((p) => p.status === 'closed' && !p.changedAfterClosing), pill: 'Fechado', tone: 'success' as const },
   ].filter((g) => g.items.length),
 )
 watch(groups, (list) => prefetchPeriods(list.flatMap((g) => g.items)))

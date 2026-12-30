@@ -4,7 +4,7 @@ import { useRouter } from 'vue-router'
 import { UiAlert } from '@notax/ui'
 import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import { api, ApiError, type SharedDocumentDetail } from '../../lib/api'
-import { authorizationLabel, formatMoney, issuerLabel, pendingLabel } from '../../lib/labels'
+import { formatMoney, issuerLabel, pendingLabel } from '../../lib/labels'
 import { useAction } from '../../lib/useAction'
 import DocumentContent from '../documents/DocumentContent.vue'
 
@@ -41,14 +41,13 @@ onMounted(() =>
         <p class="mt-1 text-xl font-semibold tabular-nums">{{ doc.totalAmount ? formatMoney(doc.totalAmount) : 'Valor não informado' }}</p>
         <p v-if="doc.notes" class="mt-2 whitespace-pre-line text-muted">{{ doc.notes }}</p>
       </header>
-      <UiAlert v-if="doc.pending.length">
+      <UiAlert v-if="doc.pending.length" tone="warning">
         <p class="font-medium">Pendências</p>
         <ul class="mt-1 list-disc pl-5">
           <li v-for="p in doc.pending" :key="p">{{ pendingLabel(p) }}</li>
         </ul>
       </UiAlert>
       <UiAlert v-if="doc.fiscalStatus === 'cancelled'" tone="error">Nota cancelada pelo emitente, segundo a SEFAZ.</UiAlert>
-      <UiAlert v-if="doc.fiscalStatus === 'authorized'">{{ authorizationLabel(doc) }}</UiAlert>
       <DocumentContent :document="doc" />
     </template>
   </div>

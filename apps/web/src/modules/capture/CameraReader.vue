@@ -187,7 +187,7 @@ async function toggleTorch() {
     <div v-show="active" class="relative overflow-hidden rounded-xl bg-black">
       <video ref="video" muted playsinline class="aspect-square w-full object-cover md:aspect-video" />
       <div class="pointer-events-none absolute inset-0 m-auto rounded-2xl border-4 transition-colors" :class="[target === 'qr' ? 'aspect-square h-3/5' : 'h-1/3 w-[94%]', flash ? 'border-success' : 'border-white/80']" />
-      <p v-if="count" class="absolute top-3 left-3 rounded-full px-3 py-1.5 text-sm font-semibold text-white transition-colors" :class="flash ? 'bg-success' : 'bg-black/70'">{{ count === 1 ? '1 cupom lido' : `${count} cupons lidos` }}</p>
+      <p v-if="count" class="absolute top-3 left-3 rounded-full px-3 py-1.5 text-sm font-semibold text-white transition-colors" :class="flash ? 'bg-success-strong' : 'bg-black/70'">{{ count === 1 ? '1 cupom lido' : `${count} cupons lidos` }}</p>
       <div class="absolute inset-x-3 bottom-3 flex gap-1 rounded-2xl bg-black/70 p-1" role="group" aria-label="O que a câmera lê">
         <button
           v-for="t in targets"

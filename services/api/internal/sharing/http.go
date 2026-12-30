@@ -64,7 +64,16 @@ func (s *Service) ownerRoutes(handle func(string, http.HandlerFunc), require fun
 		if err != nil {
 			return 0, nil, err
 		}
-		out, err := s.List(r.Context(), a, r.URL.Query().Get("periodId"), page)
+		q := r.URL.Query()
+		out, err := s.List(r.Context(), a, Filter{PeriodID: q.Get("periodId"), Competence: q.Get("competence"), Status: q.Get("status"), Search: q.Get("q")}, page)
+		return http.StatusOK, out, err
+	}))
+	handle("POST /shares/bulk", scoped(func(w http.ResponseWriter, r *http.Request, a Actor) (int, any, error) {
+		var in BulkInput
+		if err := httpx.DecodeJSON(w, r, &in); err != nil {
+			return 0, nil, err
+		}
+		out, err := s.Bulk(r.Context(), a, in)
 		return http.StatusOK, out, err
 	}))
 	handle("POST /shares/{id}/revoke", scoped(func(_ http.ResponseWriter, r *http.Request, a Actor) (int, any, error) {
@@ -73,6 +82,15 @@ func (s *Service) ownerRoutes(handle func(string, http.HandlerFunc), require fun
 			return 0, nil, err
 		}
 		out, err := s.Revoke(r.Context(), a, id)
+		return http.StatusOK, out, err
+	}))
+	// POST porque cada consulta fica na auditoria.
+	handle("POST /shares/{id}/link", scoped(func(_ http.ResponseWriter, r *http.Request, a Actor) (int, any, error) {
+		id, err := httpx.PathID(r, "id")
+		if err != nil {
+			return 0, nil, err
+		}
+		out, err := s.Link(r.Context(), a, id)
 		return http.StatusOK, out, err
 	}))
 	handle("GET /shares/{id}/accesses", scoped(func(_ http.ResponseWriter, r *http.Request, a Actor) (int, any, error) {

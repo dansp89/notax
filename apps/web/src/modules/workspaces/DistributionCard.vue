@@ -5,6 +5,7 @@ import LoadingShimmer from '../../components/LoadingShimmer.vue'
 import ListSection from '../../components/ListSection.vue'
 import StatusPill from '../../components/StatusPill.vue'
 import { api, type NfeDistribution, type NfePending, type Page } from '../../lib/api'
+import { confirmAction } from '../../lib/dialog'
 import { countNotes, formatDate, formatDateTime, formatMoney, formatTaxId } from '../../lib/labels'
 import { onShown } from '../../lib/onShown'
 import { saveAll, useSave } from '../../lib/saving'
@@ -19,7 +20,6 @@ const pending = ref<NfePending[]>([])
 const file = ref<File>()
 const password = ref('')
 const replacing = ref(false)
-const removing = ref(false)
 const form = reactive({ enabled: false, intervalHours: '6', acknowledge: false })
 const load = useAction()
 const certificate = useAction()
@@ -65,10 +65,9 @@ const send = () =>
     replacing.value = false
   })
 const remove = () =>
-  certificate.run(async () => {
-    show(await api<NfeDistribution>('DELETE', '/nfe/certificate', undefined, scope), true)
-    removing.value = false
-  })
+  confirmAction({ title: 'Remover o certificado?', text: 'A busca automática é desligada. As notas já importadas continuam aqui.', confirm: 'Remover', danger: true }, async () =>
+    show(await api<NfeDistribution>('DELETE', '/nfe/certificate', undefined, scope), true),
+  )
 const save = () =>
   options.run(async () => {
     show(await api<NfeDistribution>('PUT', '/nfe/distribution', { ...form, intervalHours: Number(form.intervalHours) }, scope), true)
@@ -99,7 +98,7 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
               <p class="text-sm text-muted">CNPJ {{ formatTaxId(data.certificate.cnpj) }}</p>
               <p class="text-sm" :class="expired ? 'text-danger' : 'text-muted'">{{ expired ? 'Venceu em' : 'Válido até' }} {{ formatDateTime(data.certificate.validUntil) }}</p>
             </div>
-            <StatusPill :tone="expired ? 'danger' : 'brand'">{{ expired ? 'Vencido' : 'Cadastrado' }}</StatusPill>
+            <StatusPill :tone="expired ? 'danger' : 'success'">{{ expired ? 'Vencido' : 'Cadastrado' }}</StatusPill>
           </div>
           <form v-if="!data.certificate || replacing" class="grid gap-4" novalidate @submit.prevent="send">
             <div>
@@ -127,19 +126,10 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
               <UiButton v-if="replacing" variant="secondary" @click="replacing = false">Cancelar</UiButton>
             </div>
           </form>
-          <template v-else>
-            <div v-if="removing" class="grid gap-3">
-              <p>Remover o certificado desliga a busca automática. As notas já importadas continuam aqui.</p>
-              <div class="flex flex-wrap gap-3">
-                <UiButton :busy="certificate.state.busy" @click="remove">Remover certificado</UiButton>
-                <UiButton variant="secondary" @click="removing = false">Cancelar</UiButton>
-              </div>
-            </div>
-            <div v-else class="flex flex-wrap gap-3">
-              <UiButton variant="secondary" @click="replacing = true">Trocar</UiButton>
-              <UiButton variant="secondary" @click="removing = true">Remover</UiButton>
-            </div>
-          </template>
+          <div v-else class="flex flex-wrap gap-3">
+            <UiButton variant="secondary" @click="replacing = true">Trocar</UiButton>
+            <UiButton variant="danger" @click="remove">Remover</UiButton>
+          </div>
           <UiAlert v-if="certificate.state.error" tone="error">{{ certificate.state.error }}</UiAlert>
         </div>
       </UiCard>
@@ -191,7 +181,7 @@ const run = () => search.run(async () => show(await api<NfeDistribution>('POST',
           </div>
           <div class="shrink-0 text-right">
             <p class="font-medium tabular-nums">{{ formatMoney(p.totalAmount) }}</p>
-            <StatusPill :tone="p.status === 'failed' ? 'danger' : 'neutral'">{{ pendingLabels[p.status] }}</StatusPill>
+            <StatusPill :tone="p.status === 'failed' ? 'danger' : p.status === 'acknowledged' ? 'info' : 'warning'">{{ pendingLabels[p.status] }}</StatusPill>
           </div>
         </li>
       </ListSection>

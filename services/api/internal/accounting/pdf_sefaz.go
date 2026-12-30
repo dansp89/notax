@@ -111,7 +111,12 @@ func SEFAZPDF(d documents.Detail, o PDFOptions, at time.Time) ([]byte, error) {
 		p.dashes()
 		p.SetY(p.GetY() + 0.8)
 		for _, l := range s.Lines {
-			p.rich(slipLeft+slipPad+1, slipInner-1, 6.5, 3.6, slipInk, p.room, spans(s.Title, l))
+			p.rich(slipLeft+slipPad+1, slipInner-1, 3.6, p.room, func(s span) (string, float64, rgb) {
+				if s.bold {
+					return "B", 6.5, slipInk
+				}
+				return "", 6.5, slipInk
+			}, spans(s.Title, l))
 		}
 	}
 	p.close()

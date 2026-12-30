@@ -36,26 +36,22 @@ func spans(section, line string) []span {
 	return slices.DeleteFunc(out, func(s span) bool { return s.text == "" })
 }
 
-// rich escreve os trechos, com quebra entre palavras. room garante a altura da linha.
-func (p *page) rich(left, width, size, height float64, c rgb, room func(float64), parts []span) {
-	style := func(bold bool) string {
-		if bold {
-			return "B"
-		}
-		return ""
-	}
+// rich escreve os trechos, com quebra entre palavras. room garante a altura da linha, e
+// look escolhe a fonte de cada trecho.
+func (p *page) rich(left, width, height float64, room func(float64), look func(span) (style string, size float64, c rgb), parts []span) {
 	room(height)
 	x, y := left, p.GetY()
 	for _, s := range parts {
+		style, size, c := look(s)
 		for _, word := range strings.SplitAfter(s.text, " ") {
 			// Um trecho maior que a linha é cortado em pedaços.
 			for rest := p.tr(word); rest != ""; {
-				p.font(style(s.bold), size, c)
+				p.font(style, size, c)
 				if visible := strings.TrimRight(rest, " "); x > left && p.fitting(visible, left+width-x) < len(visible) {
 					p.SetY(y + height)
 					room(height)
 					x, y = left, p.GetY()
-					p.font(style(s.bold), size, c) // a troca de página muda a fonte
+					p.font(style, size, c) // a troca de página muda a fonte
 				}
 				n := len(rest)
 				if visible := strings.TrimRight(rest, " "); p.fitting(visible, width) < len(visible) {
@@ -68,6 +64,14 @@ func (p *page) rich(left, width, size, height float64, c rgb, room func(float64)
 		}
 	}
 	p.SetXY(pageMargin, y+height)
+}
+
+// quiet é o destaque do layout NotaX: o rótulo recua, em cinza, e o dado fica em preto.
+func quiet(s span) (string, float64, rgb) {
+	if s.bold && strings.HasSuffix(s.text, ":") {
+		return "", 9, muted
+	}
+	return "", 9, ink
 }
 
 // withChange mantém a linha do troco. A página da SEFAZ mostra "NaN" quando a loja
