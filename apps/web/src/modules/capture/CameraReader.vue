@@ -11,7 +11,8 @@ import { groupKey, isKey, isSure, type Reading } from './findKey'
 import { onScreen, type Found, type Place } from './frame'
 import KeyEditor from './KeyEditor.vue'
 import { backLenses, mainLens, openLens, savedLens, saveLens, type Lens } from './lens'
-import { createLive, look } from './live'
+import { closingIn } from './idle'
+import { createLive, look, sharpness } from './live'
 import { askService, keyFromPhoto } from './photoReader'
 import { seeKey } from './readKey'
 import { createSequence, type Sighting } from './sequence'
@@ -38,6 +39,10 @@ const video = useTemplateRef('video')
 const target = ref<Target>('qr')
 const struggling = ref(false)
 const shooting = ref(false)
+const holding = ref(false) // a foto de verdade ainda está sendo tirada
+const frozen = ref(false) // a foto fica parada na tela
+const closing = ref<number | null>(null) // segundos até fechar por falta de uso
+const closed = ref(false)
 const sending = ref(false)
 const place = ref<Place>()
 const torch = ref<boolean | null>(null) // nulo: aparelho sem lanterna
@@ -62,6 +67,8 @@ let stream: MediaStream | undefined
 let run = 0 // invalida leituras de uma sessão de câmera anterior
 let since = 0
 let hits = 0
+let shots = 0
+let touched = 0
 let refocus = false
 let canFocus = false
 let refocused: ReturnType<typeof setTimeout> | undefined
@@ -82,7 +89,9 @@ function stop() {
   if (dialog.value?.open) dialog.value.close()
   if (active.value) applyTheme() // devolve a cor da barra do aparelho
   active.value = false
-  shooting.value = false
+  shooting.value = frozen.value = false
+  shots++
+  closing.value = null
   asking.value = false
   review.value = undefined
   sending.value = false
@@ -102,6 +111,7 @@ onBeforeUnmount(() => document.removeEventListener('visibilitychange', hide))
 
 function aim(next: Target) {
   target.value = next
+  thaw()
   struggling.value = false
   notice.value = ''
   place.value = undefined
@@ -141,7 +151,7 @@ async function show(opened: MediaStream, current: number): Promise<boolean> {
 /** Toque para focar, como na câmera do celular. Depois, o foco volta a ser automático. */
 async function focusAt(e: MouseEvent) {
   const v = video.value!
-  if (!canFocus || !v.videoWidth) return
+  if (!canFocus || frozen.value || !v.videoWidth) return
   const box = v.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top
   focus.value = { x, y }
   // Da tela para a imagem, que aparece ampliada e cortada nas sobras.
@@ -192,6 +202,8 @@ async function start(first: Target) {
   stop()
   const current = ++run
   error.value = ''
+  closed.value = false
+  touched = Date.now()
   count.value = 0
   last.value = ''
   sequence = createSequence()
@@ -217,12 +229,18 @@ async function start(first: Target) {
   since = Date.now()
   watcher = setInterval(() => {
     struggling.value = Date.now() - since > PATIENCE
+    closing.value = shooting.value ? null : closingIn(Date.now() - Math.max(since, touched), !!review.value)
+    if (closing.value === 0) {
+      stop()
+      closed.value = true
+      return
+    }
     void watchLive(current)
   }, 500)
   decoder?.close()
   const { read: decode } = (decoder = frameDecoder())
   while (current === run) {
-    if (!shooting.value && !review.value) {
+    if (!frozen.value && !review.value) {
       const wanted = target.value
       const { value, place: seen } = await (wanted === 'qr' ? decode(video.value!) : readFrame()).catch((): Found => {
         if (wanted === 'key') notice.value = 'O leitor da chave não abriu. Confira a conexão ou toque em Tirar foto.'
@@ -232,7 +250,7 @@ async function start(first: Target) {
       if (wanted === target.value) follow(wanted, seen)
       // Quem trocou de alvo no meio da leitura não quer mais o resultado dela.
       if (!value) sequence.miss()
-      else if (wanted === target.value && !shooting.value && !review.value) hit(wanted, value)
+      else if (wanted === target.value && !frozen.value && !review.value) hit(wanted, value)
     }
     await new Promise((r) => setTimeout(r, 150))
   }
@@ -240,7 +258,7 @@ async function start(first: Target) {
 
 /** Com o serviço ligado, lê também o quadro que o aparelho não conseguiu, sem ninguém tocar em nada. */
 async function watchLive(current: number) {
-  if (!props.service || !live.value || asking.value || shooting.value || review.value || Date.now() - since < LIVE_AFTER[target.value]) return
+  if (!props.service || !live.value || asking.value || frozen.value || review.value || Date.now() - since < LIVE_AFTER[target.value]) return
   asking.value = true // também impede dois quadros ao mesmo tempo
   const before = hits
   let frame: ImageBitmap | undefined
@@ -250,7 +268,7 @@ async function watchLive(current: number) {
     sending.value = true
     const reading = await askService(frame, true)
     // Enquanto a resposta vinha, o aparelho pode ter lido, ou a pessoa ter passado ao próximo.
-    if (current === run && before === hits && !shooting.value && !review.value) receive(reading)
+    if (current === run && before === hits && !frozen.value && !review.value) receive(reading)
   } catch (e) {
     if (current !== run) return
     judge.failed()
@@ -309,6 +327,7 @@ function dismiss() {
 }
 
 function resume() {
+  thaw()
   since = Date.now()
   judge.read()
 }
@@ -350,50 +369,76 @@ function accept(kind: Target, value: string) {
   })
 }
 
-/** Uma foto de verdade, mais nítida que o vídeo: procura o QR Code e depois a chave, em qualquer posição. */
+/**
+ * A imagem congela no toque, e a pessoa pode baixar o celular. A foto de verdade chega
+ * um instante depois e pode sair tremida: vale a mais nítida entre ela e o quadro congelado.
+ */
 async function shoot() {
-  const current = run
-  shooting.value = true
+  const current = run, shot = ++shots
+  const over = () => current !== run || shot !== shots
+  video.value!.pause()
+  frozen.value = shooting.value = holding.value = true
+  place.value = undefined
   notice.value = ''
+  navigator.vibrate?.(30)
+  const taken: ImageBitmap[] = []
   try {
-    const photo = await takePhoto()
-    try {
-      if (current !== run) return
-      const code = await decodePhoto(photo, [1200]).catch(() => null) // com a pessoa esperando, a chave vem antes dos outros reparos
-      if (current !== run) return
-      const reading = code ? null : (await keyFromPhoto(photo, () => (sending.value = true)))
-      if (current !== run) return
-      if (!code && !reading) {
-        notice.value = 'Não deu para ler. Aproxime até os 44 números ocuparem o quadro, sem reflexos.'
-        playFailed()
-      } else if ((code ? hit('qr', code) : receive(reading!)) !== 'new') notice.value = 'Este cupom já foi lido. Aponte para o próximo.'
-    } finally {
-      photo.close()
+    taken.push(await createImageBitmap(video.value!))
+    const still = await takePhoto()
+    if (still) taken.push(still)
+    if (over()) return
+    holding.value = false
+    const [best, other] = taken.map((image) => ({ image, sharp: sharpness(image) })).sort((x, y) => y.sharp - x.sharp).map((x) => x.image)
+    const code = (await decodePhoto(best!, [1200]).catch(() => null)) ?? (other && (await decodePhoto(other, []).catch(() => null)))
+    if (over()) return
+    const reading = code ? null : await keyFromPhoto(best!, () => !over() && (sending.value = true))
+    if (over()) return
+    if (!code && !reading) {
+      notice.value = 'Não deu para ler esta foto. Aproxime até os 44 números ocuparem a tela, sem reflexos.'
+      playFailed()
+      return
     }
+    if ((code ? hit('qr', code) : receive(reading!)) !== 'new') notice.value = 'Este cupom já foi lido. Aponte para o próximo.'
+    // Com a chave aberta para corrigir, a foto continua atrás, para comparar.
+    if (!review.value) thaw()
   } catch (e) {
-    if (current !== run) return
+    if (over()) return
     notice.value = e instanceof ApiError ? e.message : 'Não foi possível ler a foto. Confira a conexão e tente de novo.'
     playFailed()
   } finally {
-    if (current === run) shooting.value = sending.value = false
+    taken.forEach((image) => image.close())
+    if (!over()) shooting.value = sending.value = false
   }
+}
+
+/** Volta à imagem ao vivo. Uma leitura em andamento deixa de valer. */
+function thaw() {
+  if (!frozen.value) return
+  shots++
+  frozen.value = shooting.value = sending.value = false
+  since = Date.now()
+  void video.value?.play().catch(() => {})
+}
+function retake() {
+  notice.value = ''
+  thaw()
 }
 
 interface StillCamera {
   getPhotoCapabilities(): Promise<{ imageWidth?: { max: number }; imageHeight?: { max: number } }>
   takePhoto(settings?: { imageWidth: number; imageHeight: number }): Promise<Blob>
 }
-async function takePhoto(): Promise<ImageBitmap> {
+async function takePhoto(): Promise<ImageBitmap | null> {
   const Still = (globalThis as { ImageCapture?: new (track: MediaStreamTrack) => StillCamera }).ImageCapture
   const track = stream?.getVideoTracks()[0]
   if (Still && track) {
-    // Alguns aparelhos anunciam a foto e nunca a entregam: nesse caso, serve o quadro do vídeo.
-    const photo = await Promise.race([takeLargest(new Still(track)), new Promise<null>((r) => setTimeout(r, 5_000, null))]).catch(() => null)
+    // Demorando, a pessoa já mexeu o celular, e a foto seria de outra coisa: serve o quadro congelado.
+    const photo = await Promise.race([takeLargest(new Still(track)), new Promise<null>((r) => setTimeout(r, 2_000, null))]).catch(() => null)
     const image = photo && (await createImageBitmap(photo).catch(() => null))
     if (image && image.width * image.height >= video.value!.videoWidth * video.value!.videoHeight) return image
     image?.close()
   }
-  return createImageBitmap(video.value!)
+  return null
 }
 
 /** Sem pedir o tamanho, o Android entrega a menor foto que a câmera faz. */
@@ -450,15 +495,17 @@ async function nextZoom() {
 <template>
   <div class="grid grid-cols-1 gap-4">
     <UiAlert v-if="error" tone="error">{{ error }}</UiAlert>
+    <UiAlert v-if="closed" tone="info">A câmera foi fechada por falta de uso.</UiAlert>
     <div class="actions">
       <UiButton :disabled="busy" @click="start('qr')">Abrir câmera</UiButton>
       <UiButton variant="secondary" :disabled="busy" @click="start('key')">Ler chave</UiButton>
     </div>
     <dialog ref="dialog" aria-label="Câmera" class="m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-black text-white" @close="active && stop()">
-      <div ref="screen" class="relative h-full w-full overflow-hidden bg-black">
+      <div ref="screen" class="relative h-full w-full overflow-hidden bg-black" @pointerdown.passive="touched = Date.now()">
         <video ref="video" muted playsinline class="absolute inset-0 h-full w-full object-cover" @click="focusAt" />
         <span v-if="focus" class="pointer-events-none absolute size-16 -translate-1/2 rounded-full border-2 border-white" :style="{ left: `${focus.x}px`, top: `${focus.y}px` }" aria-hidden="true" />
-        <Viewfinder :wide="target === 'key'" :place="place" :done="flash" />
+        <div v-if="shooting" class="camera-reading" aria-hidden="true" />
+        <Viewfinder v-if="!frozen" :wide="target === 'key'" :place="place" :done="flash" />
 
         <div class="absolute inset-x-0 top-0 flex items-center justify-between gap-3 px-4 pt-[calc(var(--safe-top)+0.75rem)]">
           <button type="button" class="camera-button" :class="{ 'px-5': count }" :aria-label="count ? 'Concluir' : 'Fechar câmera'" @click="stop">
@@ -476,15 +523,16 @@ async function nextZoom() {
 
         <div class="absolute inset-x-0 bottom-0 grid grid-cols-1 justify-items-center gap-4 px-4 pb-[calc(var(--safe-bottom)+1.25rem)]">
           <p class="max-w-md rounded-2xl bg-black/65 px-4 py-2 text-center text-sm text-balance" role="status">
-            <template v-if="notice">{{ notice }}</template>
-            <template v-else-if="sending">{{ service }} está lendo a imagem. Segure firme…</template>
-            <template v-else-if="shooting">Lendo a foto…</template>
+            <template v-if="closing !== null">Ainda está aí? A câmera fecha em {{ closing }} s. Toque na tela para continuar.</template>
+            <template v-else-if="notice">{{ notice }}</template>
+            <template v-else-if="sending">{{ service }} está lendo a imagem. {{ frozen ? 'Pode baixar o celular.' : 'Segure firme…' }}</template>
+            <template v-else-if="shooting">{{ holding ? 'Segure firme…' : 'Lendo a foto. Pode baixar o celular.' }}</template>
             <template v-else-if="target === 'key' && place">Chave encontrada. Segure firme…</template>
             <template v-else-if="struggling">Não leu? Afaste um pouco, toque na imagem para focar ou tire uma foto.</template>
             <template v-else-if="target === 'key'">Deixe os 44 números inteiros na tela. A leitura é automática.</template>
             <template v-else>Aponte para o QR Code do cupom.</template>
           </p>
-          <button v-if="last" type="button" class="max-w-md cursor-pointer rounded-2xl bg-white px-4 py-2 text-center font-mono text-sm text-black active:scale-[.98] focus-visible:outline-2 focus-visible:outline-brand" :aria-label="`Corrigir a chave ${groupKey(last)}`" @click="review = { key: last, doubts: [], saved: true }">
+          <button v-if="last && !frozen" type="button" class="max-w-md cursor-pointer rounded-2xl bg-white px-4 py-2 text-center font-mono text-sm text-black active:scale-[.98] focus-visible:outline-2 focus-visible:outline-brand" :aria-label="`Corrigir a chave ${groupKey(last)}`" @click="review = { key: last, doubts: [], saved: true }">
             {{ groupKey(last) }}
             <span class="block font-sans text-xs text-neutral-600">Toque para corrigir</span>
           </button>
@@ -504,7 +552,9 @@ async function nextZoom() {
           <div class="grid min-h-12 w-full max-w-sm grid-cols-[1fr_auto_1fr] items-center justify-items-center">
             <button v-if="torch !== null" type="button" class="camera-button" :class="torch && 'camera-button-on'" :aria-pressed="torch" aria-label="Lanterna" @click="toggleTorch"><AppIcon name="torch" /></button>
             <span v-else />
-            <button v-if="struggling || shooting" type="button" class="camera-button camera-button-on gap-2 pr-5 pl-4" :disabled="shooting" :aria-busy="shooting" @click="shoot"><AppIcon name="camera" :class="shooting && 'animate-pulse'" />Tirar foto</button>
+            <button v-if="shooting" type="button" class="camera-button px-5" @click="retake">Cancelar</button>
+            <button v-else-if="frozen" type="button" class="camera-button camera-button-on gap-2 pr-5 pl-4" @click="retake"><AppIcon name="camera" />Tirar outra</button>
+            <button v-else-if="struggling" type="button" class="camera-button camera-button-on gap-2 pr-5 pl-4" @click="shoot"><AppIcon name="camera" />Tirar foto</button>
             <span v-else />
             <button v-if="zooms.length > 1" type="button" class="camera-button" :class="zoom > 1 && 'camera-button-on'" :aria-label="`Zoom ${zoom} vezes`" @click="nextZoom">{{ zoom }}×</button>
           </div>

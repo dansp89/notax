@@ -252,6 +252,19 @@ body:has(dialog[open]) {
 }
 
 /* Quadro da câmera: quatro cantos que vão até o código achado. */
+/* Faixa de luz que percorre a foto parada enquanto ela é lida. */
+.camera-reading {
+  position: absolute;
+  inset: 0 0 auto;
+  height: 4px;
+  background: linear-gradient(90deg, transparent, #ea580c, transparent);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .camera-reading {
+    animation: scan 1.6s ease-in-out infinite alternate;
+  }
+}
 .camera-button {
   display: flex;
   align-items: center;

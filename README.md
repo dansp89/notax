@@ -163,7 +163,7 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 
 | Forma | O que acontece |
 |---|---|
-| **Câmera** | Abre em tela cheia, com lanterna e zoom quando o aparelho tem. Aponte para o QR Code do cupom. Ela continua aberta: passe um cupom atrás do outro e toque em **Concluir** no fim. O quadro encontra o código e vai até ele. Se ele não ler em alguns segundos, aparece o botão **Tirar foto**: toque nele ou aponte para a **Chave de acesso**. Caracteres em dúvida aparecem em vermelho: toque para corrigir. Qualquer outro também pode ser trocado, e a chave só é aceita quando a conta dela fecha |
+| **Câmera** | Abre em tela cheia, com lanterna e zoom quando o aparelho tem. Aponte para o QR Code do cupom. Ela continua aberta: passe um cupom atrás do outro e toque em **Concluir** no fim. O quadro encontra o código e vai até ele. Se ele não ler em alguns segundos, aparece o botão **Tirar foto**: a imagem congela no toque, e o NotaX lê a foto parada. Também dá para apontar para a **Chave de acesso**. Sem uso por 2 minutos, a câmera avisa e fecha sozinha. Caracteres em dúvida aparecem em vermelho: toque para corrigir. Qualquer outro também pode ser trocado, e a chave só é aceita quando a conta dela fecha |
 | **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP. Se o QR Code não ler, o NotaX procura a chave de acesso na mesma foto |
 | **Chave de acesso** | Fotografe os números, ou digite os 44 caracteres e escolha **Consultar**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita ali mesmo, sem sair do NotaX |
 

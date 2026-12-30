@@ -16,10 +16,10 @@ import PdfOptionsForm from './PdfOptionsForm.vue'
 const props = defineProps<{ document: DocumentDetail }>()
 type Layout = 'notax' | 'sefaz'
 const layouts: { id: Layout; label: string }[] = [
-  { id: 'notax', label: 'NotaX' },
   { id: 'sefaz', label: 'SEFAZ' },
+  { id: 'notax', label: 'NotaX' },
 ]
-const layout = ref<Layout>('notax')
+const layout = ref<Layout>('sefaz')
 const both = computed(() => props.document.model === '65' && props.document.items.length > 0)
 const canAdjust = computed(() => ['owner', 'admin'].includes(workspace.value?.role ?? ''))
 const adjust = useTemplateRef('adjust')

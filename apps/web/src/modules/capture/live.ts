@@ -69,6 +69,23 @@ export function createLive(now = Date.now) {
   }
 }
 
+/** Nitidez do meio da imagem. Só serve para comparar duas fotos da mesma cena. */
+export function sharpness(photo: ImageBitmap): number {
+  const side = 640, crop = Math.min(photo.width, photo.height) * 0.7
+  const c = document.createElement('canvas').getContext('2d', { willReadFrequently: true })!
+  c.canvas.width = c.canvas.height = side
+  c.drawImage(photo, (photo.width - crop) / 2, (photo.height - crop) / 2, crop, crop, 0, 0, side, side)
+  const { data } = c.getImageData(0, 0, side, side)
+  let sum = 0
+  for (let y = 1; y < side - 1; y++) {
+    for (let x = 1; x < side - 1; x++) {
+      const i = (y * side + x) * 4 + 1
+      sum += Math.abs(4 * data[i]! - data[i - 4]! - data[i + 4]! - data[i - side * 4]! - data[i + side * 4]!)
+    }
+  }
+  return sum / (side * side)
+}
+
 let context: CanvasRenderingContext2D | undefined
 export function look(frame: ImageBitmap): Scene {
   const scale = SIDE / Math.max(frame.width, frame.height)
