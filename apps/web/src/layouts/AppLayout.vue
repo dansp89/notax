@@ -100,6 +100,8 @@ watch(() => [route.fullPath, session.workspaceId], () => drawer.value?.close())
     <SaveBar />
     <PullToRefresh :disabled="hasChanges || keep.includes(String(route.name))" :refresh="refresh" />
 
+    <!-- A lista some antes de chegar à barra: nada aparece por baixo nem dos lados dela. -->
+    <div v-show="!keyboardOpen" aria-hidden="true" class="pointer-events-none fixed inset-x-0 bottom-0 z-10 h-[calc(var(--dock)+5.5rem)] bg-linear-to-t from-canvas from-[calc(var(--dock)+3.5rem)] to-transparent md:hidden print:hidden" />
     <nav v-show="!keyboardOpen" aria-label="Principal" class="fixed inset-x-3 bottom-(--dock) z-10 mx-auto flex max-w-md rounded-3xl border border-line bg-surface px-1.5 shadow-bar select-none md:hidden">
       <RouterLink
         v-for="t in tabs"

@@ -72,7 +72,7 @@ func TestLookupCompletesQRCode(t *testing.T) {
 
 	// Desligada por padrão: nada sai da instalação.
 	id := doc(c.expect(201, "", c.capture(ws, "qr_code", qrBase+k+"|2|1|1|"+hash)).body)["id"]
-	if d := c.document(ws, id).body; d["lookup"] != nil || d["pageUrl"] != nil || e.lookups(9) != 0 {
+	if d := c.document(ws, id).body; d["lookup"] != nil || d["pageUrl"] != "https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp?p="+k || e.lookups(9) != 0 {
 		t.Errorf("consulta sem autorização: %v", d["lookup"])
 	}
 	c.expect(422, "LOOKUP_DISABLED", c.do("POST", "/nfce/documents/"+id.(string)+"/retry", nil, "X-Workspace-Id", ws))
@@ -80,8 +80,7 @@ func TestLookupCompletesQRCode(t *testing.T) {
 	e.enableLookup()
 	e.pages.answer(sefazPage(t, k, 7), nil)
 	c.expect(200, "", c.do("PATCH", "/nfce/documents/"+id.(string), m{"version": 1, "totalAmount": "5.00", "reviewed": true}, "X-Workspace-Id", ws))
-	// A chave sozinha não basta; ler o QR Code de uma nota já salva agenda a consulta uma vez.
-	c.expect(200, "", c.capture(ws, "access_key", k))
+	// Ler o QR Code de uma nota já salva agenda a consulta uma vez.
 	for range 3 {
 		c.expect(200, "", c.capture(ws, "qr_code", qrBase+k+"|2|1|1|"+hash))
 	}
@@ -192,6 +191,52 @@ func TestLookupFailures(t *testing.T) {
 	c.expect(201, "", c.capture(ws, "qr_code", qrBase+k2+"|3|1"))
 	if e.lookups(20) != 1 || e.count(`SELECT count(*) FROM fiscal_documents WHERE data_source = 'sefaz'`) != 1 {
 		t.Error("nota não completada")
+	}
+}
+
+// A chave abre a mesma página do QR Code, sem o código da imagem.
+func TestLookupByKey(t *testing.T) {
+	e := setup(t)
+	c := e.register()
+	ws, k := c.workspace(), key("13", 7, "1")
+	const page = "https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp?p="
+	// Uma nota guardada com a consulta desligada é completada depois.
+	id := doc(c.expect(201, "", c.capture(ws, "access_key", k)).body)["id"]
+	retry := func(id any) { c.expect(200, "", c.in(ws, "POST", "/nfce/documents/"+id.(string)+"/retry", nil)) }
+	if e.lookups(9) != 0 {
+		t.Error("consultou com a busca desligada")
+	}
+	e.enableLookup()
+	e.pages.answer(sefazPage(t, k, 7), nil)
+	retry(id)
+	if n := e.lookups(9); n != 1 || e.pages.calls[0] != page+k {
+		t.Errorf("%d tarefas, %v", n, e.pages.calls)
+	}
+	if d := c.document(ws, id).body; d["dataSource"] != "sefaz" || len(d["items"].([]any)) != 2 || d["totalAmount"] != "1221.78" || d["pageUrl"] != page+k {
+		t.Errorf("%v", d)
+	}
+
+	// Com a busca ligada, basta capturar. Uma chave que não existe falha logo.
+	k2 := key("13", 8, "1")
+	e.pages.answer([]byte("<p>Nota não encontrada</p>"), nil)
+	id = doc(c.expect(201, "", c.capture(ws, "access_key", k2)).body)["id"]
+	if n := e.lookups(20); n != 3 {
+		t.Errorf("%d tentativas", n)
+	}
+	if l := c.document(ws, id).body["lookup"].(m); l["status"] != "failed" || l["error"] != "UNEXPECTED_PAGE" {
+		t.Errorf("%v", l)
+	}
+	// O QR Code lido depois vale mais, e a chave não o substitui.
+	e.pages.answer(sefazPage(t, key("13", 9, "1"), 9), nil)
+	c.expect(200, "", c.capture(ws, "qr_code", qrBase+k2+"|3|1"))
+	e.lookups(9)
+	e.pages.answer(sefazPage(t, k2, 8), nil)
+	c.expect(200, "", c.capture(ws, "access_key", k2))
+	if e.lookups(9); e.pages.calls[len(e.pages.calls)-1] != page+k2+"%7C3%7C1" {
+		t.Errorf("%v", e.pages.calls)
+	}
+	if d := c.document(ws, id).body; d["dataSource"] != "sefaz" {
+		t.Errorf("%v", d)
 	}
 }
 

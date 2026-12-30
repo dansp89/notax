@@ -208,7 +208,7 @@ func (s *Service) register(ctx context.Context, tx pgx.Tx, a Actor, id documents
 }
 
 // identify obtém os dados da chave ou do QR Code, sem consultar a SEFAZ. params
-// é o que permite a consulta posterior; a chave sozinha não basta.
+// é o que permite a consulta posterior: o conteúdo do QR Code ou, sem ele, a chave.
 func identify(in CaptureInput, ufs []string) (id documents.Identification, source map[string]any, params string, err error) {
 	var key domain.AccessKey
 	id = documents.Identification{Source: in.Type}
@@ -222,7 +222,7 @@ func identify(in CaptureInput, ufs []string) (id documents.Identification, sourc
 		if _, err := adapterFor(k, ufs); err != nil {
 			return id, nil, "", err
 		}
-		key = k
+		key, params = k, string(k)
 	case documents.SourceQRCode:
 		q, err := domain.ParseQRCode(in.Value)
 		if err != nil {
@@ -488,7 +488,7 @@ func (s *Service) searching(ctx context.Context, a Actor, search func(ctx contex
 type Detail struct {
 	documents.Detail
 	LookupURL *string           `json:"lookupUrl"` // página oficial para conferência manual
-	PageURL   *string           `json:"pageUrl"`   // a própria nota na SEFAZ; exige o QR Code
+	PageURL   *string           `json:"pageUrl"`   // a própria nota na SEFAZ, pelo QR Code lido ou pela chave
 	Lookup    *documents.Lookup `json:"lookup"`    // nulo quando nunca houve consulta
 }
 
@@ -514,8 +514,14 @@ func detail(ctx context.Context, tx pgx.Tx, ws, id identity.ID) (out Detail, err
 	if adapter, ok := uf.For(out.UF); ok && out.Model == domain.Model {
 		page := adapter.LookupPage()
 		out.LookupURL = &page
+		var params string
 		if out.Lookup != nil {
-			direct := adapter.QRCodePage(out.Lookup.Params)
+			params = out.Lookup.Params
+		} else if out.AccessKey != nil {
+			params = *out.AccessKey
+		}
+		if params != "" {
+			direct := adapter.QRCodePage(params)
 			out.PageURL = &direct
 		}
 	}

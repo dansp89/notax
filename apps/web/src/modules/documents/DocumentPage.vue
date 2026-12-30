@@ -91,7 +91,7 @@ async function remove() {
 
 const lookupErrors: Record<string, string> = {
   UNAVAILABLE: 'O site da SEFAZ não respondeu.',
-  UNEXPECTED_PAGE: 'A SEFAZ não mostrou esta nota. Ela pode ainda não estar disponível.',
+  UNEXPECTED_PAGE: 'A SEFAZ não mostrou esta nota. Confira a chave; se a compra for recente, tente mais tarde.',
   MISMATCH: 'A SEFAZ mostrou dados que não correspondem a esta chave, e eles não foram gravados.',
   DISABLED: 'A consulta à SEFAZ foi desligada.',
 }
@@ -125,14 +125,14 @@ const lookupErrors: Record<string, string> = {
       <UiAlert v-else-if="!complete" tone="warning">
         <p v-if="doc.lookup?.error">{{ lookupErrors[doc.lookup.error] }}</p>
         <p v-else>
-          Esta nota foi identificada, mas {{ doc.dataSource === 'qr_code' ? 'o QR Code' : 'a chave de acesso' }} não informa os itens. Leia o QR Code do cupom ou consulte a chave na SEFAZ para completá-la.
+          Esta nota foi identificada, mas {{ doc.dataSource === 'qr_code' ? 'o QR Code' : 'a chave de acesso' }} não informa os itens. Busque na SEFAZ para completá-la.
         </p>
-        <UiButton v-if="doc.lookup && canEdit" variant="secondary" class="mt-3" :busy="state.busy" @click="retry">Buscar de novo na SEFAZ</UiButton>
+        <SefazConsult v-if="consulting && doc.accessKey" class="mt-3" :access-key="doc.accessKey" @saved="consulted" @close="consulting = false" />
+        <div v-else-if="canEdit" class="actions mt-3">
+          <UiButton :busy="state.busy" @click="retry">{{ doc.lookup ? 'Buscar de novo' : 'Buscar na SEFAZ' }}</UiButton>
+          <UiButton v-if="doc.lookup && doc.accessKey" variant="secondary" @click="consulting = true">Digitar código</UiButton>
+        </div>
         <p class="mt-2"><RouterLink :to="{ name: 'capture' }" class="py-1 font-medium text-brand underline">Capturar de outra forma</RouterLink></p>
-        <template v-if="canEdit && doc.accessKey">
-          <SefazConsult v-if="consulting" class="mt-3" :access-key="doc.accessKey" @saved="consulted" @close="consulting = false" />
-          <UiButton v-else :variant="doc.lookup ? 'secondary' : 'primary'" class="mt-3" @click="consulting = true">Trazer os itens da SEFAZ</UiButton>
-        </template>
       </UiAlert>
       <UiAlert v-else-if="doc.dataSource === 'xml' && doc.fiscalStatus === 'unknown'" tone="warning">Esta nota não traz um protocolo de autorização. A situação fiscal dela não está comprovada.</UiAlert>
       <UiAlert v-if="doc.warnings.includes('SEFAZ_NOTICE')" tone="warning">

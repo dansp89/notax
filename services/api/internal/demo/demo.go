@@ -241,7 +241,7 @@ func (k desk) key(n *note) identity.ID {
 	if k.err != nil {
 		return ""
 	}
-	res, err := k.notes.Capture(k.ctx, k.actor(), identity.New().String(), application.CaptureInput{Type: documents.SourceAccessKey, Value: n.key})
+	res, err := k.notes.CaptureDemo(k.ctx, k.actor(), ufs, application.CaptureInput{Type: documents.SourceAccessKey, Value: n.key}, nil)
 	k.check(err)
 	return res.Document.ID
 }
@@ -250,7 +250,7 @@ func (k desk) qr(n *note, l *application.DemoLookup) identity.ID {
 	if k.err != nil {
 		return ""
 	}
-	res, err := k.notes.CaptureDemo(k.ctx, k.actor(), ufs, n.qr(), l)
+	res, err := k.notes.CaptureDemo(k.ctx, k.actor(), ufs, application.CaptureInput{Type: documents.SourceQRCode, Value: n.qr()}, l)
 	k.check(err)
 	return res.Document.ID
 }

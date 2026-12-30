@@ -18,13 +18,13 @@ Status: **aprovada em 26/12/2026** · Etapas 1 a 6 implementadas; no mobile, o i
 |---|---|
 | `https://sistemas.sefaz.am.gov.br/nfceweb/formConsulta.do` | Ativo. Pede chave e código de imagem (captcha) |
 | `https://www.sefaz.am.gov.br/nfce/consulta` | Ativo. Redireciona para um formulário equivalente |
-| `https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp` | Ativo. É o endereço do QR Code. Com os parâmetros do código, mostra a nota inteira sem captcha (testado com um cupom real) |
+| `https://sistemas.sefaz.am.gov.br/nfceweb/consultarNFCe.jsp` | Ativo. É o endereço do QR Code. Com os parâmetros do código, ou só com a chave de acesso, mostra a nota inteira e não pede captcha (testado com um cupom real; só com a chave, em 30/12/2026) |
 | `https://nfce.sefaz.am.gov.br/` | Falha TLS sem certificado de cliente |
 
 ### Consequências
 
-1. **A chave digitada precisa de uma pessoa.** O sistema não contorna captcha: mostra a imagem da SEFAZ, a pessoa digita o código, e o servidor lê a nota na mesma sessão. Sem esse passo, a chave apenas identifica a nota.
-2. **O QR Code dá acesso à nota.** A página aberta por ele traz emitente, itens, total e protocolo. Não foi confirmado com a SEFAZ-AM se a consulta automatizada é permitida; por isso ela vem desligada.
+1. **O formulário fica como reserva.** Se a busca direta falhar, o sistema mostra a imagem da SEFAZ, a pessoa digita o código, e o servidor lê a nota na mesma sessão. O captcha não é resolvido nem contornado.
+2. **O QR Code ou a chave dão acesso à nota.** A página aberta por eles traz emitente, itens, total e protocolo. Não foi confirmado com a SEFAZ-AM se a consulta automatizada é permitida; por isso ela vem desligada.
 3. **O XML é a única origem completa assegurada no MVP.** O download público não existe. A empresa que recebeu a nota pode baixá-la na SEFAZ-AM, no DT-e, com certificado digital; não testado aqui por exigir login. Fora disso, o XML vem do emitente.
 
 O adaptador do AM valida e interpreta o QR Code sem rede. A consulta é uma etapa separada, ligada por quem administra a instalação (`nfce.sefaz_lookup`).
@@ -299,7 +299,7 @@ A especificação exige estas funções, mas não lista suas rotas:
 ## 18. Decisões da consulta à SEFAZ-AM
 
 - **Separada da captura:** a nota é salva na hora, e a busca entra na fila na mesma transação. Uma fila própria evita que a lentidão da SEFAZ atrase os e-mails. São até 8 tentativas em cerca de 20 minutos; depois, a pessoa pode repetir.
-- **Automática só com QR Code:** pela chave, a SEFAZ exige um código de imagem, que a pessoa digita em Capturar. A sessão vale cinco minutos e um envio, e fica na memória da API. A nota passa pelas mesmas conferências da página do QR Code.
+- **Automática com QR Code ou chave:** a chave abre a mesma página. Como ela pode ter sido digitada errada, uma nota que a SEFAZ não mostra falha em 3 tentativas, cerca de 30 segundos. O conteúdo de um QR Code já lido não é trocado pela chave. Se a busca falhar, resta o formulário, com o código da imagem digitado pela pessoa. A sessão vale cinco minutos e um envio, e fica na memória da API. A nota passa pelas mesmas conferências da página do QR Code.
 - **Uma consulta por nota:** ler de novo o QR Code de uma nota completa não gera outra.
 - **Sem XML na interface:** a contabilidade não o usa. As telas não o pedem nem o mostram, e o ZIP não o traz. Uma nota conta como completa quando tem os dados, venham da SEFAZ ou de um arquivo. A API ainda importa XML, e a busca de NF-e depende dele.
 - **Lote de fotos:** lidas no aparelho, uma por vez. Uma falha não interrompe as demais, e o limite de capturas por minuto só faz o lote esperar.

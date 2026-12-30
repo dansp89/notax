@@ -16,9 +16,9 @@ type DemoLookup struct {
 	Failure string
 }
 
-// CaptureDemo lê um QR Code como Capture, mas sem fila nem rede: nada chega à SEFAZ.
-func (s *Service) CaptureDemo(ctx context.Context, a Actor, ufs []string, qr string, l *DemoLookup) (Result, error) {
-	id, source, params, err := identify(CaptureInput{Type: documents.SourceQRCode, Value: qr}, ufs)
+// CaptureDemo captura uma nota como Capture, mas sem fila nem rede: nada chega à SEFAZ.
+func (s *Service) CaptureDemo(ctx context.Context, a Actor, ufs []string, in CaptureInput, l *DemoLookup) (Result, error) {
+	id, source, params, err := identify(in, ufs)
 	if err != nil {
 		return Result{}, err
 	}

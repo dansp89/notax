@@ -725,7 +725,7 @@ export interface paths {
         put?: never;
         /**
          * Repetir a consulta à SEFAZ
-         * @description Só tem efeito em notas cujo QR Code foi lido e que ainda não foram completadas. A resposta não espera a consulta;
+         * @description Só tem efeito em notas que ainda não foram completadas. Usa o QR Code lido ou, sem ele, a chave. A resposta não espera a consulta;
          *     acompanhe `lookup.status`. Exige a configuração global `nfce.sefaz_lookup`.
          */
         post: operations["retryNfceLookup"];
@@ -1948,7 +1948,7 @@ export interface components {
              */
             totalAmount: string | null;
             /**
-             * @description Origem dos dados. `sefaz` é a página oficial aberta pelo QR Code.
+             * @description Origem dos dados. `sefaz` é a página oficial
              * @enum {string}
              */
             dataSource: "access_key" | "qr_code" | "sefaz" | "xml";
@@ -2006,7 +2006,7 @@ export interface components {
             payments: components["schemas"]["DocumentPayment"][];
             /** @description Página oficial para conferência manual. */
             lookupUrl: string | null;
-            /** @description Endereço que abre a própria nota na SEFAZ. Nulo quando o QR Code não foi lido. */
+            /** @description Endereço que abre a própria nota na SEFAZ */
             pageUrl: string | null;
             /** @description Consulta à página oficial. Nulo quando nunca houve. */
             lookup: components["schemas"]["DocumentLookup"] | null;

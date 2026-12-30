@@ -37,24 +37,29 @@ type PendingLookup struct {
 
 // RequestLookup informa se uma nova consulta deve ser agendada. Uma consulta em
 // andamento não é repetida, salvo se tiver ficado para trás. Um arquivo importado ainda é
-// consultado enquanto lhe faltar a assinatura conferida ou a autorização.
+// consultado enquanto lhe faltar a assinatura conferida ou a autorização. A chave
+// sozinha não troca o conteúdo de um QR Code já lido, que é mais completo.
 func RequestLookup(ctx context.Context, tx pgx.Tx, ws, user, documentID identity.ID, params string) (bool, error) {
 	tag, err := tx.Exec(ctx, `
 		INSERT INTO fiscal_lookups (id, document_id, workspace_id, params, status, requested_by)
 		SELECT $5, id, workspace_id, $3, 'pending', $4 FROM fiscal_documents
 		WHERE workspace_id = $1 AND id = $2 AND (data_source IN ('access_key', 'qr_code')
 		       OR (data_source = 'xml' AND (NOT signature_verified OR fiscal_status = 'unknown')))
-		ON CONFLICT (document_id) DO UPDATE SET params = EXCLUDED.params, status = 'pending', attempts = 0, error = NULL,
-		       requested_by = EXCLUDED.requested_by, requested_at = now(), finished_at = NULL
+		ON CONFLICT (document_id) DO UPDATE SET status = 'pending', attempts = 0, error = NULL,
+		       requested_by = EXCLUDED.requested_by, requested_at = now(), finished_at = NULL,
+		       params = CASE WHEN EXCLUDED.params LIKE '%|%' THEN EXCLUDED.params ELSE fiscal_lookups.params END
 		WHERE fiscal_lookups.status <> 'pending' OR fiscal_lookups.requested_at < now() - interval '1 hour'`,
 		ws, documentID, params, user, identity.New())
 	return tag.RowsAffected() == 1, err
 }
 
-// RetryLookup repete a consulta com os dados do QR Code já lido.
+// RetryLookup repete a consulta com os dados do QR Code já lido ou, sem ele, com a chave.
 func RetryLookup(ctx context.Context, tx pgx.Tx, ws, user, documentID identity.ID) (scheduled bool, err error) {
 	var params string
-	err = tx.QueryRow(ctx, `SELECT params FROM fiscal_lookups WHERE workspace_id = $1 AND document_id = $2`, ws, documentID).Scan(&params)
+	err = tx.QueryRow(ctx, `
+		SELECT COALESCE(l.params, d.access_key) FROM fiscal_documents d
+		LEFT JOIN fiscal_lookups l ON l.workspace_id = d.workspace_id AND l.document_id = d.id
+		WHERE d.workspace_id = $1 AND d.id = $2`, ws, documentID).Scan(&params)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}

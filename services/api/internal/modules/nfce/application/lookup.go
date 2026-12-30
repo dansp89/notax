@@ -23,6 +23,8 @@ import (
 const (
 	jobLookup         = "nfce.lookup"
 	maxLookupAttempts = 8 // o mesmo da fila: cerca de 20 minutos
+	// Uma chave digitada pode estar errada: a pessoa precisa saber logo que a nota não existe.
+	maxKeyAttempts = 3 // cerca de 30 segundos
 
 	lookupUnavailable = "UNAVAILABLE"
 	lookupUnexpected  = "UNEXPECTED_PAGE"
@@ -59,7 +61,7 @@ func requestLookup(ctx context.Context, tx pgx.Tx, a Actor, docID identity.ID, p
 	return jobs.Enqueue(ctx, tx, jobLookup, lookupPayload{a.WorkspaceID, docID})
 }
 
-// Retry repete a consulta de uma nota cujo QR Code já foi lido.
+// Retry consulta de novo uma nota incompleta, pelo QR Code já lido ou pela chave.
 func (s *Service) Retry(ctx context.Context, a Actor, id identity.ID) (Detail, error) {
 	if _, err := s.authorize(ctx, a, authorization.DocumentsCapture); err != nil {
 		return Detail{}, err
@@ -166,7 +168,11 @@ func (s *Service) applyPage(ctx context.Context, ws, docID identity.ID, p docume
 
 // lookupAgain deixa a fila repetir mais tarde, até o limite de tentativas.
 func (s *Service) lookupAgain(ctx context.Context, ws, docID identity.ID, p documents.PendingLookup, code string, cause error) error {
-	if p.Attempts < maxLookupAttempts {
+	limit := maxLookupAttempts
+	if code == lookupUnexpected && p.Params == p.AccessKey {
+		limit = maxKeyAttempts
+	}
+	if p.Attempts < limit {
 		return cause
 	}
 	return s.failLookup(ctx, ws, docID, p, code)

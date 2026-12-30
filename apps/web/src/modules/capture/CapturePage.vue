@@ -48,8 +48,6 @@ const messages = { created: 'Nota capturada.', completed: 'Nota já conhecida, a
 
 const method = ref<Method>('qr')
 const key = ref('')
-/** Chave em consulta na SEFAZ. Vazia quando não há nenhuma. */
-const consulting = ref('')
 const entries = ref<Entry[]>([])
 /** As falhas primeiro: em um lote grande, são elas que pedem atenção. */
 const listed = computed(() => [...entries.value].sort((a, b) => Number(b.failed) - Number(a.failed)))
@@ -62,7 +60,7 @@ let next = 0
 const filming = ref(false)
 const service = ref('')
 onMounted(async () => (service.value = await photoReaderName()))
-/** Chaves lidas nesta visita que ainda esperam o código da imagem da SEFAZ. */
+/** Chaves lidas nesta visita: se a busca direta falhar, a consulta com o código da imagem abre sozinha. */
 const waiting = new Set<string>()
 const lookupMessages = { pending: 'Buscando os dados na SEFAZ…', done: 'Dados recebidos da SEFAZ.', failed: 'A SEFAZ não devolveu os dados.' }
 const gone = new AbortController()
@@ -178,20 +176,14 @@ const finishDraft = (e: Entry) =>
     if (await receiveReading('key', value)) entries.value = entries.value.filter((x) => x.id !== e.id)
   })
 
-/** A chave fotografada já segue para a consulta: falta só o código da imagem. */
+/** A chave fotografada já segue para a busca. */
 function useKey(reading: Reading) {
-  if (!isSure(reading)) return edit(reading, consultKey)
-  consultKey(reading.key)
+  if (!isSure(reading)) return edit(reading, captureKey)
+  return captureKey(reading.key)
 }
-function consultKey(value: string) {
-  key.value = groupKey(value)
-  consulting.value = key.value
-}
-
-function consulted(result: CaptureResult) {
-  show(result)
-  if (key.value.trim() === consulting.value) key.value = ''
-  consulting.value = ''
+function captureKey(value: string) {
+  key.value = groupKey(value) // continua no campo se o envio falhar
+  return capture('access_key', key.value)
 }
 
 function completed(entry: Entry, { document }: CaptureResult) {
@@ -216,7 +208,7 @@ function askNext() {
 }
 watch([filming, progress], askNext)
 
-const canComplete = ({ detail }: Entry) => !!detail?.accessKey && !['xml', 'sefaz'].includes(detail.dataSource) && detail.lookup?.status !== 'pending'
+const canComplete = ({ detail }: Entry) => !!detail?.accessKey && !['xml', 'sefaz'].includes(detail.dataSource) && detail.lookup?.status === 'failed'
 
 /** Quem cancela uma consulta não quer ver a próxima: os botões continuam na lista. */
 function cancelConsult(entry: Entry) {
@@ -352,13 +344,11 @@ async function queueFiles(selected: File[]) {
             autocapitalize="characters"
             spellcheck="false"
             maxlength="60"
-            hint="Ou digite os 44 caracteres impressos perto do QR Code. Consultar traz os itens da SEFAZ; Capturar guarda só a identificação."
+            hint="Ou digite os 44 caracteres impressos perto do QR Code. Os itens e os valores vêm da SEFAZ."
           />
-          <div v-if="!consulting" class="actions">
-            <UiButton type="button" :busy="state.busy" :disabled="!key.trim()" @click="consulting = key.trim()">Consultar</UiButton>
-            <UiButton type="button" variant="secondary" :busy="state.busy" :disabled="!key.trim()" @click="capture('access_key', key)">Capturar</UiButton>
+          <div class="actions">
+            <UiButton type="button" :busy="state.busy" :disabled="!key.trim()" @click="capture('access_key', key)">Buscar nota</UiButton>
           </div>
-          <SefazConsult v-if="consulting" :key="consulting" :access-key="consulting" @saved="consulted" @close="consulting = ''" />
         </div>
       </UiCard>
       <ModalDialog ref="editor" label="Conferir a chave" keep>

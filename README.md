@@ -152,7 +152,7 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
    docker exec $(docker ps -qf label=notax.service=api) /server setup-code
    ```
 
-2. Em **Instalação → Notas → Captura**, ligue a busca dos dados na SEFAZ. **Ela vem desligada**, e sem ela o QR Code apenas identifica a nota, sem itens nem valores.
+2. Em **Instalação → Notas → Captura**, ligue a busca dos dados na SEFAZ. **Ela vem desligada**, e sem ela a captura apenas identifica a nota, sem itens nem valores.
 3. Em **Instalação → E-mail**, configure o servidor SMTP e use os botões de teste. Sem isso, o contador não recebe o código de acesso.
 4. Em **Instalação → Acesso**, decida se a tela de entrada mostra "Criar conta", "Esqueci a senha" e, no aplicativo, o endereço do servidor.
 5. Em **Workspaces**, ajuste o nome e o logotipo, e convide as pessoas.
@@ -165,9 +165,9 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 |---|---|
 | **Câmera** | Abre em tela cheia, com lanterna e zoom quando o aparelho tem. Aponte para o QR Code do cupom. Ela continua aberta: passe um cupom atrás do outro e toque em **Concluir** no fim. O quadro encontra o código e vai até ele. Se ele não ler em alguns segundos, aparece o botão **Tirar foto**: a imagem congela no toque, e o NotaX lê a foto parada. Também dá para apontar para a **Chave de acesso**. Sem uso por 2 minutos, a câmera avisa e fecha sozinha. Caracteres em dúvida aparecem em vermelho: toque para corrigir. Qualquer outro também pode ser trocado, e a chave só é aceita quando a conta dela fecha |
 | **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP. Se o QR Code não ler, o NotaX procura a chave de acesso na mesma foto |
-| **Chave de acesso** | Fotografe os números, ou digite os 44 caracteres e escolha **Consultar**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita ali mesmo, sem sair do NotaX |
+| **Chave de acesso** | Fotografe os números, ou digite os 44 caracteres e escolha **Buscar nota**. Os itens e os valores vêm sozinhos, como no QR Code. Se a SEFAZ não mostrar a nota, dá para consultar com o código da imagem dela, sem sair do NotaX |
 
-Pelo QR Code, os dados chegam em segundo plano, uma nota por vez. Em um lote de fotos, uma falha não interrompe as demais, e as fotos com problema ficam no topo da lista. O limite inicial é de 120 capturas por minuto; acima disso, o lote espera e continua.
+Os dados da SEFAZ chegam em segundo plano, uma nota por vez. Em um lote de fotos, uma falha não interrompe as demais, e as fotos com problema ficam no topo da lista. O limite inicial é de 120 capturas por minuto; acima disso, o lote espera e continua.
 
 ### 2. Conferir
 
@@ -495,7 +495,6 @@ Os cupons podem conter dados pessoais. Quem instala o NotaX responde por eles, i
 ## Limitações
 
 - Só NFC-e do Amazonas. A NF-e entra apenas pela busca automática com certificado digital.
-- Pela chave digitada, a SEFAZ-AM exige o código da imagem. O NotaX não contorna essa verificação.
 - A consulta depende do site da SEFAZ-AM, que pode mudar ou ficar fora do ar. As condições de uso automatizado ainda não foram confirmadas com o órgão.
 - Itens e valores não são lidos da foto: ela serve para achar o QR Code ou a chave de acesso, e um dos dois precisa estar legível.
 

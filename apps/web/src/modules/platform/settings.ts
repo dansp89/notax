@@ -7,7 +7,7 @@ export const labels: Record<string, string> = {
   'auth.invite_days': 'Validade dos convites e do primeiro acesso (dias)',
   'auth.password_reset_minutes': 'Validade do link de senha (minutos)',
   'auth.email_verification_minutes': 'Validade da confirmação de e-mail (minutos)',
-  'nfce.sefaz_lookup': 'Buscar na SEFAZ os dados das notas capturadas por QR Code',
+  'nfce.sefaz_lookup': 'Buscar na SEFAZ os dados das notas capturadas',
   'nfe.distribution': 'Permitir a busca automática de NF-e com certificado digital',
   'retention.finished_jobs_days': 'Guardar tarefas concluídas (dias)',
   'retention.idempotency_hours': 'Guardar chaves de repetição (horas)',

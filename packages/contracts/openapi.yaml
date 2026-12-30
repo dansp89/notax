@@ -882,7 +882,7 @@ paths:
       tags: [NFC-e]
       summary: Repetir a consulta à SEFAZ
       description: |
-        Só tem efeito em notas cujo QR Code foi lido e que ainda não foram completadas. A resposta não espera a consulta;
+        Só tem efeito em notas que ainda não foram completadas. Usa o QR Code lido ou, sem ele, a chave. A resposta não espera a consulta;
         acompanhe `lookup.status`. Exige a configuração global `nfce.sefaz_lookup`.
       operationId: retryNfceLookup
       parameters:
@@ -2157,7 +2157,7 @@ components:
         issueDate: { type: [string, 'null'], format: date, description: Data local escrita na nota. }
         competence: { type: string, examples: ['2026-12'] }
         totalAmount: { type: [string, 'null'], description: Decimal exato, examples: ['10.50'] }
-        dataSource: { type: string, enum: [access_key, qr_code, sefaz, xml], description: Origem dos dados. `sefaz` é a página oficial aberta pelo QR Code. }
+        dataSource: { type: string, enum: [access_key, qr_code, sefaz, xml], description: Origem dos dados. `sefaz` é a página oficial, aberta pelo QR Code ou pela chave. }
         processingStatus: { type: string, enum: [identified, retrieved, reviewed, failed] }
         fiscalStatus:
           type: string
@@ -2192,7 +2192,7 @@ components:
             items: { type: array, items: { $ref: '#/components/schemas/DocumentItem' } }
             payments: { type: array, items: { $ref: '#/components/schemas/DocumentPayment' } }
             lookupUrl: { type: [string, 'null'], description: Página oficial para conferência manual. }
-            pageUrl: { type: [string, 'null'], description: Endereço que abre a própria nota na SEFAZ. Nulo quando o QR Code não foi lido. }
+            pageUrl: { type: [string, 'null'], description: Endereço que abre a própria nota na SEFAZ, pelo QR Code lido ou pela chave. Nulo fora da NFC-e. }
             lookup:
               description: Consulta à página oficial. Nulo quando nunca houve.
               oneOf:

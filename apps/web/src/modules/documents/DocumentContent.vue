@@ -105,7 +105,7 @@ function copyKey() {
             <span v-if="copied" class="my-1 inline-block rounded-md bg-success-strong px-2 py-0.5 font-medium text-white">Chave copiada</span>
             <span v-else-if="copied === false" class="text-danger">Não foi possível copiar. Selecione a chave acima.</span>
           </p>
-          <SefazLink v-if="document.pageUrl || document.dataSource === 'xml'" :document="document" />
+          <SefazLink v-if="document.pageUrl" :href="document.pageUrl" />
         </dd>
       </template>
     </dl>
