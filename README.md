@@ -86,15 +86,25 @@ Todas as pessoas, lojas e notas das imagens são fictícias. Clique em uma image
     <td width="25%" valign="top" align="center"><b>Entrar</b><br>Acesso à conta<br><br><a href="docs/telas/celular-entrar.webp"><img src="docs/telas/celular-entrar.webp" alt="Tela de entrada no celular" width="200"></a></td>
     <td width="25%" valign="top" align="center"><b>Início</b><br>Total do mês e últimas notas<br><br><a href="docs/telas/celular-inicio.webp"><img src="docs/telas/celular-inicio.webp" alt="Tela inicial no celular" width="200"></a></td>
     <td width="25%" valign="top" align="center"><b>Capturar</b><br>Câmera, fotos ou chave<br><br><a href="docs/telas/celular-capturar.webp"><img src="docs/telas/celular-capturar.webp" alt="Tela de captura no celular" width="200"></a></td>
-    <td width="25%" valign="top" align="center"><b>Cupons</b><br>Busca e filtros<br><br><a href="docs/telas/celular-cupons.webp"><img src="docs/telas/celular-cupons.webp" alt="Lista de cupons no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Câmera</b><br>Acha o QR Code sozinha<br><br><a href="docs/telas/celular-camera.webp"><img src="docs/telas/celular-camera.webp" alt="Câmera em tela cheia com o QR Code de um cupom fictício enquadrado" width="200"></a></td>
   </tr>
   <tr>
-    <td width="25%" valign="top" align="center"><b>Nota</b><br>Itens e valores<br><br><a href="docs/telas/celular-nota.webp"><img src="docs/telas/celular-nota.webp" alt="Detalhes de uma nota no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Chave</b><br>Confira e corrija com um toque<br><br><a href="docs/telas/celular-chave.webp"><img src="docs/telas/celular-chave.webp" alt="Editor da chave de acesso no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Cupons</b><br>Busca e filtros<br><br><a href="docs/telas/celular-cupons.webp"><img src="docs/telas/celular-cupons.webp" alt="Lista de cupons no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Nota</b><br>Itens e valores<br><br><a href="docs/telas/celular-nota.webp"><img src="docs/telas/celular-nota.webp" alt="Itens de uma nota no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Detalhes</b><br>Dados e link da SEFAZ<br><br><a href="docs/telas/celular-detalhes.webp"><img src="docs/telas/celular-detalhes.webp" alt="Detalhes da nota com a chave de acesso e o link para a SEFAZ" width="200"></a></td>
+  </tr>
+  <tr>
+    <td width="25%" valign="top" align="center"><b>PDF</b><br>Zoom, giro e tela cheia<br><br><a href="docs/telas/celular-pdf.webp"><img src="docs/telas/celular-pdf.webp" alt="PDF da nota aberto no celular" width="200"></a></td>
     <td width="25%" valign="top" align="center"><b>Meses</b><br>Abertos e fechados<br><br><a href="docs/telas/celular-meses.webp"><img src="docs/telas/celular-meses.webp" alt="Lista de meses no celular" width="200"></a></td>
     <td width="25%" valign="top" align="center"><b>Fechamento</b><br>Totais e pendências<br><br><a href="docs/telas/celular-mes.webp"><img src="docs/telas/celular-mes.webp" alt="Resumo do mês no celular" width="200"></a></td>
-    <td width="25%" valign="top" align="center"><b>Contador</b><br>Pacote aberto pelo link<br><br><a href="docs/telas/celular-portal.webp"><img src="docs/telas/celular-portal.webp" alt="Portal do contador no celular" width="200"></a></td>
+    <td width="25%" valign="top" align="center"><b>Métricas</b><br>Valores por período<br><br><a href="docs/telas/celular-metricas.webp"><img src="docs/telas/celular-metricas.webp" alt="Métricas do ano no celular" width="200"></a></td>
   </tr>
 </table>
+
+### Portal do contador
+
+<p align="center">O contador abre o pacote do mês pelo link, com um código enviado ao e-mail dele<br><br><a href="docs/telas/celular-portal.webp"><img src="docs/telas/celular-portal.webp" alt="Portal do contador no celular, com os totais e as pendências do mês" width="240"></a></p>
 
 ### Tema escuro
 
