@@ -23,7 +23,7 @@ type Target = 'qr' | 'key'
 const props = defineProps<{ busy: boolean; service: string; send: (kind: Target, value: string) => Promise<boolean>; correct: (from: string, to: string) => Promise<boolean> }>()
 const active = defineModel<boolean>('active', { required: true })
 
-/** Tempo procurando o QR Code até sugerir a chave de acesso. */
+/** Tempo sem ler até oferecer a foto. Antes disso, ela só distrairia: a leitura é automática. */
 const PATIENCE = 6_000
 /** O aparelho lê de graça e quase sempre basta: o serviço só entra depois deste tempo sem leitura. */
 const LIVE_AFTER = { qr: 3_500, key: 1_500 }
@@ -215,7 +215,10 @@ async function start(first: Target) {
     return
   }
   since = Date.now()
-  watcher = setInterval(() => void watchLive(current), 500)
+  watcher = setInterval(() => {
+    struggling.value = Date.now() - since > PATIENCE
+    void watchLive(current)
+  }, 500)
   decoder?.close()
   const { read: decode } = (decoder = frameDecoder())
   while (current === run) {
@@ -230,7 +233,6 @@ async function start(first: Target) {
       // Quem trocou de alvo no meio da leitura não quer mais o resultado dela.
       if (!value) sequence.miss()
       else if (wanted === target.value && !shooting.value && !review.value) hit(wanted, value)
-      if (wanted === 'qr' && target.value === 'qr') struggling.value = Date.now() - since > PATIENCE
     }
     await new Promise((r) => setTimeout(r, 150))
   }
@@ -478,8 +480,8 @@ async function nextZoom() {
             <template v-else-if="sending">{{ service }} está lendo a imagem. Segure firme…</template>
             <template v-else-if="shooting">Lendo a foto…</template>
             <template v-else-if="target === 'key' && place">Chave encontrada. Segure firme…</template>
+            <template v-else-if="struggling">Não leu? Afaste um pouco, toque na imagem para focar ou tire uma foto.</template>
             <template v-else-if="target === 'key'">Deixe os 44 números inteiros na tela. A leitura é automática.</template>
-            <template v-else-if="struggling">Não está lendo? Afaste um pouco o celular e toque na imagem para focar, ou tire uma foto.</template>
             <template v-else>Aponte para o QR Code do cupom.</template>
           </p>
           <button v-if="last" type="button" class="max-w-md cursor-pointer rounded-2xl bg-white px-4 py-2 text-center font-mono text-sm text-black active:scale-[.98] focus-visible:outline-2 focus-visible:outline-brand" :aria-label="`Corrigir a chave ${groupKey(last)}`" @click="review = { key: last, doubts: [], saved: true }">
@@ -499,10 +501,11 @@ async function nextZoom() {
               {{ t.label }}
             </button>
           </div>
-          <div class="grid w-full max-w-sm grid-cols-3 items-center justify-items-center">
+          <div class="grid min-h-12 w-full max-w-sm grid-cols-[1fr_auto_1fr] items-center justify-items-center">
             <button v-if="torch !== null" type="button" class="camera-button" :class="torch && 'camera-button-on'" :aria-pressed="torch" aria-label="Lanterna" @click="toggleTorch"><AppIcon name="torch" /></button>
             <span v-else />
-            <button type="button" class="camera-shutter" :disabled="shooting" :aria-busy="shooting" aria-label="Tirar foto" @click="shoot"><AppIcon name="camera" :class="shooting && 'animate-pulse'" /></button>
+            <button v-if="struggling || shooting" type="button" class="camera-button camera-button-on gap-2 pr-5 pl-4" :disabled="shooting" :aria-busy="shooting" @click="shoot"><AppIcon name="camera" :class="shooting && 'animate-pulse'" />Tirar foto</button>
+            <span v-else />
             <button v-if="zooms.length > 1" type="button" class="camera-button" :class="zoom > 1 && 'camera-button-on'" :aria-label="`Zoom ${zoom} vezes`" @click="nextZoom">{{ zoom }}×</button>
           </div>
         </div>
