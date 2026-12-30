@@ -15,8 +15,8 @@ import (
 )
 
 const (
-	timeout     = 30 * time.Second // de cada pedido
-	total       = 50 * time.Second // das duas tentativas, abaixo do prazo do aplicativo
+	timeout     = 20 * time.Second // de cada pedido
+	total       = 30 * time.Second // das duas tentativas: a pessoa está esperando
 	maxResponse = 1 << 20
 	maxTokens   = 4096 // inclui o raciocínio do modelo
 )

@@ -1,4 +1,5 @@
 import { placeOf, type Found, type Point } from './frame'
+import type { QrAnswer } from './qrWorker'
 import { repairQr, type Pixels } from './repairQr'
 
 interface Detector {
@@ -33,13 +34,13 @@ function pixels(source: Source, limit: number): Pixels | null {
 }
 
 /** Usa o leitor do navegador ou, quando não existe, uma biblioteca carregada sob demanda. */
-async function decode(source: Source, limit = 1200): Promise<Found | null> {
+async function decode(source: Source): Promise<Found | null> {
   const detector = await (native ??= createNative())
   if (detector) {
     const code = (await detector.detect(source))[0]
     return code?.rawValue ? { value: code.rawValue, place: placeOf(code.cornerPoints ?? []) } : null
   }
-  const image = pixels(source, limit)
+  const image = pixels(source, 1200)
   if (!image) return null
   const code = await read(image)
   if (!code?.data) return null
@@ -67,14 +68,45 @@ async function decodeDamaged(source: Source, limits: number[]): Promise<string |
 }
 
 /** Lê uma foto. Se nenhum código for achado, procura um com a borda cortada. */
-export async function decodePhoto(photo: ImageBitmap): Promise<string | null> {
-  return (await decode(photo).catch(() => null))?.value ?? decodeDamaged(photo, [1200, 1600, 1000, 2000, 2600])
+export async function decodePhoto(photo: ImageBitmap, limits = [1200, 1600, 1000, 2000, 2600]): Promise<string | null> {
+  return (await decode(photo).catch(() => null))?.value ?? decodeDamaged(photo, limits)
 }
 
 /** Lê os quadros da câmera. O reparo é mais lento e roda só de vez em quando. */
 export function frameDecoder() {
   let frames = 0
-  // Um quadro sim, outro não em tamanho maior: acha também o código pequeno ou longe.
-  return async (video: HTMLVideoElement): Promise<Found> =>
-    (await decode(video, frames % 2 ? 1900 : 1200).catch(() => null)) ?? { value: ++frames % 4 === 0 ? await decodeDamaged(video, [1200]) : null }
+  let worker: Worker | undefined
+  let broken = false // sem o processo separado, ainda dá para ler na página
+  async function read(video: HTMLVideoElement): Promise<Found> {
+    const turn = frames++
+    const repair = turn % 4 === 3
+    const own = !!(await (native ??= createNative()))
+    // O leitor do aparelho já trabalha fora da página, mas não conserta códigos cortados.
+    if (own) {
+      const found = await decode(video).catch(() => null)
+      if (found || !repair) return found ?? { value: null }
+    }
+    if (broken || typeof OffscreenCanvas === 'undefined') {
+      return (own ? null : await decode(video).catch(() => null)) ?? { value: repair ? await decodeDamaged(video, [1200]) : null }
+    }
+    const { videoWidth, videoHeight } = video
+    if (!videoWidth) return { value: null }
+    // Um quadro sim, outro não em tamanho maior: acha também o código pequeno ou longe.
+    const scale = Math.min(1, (turn % 4 === 1 ? 1900 : 1200) / Math.max(videoWidth, videoHeight))
+    const frame = await createImageBitmap(video, { resizeWidth: Math.round(videoWidth * scale), resizeHeight: Math.round(videoHeight * scale), resizeQuality: 'medium' })
+    worker ??= new Worker(new URL('./qrWorker.ts', import.meta.url), { type: 'module' })
+    const { value, corners } = await ask(worker, frame, repair).catch((e) => {
+      broken = true
+      throw e
+    })
+    return { value, place: corners && placeOf(corners.map(({ x, y }) => ({ x: x / scale, y: y / scale }))) }
+  }
+  return { read, close: () => worker?.terminate() }
 }
+
+const ask = (worker: Worker, frame: ImageBitmap, repair: boolean) =>
+  new Promise<QrAnswer>((resolve, reject) => {
+    worker.onmessage = (e: MessageEvent<QrAnswer>) => resolve(e.data)
+    worker.onerror = () => reject(new Error('o leitor de QR Code não abriu'))
+    worker.postMessage({ frame, repair }, [frame])
+  })

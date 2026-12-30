@@ -57,7 +57,9 @@ func read(ctx context.Context, client *http.Client, s settings, photo []byte, li
 		return domain.Reading{}, err
 	}
 	first := parse(text).Reading()
-	if first.Key != "" || live { // com a câmera aberta, outro quadro vem em seguida
+	// Com a câmera aberta, outro quadro vem em seguida. Faltando pouco, corrigir na
+	// tela é mais rápido que esperar outra leitura.
+	if first.Key != "" || live || first.Draft != "" && len(first.Doubts) <= fewDoubts {
 		return first, nil
 	}
 	parts, err := enlarge(photo)
@@ -78,7 +80,10 @@ func read(ctx context.Context, client *http.Client, s settings, photo []byte, li
 	return second, nil
 }
 
-const partSide = 1600
+const (
+	partSide  = 1600
+	fewDoubts = 6
+)
 
 // enlarge corta a foto em três faixas que se sobrepõem, em tons de cinza.
 func enlarge(photo []byte) ([][]byte, error) {

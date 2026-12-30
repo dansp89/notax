@@ -4,9 +4,10 @@ import { keyRegion, type Found, type Word } from './frame'
 import { toGray } from './repairQr'
 import { findTurn, flatten } from './straighten'
 
-/** Lado maior da imagem lida em cada tentativa, e se ela é virada de cabeça para baixo. */
+/** Lado maior da imagem na primeira leitura. */
+const FIRST = 1600
+/** Lado maior da imagem lida em cada nova tentativa, e se ela é virada de cabeça para baixo. */
 const ATTEMPTS = [
-  [1600, 0],
   [1600, 180],
   [2400, 0],
   [2400, 180],
@@ -21,10 +22,12 @@ let reader: Promise<Worker> | undefined
 let using = 0
 let idle: ReturnType<typeof setTimeout> | undefined
 
-/** Lê a chave de acesso impressa. Tudo acontece no aparelho: a foto não é enviada. */
-export const readKey = (photo: ImageBitmap) => withReader(PATIENCE, async (worker) => {
+/** Insiste em uma foto que `seeKey` não leu, em outros tamanhos e virada, até acabar o tempo. Tudo acontece no aparelho: a foto não é enviada. */
+export const readKey = (photo: ImageBitmap, budget: number) => withReader(PATIENCE, async (worker) => {
+  const until = Date.now() + budget
   const turn = measure(photo)
   for (const [limit, flip] of ATTEMPTS) {
+    if (Date.now() > until) break
     const { data } = await worker.recognize(clean(draw(photo, limit, turn + flip)))
     const key = findKey(data.text)
     if (key) return key
@@ -38,14 +41,14 @@ export const readKey = (photo: ImageBitmap) => withReader(PATIENCE, async (worke
  */
 export const seeKey = (photo: ImageBitmap, patience = PATIENCE) => withReader(patience, async (worker): Promise<Found> => {
   const turn = measure(photo)
-  const context = draw(photo, ATTEMPTS[0][0], turn)
+  const context = draw(photo, FIRST, turn)
   const { width, height } = context.canvas
   const { data } = await worker.recognize(clean(context), {}, { text: true, blocks: true })
   const words: Word[] = data.blocks?.flatMap((b) => b.paragraphs.flatMap((p) => p.lines.flatMap((l) => l.words))) ?? []
   const region = keyRegion(words)
   if (!region) return { value: findKey(data.text) }
   // Desfaz o giro e a escala da imagem preparada para a leitura.
-  const scale = scaleOf(photo, ATTEMPTS[0][0]), back = (-turn * Math.PI) / 180
+  const scale = scaleOf(photo, FIRST), back = (-turn * Math.PI) / 180
   const x = (region.x0 + region.x1 - width) / 2, y = (region.y0 + region.y1 - height) / 2
   const { x0, y0, x1, y1 } = region
   const inside = words.filter(({ bbox: b }) => b.x0 >= x0 && b.x1 <= x1 && b.y0 >= y0 && b.y1 <= y1)

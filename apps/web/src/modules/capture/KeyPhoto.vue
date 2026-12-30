@@ -52,7 +52,7 @@ async function choose(event: Event) {
       <UiButton type="button" class="not-pointer-coarse:hidden" :busy="reading" :disabled="busy" @click="camera?.click()">Tirar foto</UiButton>
       <UiButton type="button" variant="secondary" :busy="reading" :disabled="busy" @click="gallery?.click()">Escolher foto</UiButton>
     </div>
-    <p class="text-sm text-muted" role="status">{{ sending ? 'O aparelho não conseguiu. Enviando a foto para leitura…' : reading ? 'Lendo a chave…' : `Enquadre os números da chave de acesso. ${service ? `Se o aparelho não conseguir ler, a foto é enviada a ${service}.` : 'A foto é lida no aparelho e não é enviada.'}` }}</p>
+    <p class="text-sm text-muted" role="status">{{ sending ? `${service} está lendo a foto…` : reading ? 'Lendo a chave…' : `Enquadre os números da chave de acesso. ${service ? `Se o aparelho não conseguir ler, a foto é enviada a ${service}.` : 'A foto é lida no aparelho e não é enviada.'}` }}</p>
     <input ref="camera" type="file" accept="image/*" capture="environment" class="hidden" aria-label="Foto da chave tirada agora" @change="choose" />
     <input ref="gallery" type="file" :accept="PHOTO_TYPES" class="hidden" aria-label="Foto da chave" @change="choose" />
   </div>

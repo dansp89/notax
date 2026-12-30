@@ -1,11 +1,14 @@
 import { api, ApiError } from '../../lib/api'
 import { once, one } from '../../lib/live'
 import type { Reading } from './findKey'
+import type { Found } from './frame'
 import { readKey, seeKey } from './readKey'
 
 /** Lado maior da foto enviada: os números continuam nítidos, e o envio é rápido. */
 const SIDE = 2600
-/** Com o serviço ligado, não vale esperar muito por um aparelho lento. */
+/** Tempo para o aparelho ler sozinho antes de pedir ajuda ao serviço. */
+const HEAD_START = 2_500
+/** Limite de cada etapa no aparelho: depois disso, corrigir à mão é mais rápido que esperar. */
 const LOCAL_PATIENCE = 12_000
 
 /** Nome do serviço que lê as fotos difíceis, ou vazio quando elas só são lidas no aparelho. */
@@ -15,26 +18,32 @@ export const photoReaderName = () =>
     .catch(() => '')
 
 /**
- * Lê a chave de uma foto. O aparelho tenta primeiro; se não conseguir e houver um
- * serviço configurado na instalação, a foto é enviada a ele. Sem uma chave certa,
- * devolve o que foi lido, para a pessoa completar.
+ * Lê a chave de uma foto. O aparelho começa; se ele demorar ou não conseguir, e houver
+ * um serviço configurado na instalação, os dois leem ao mesmo tempo e vale o primeiro.
+ * Sem uma chave certa, devolve o que foi lido, para a pessoa completar.
  */
 export async function keyFromPhoto(photo: ImageBitmap, onSend?: () => void): Promise<Reading | null> {
   const service = await photoReaderName()
-  const seen = await seeKey(photo, service ? LOCAL_PATIENCE : undefined).catch((e) => {
-    if (!service) throw e
-    return null
-  })
-  if (seen?.value) return sure(seen.value)
-  const rest = async () => sure(await readKey(photo)) ?? seen?.draft ?? null
-  if (!service) return rest()
+  const local = seeKey(photo, service ? LOCAL_PATIENCE : undefined)
+  const rest = async () => sure(await readKey(photo, LOCAL_PATIENCE))
+  if (!service) {
+    const seen = await local
+    return sure(seen.value) ?? (await rest()) ?? seen.draft ?? null
+  }
+  const quiet = local.catch((): Found => ({ value: null }))
+  const early = await Promise.race([quiet, new Promise<null>((r) => setTimeout(r, HEAD_START, null))])
+  if (early?.value) return sure(early.value)
   onSend?.()
+  const asked = askService(photo)
+  const won = quiet.then(({ value }) => sure(value) ?? new Promise<never>(() => {})) // sem a chave, espera o serviço
   try {
-    return await askService(photo)
+    return await Promise.race([won, asked])
   } catch (e) {
-    if (e instanceof ApiError && e.code === 'KEY_NOT_FOUND') return seen?.draft ?? null
-    // Sem o serviço, ainda restam as tentativas mais demoradas do aparelho.
-    const reading = await rest().catch(() => seen?.draft ?? null)
+    const { value, draft } = await quiet
+    if (value || draft) return sure(value) ?? draft!
+    if (e instanceof ApiError && e.code === 'KEY_NOT_FOUND') return null
+    // Sem o serviço, ainda resta insistir no aparelho.
+    const reading = await rest().catch(() => null)
     if (reading) return reading
     throw e
   }

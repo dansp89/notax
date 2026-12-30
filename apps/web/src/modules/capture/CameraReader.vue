@@ -10,6 +10,7 @@ import { decodePhoto, frameDecoder } from './decodeQr'
 import { groupKey, isKey, isSure, type Reading } from './findKey'
 import { onScreen, type Found, type Place } from './frame'
 import KeyEditor from './KeyEditor.vue'
+import { backLenses, mainLens, openLens, savedLens, saveLens, type Lens } from './lens'
 import { createLive, look } from './live'
 import { askService, keyFromPhoto } from './photoReader'
 import { seeKey } from './readKey'
@@ -42,7 +43,10 @@ const place = ref<Place>()
 const torch = ref<boolean | null>(null) // nulo: aparelho sem lanterna
 const zooms = ref<number[]>([])
 const zoom = ref(1)
+const lenses = ref<Lens[]>([])
 const live = ref(localStorage.getItem('notax:live') !== 'off')
+const switching = ref(false)
+const focus = ref<{ x: number; y: number }>() // onde a pessoa tocou
 const asking = ref(false)
 /** Chave aberta para conferir. A câmera espera. `saved` é a de uma nota que já foi guardada. */
 const review = ref<Reading & { saved?: boolean }>()
@@ -58,7 +62,11 @@ let stream: MediaStream | undefined
 let run = 0 // invalida leituras de uma sessão de câmera anterior
 let since = 0
 let hits = 0
+let refocus = false
+let canFocus = false
+let refocused: ReturnType<typeof setTimeout> | undefined
 let judge = createLive()
+let decoder: ReturnType<typeof frameDecoder> | undefined
 let watcher: ReturnType<typeof setInterval> | undefined
 
 function stop() {
@@ -66,6 +74,10 @@ function stop() {
   stream?.getTracks().forEach((t) => t.stop())
   stream = undefined
   clearInterval(watcher)
+  clearTimeout(refocused)
+  focus.value = undefined
+  decoder?.close()
+  decoder = undefined
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => {})
   if (dialog.value?.open) dialog.value.close()
   if (active.value) applyTheme() // devolve a cor da barra do aparelho
@@ -106,6 +118,76 @@ function follow(kind: Target, found?: Place) {
   lose = setTimeout(() => (place.value = undefined), kind === 'qr' ? 700 : 4_000)
 }
 
+/** Mostra a imagem de uma lente. Falso quando a câmera foi fechada durante a espera. */
+async function show(opened: MediaStream, current: number): Promise<boolean> {
+  if (current !== run) {
+    opened.getTracks().forEach((t) => t.stop())
+    return false
+  }
+  stream = opened
+  const track = opened.getVideoTracks()[0]
+  const can = (track?.getCapabilities?.() ?? {}) as { torch?: boolean; zoom?: { min: number; max: number }; focusMode?: string[] }
+  torch.value = can.torch ? false : null
+  zoom.value = 1
+  zooms.value = [1, 2, 3].filter((z) => can.zoom && z >= can.zoom.min && z <= can.zoom.max)
+  refocus = !!can.focusMode?.includes('continuous')
+  canFocus = !!can.focusMode?.includes('single-shot')
+  if (refocus) void adjust().catch(() => {})
+  video.value!.srcObject = opened
+  await video.value!.play()
+  return true
+}
+
+/** Toque para focar, como na câmera do celular. Depois, o foco volta a ser automático. */
+async function focusAt(e: MouseEvent) {
+  const v = video.value!
+  if (!canFocus || !v.videoWidth) return
+  const box = v.getBoundingClientRect(), x = e.clientX - box.left, y = e.clientY - box.top
+  focus.value = { x, y }
+  // Da tela para a imagem, que aparece ampliada e cortada nas sobras.
+  const scale = Math.max(box.width / v.videoWidth, box.height / v.videoHeight)
+  const point = { x: 0.5 + (x - box.width / 2) / scale / v.videoWidth, y: 0.5 + (y - box.height / 2) / scale / v.videoHeight }
+  clearTimeout(refocused)
+  await adjust({ focusMode: 'single-shot', pointsOfInterest: [point] }).catch(() => {})
+  refocused = setTimeout(() => {
+    focus.value = undefined
+    if (stream) void adjust().catch(() => {})
+  }, 3_000)
+}
+
+const lensInUse = () => stream?.getVideoTracks()[0]?.getSettings().deviceId ?? ''
+
+async function openBest(current: number): Promise<boolean> {
+  const saved = savedLens()
+  const opened = saved ? await openLens(saved).catch(() => openLens()) : await openLens()
+  if (!(await show(opened, current))) return false
+  // Os nomes das lentes só aparecem depois da permissão.
+  lenses.value = backLenses(await navigator.mediaDevices.enumerateDevices().catch(() => []))
+  const main = mainLens(lenses.value)
+  if (current !== run) return false
+  return saved || !main || main.deviceId === lensInUse() ? true : use(main.deviceId, current)
+}
+
+/** O Android só abre uma lente por vez. Se a nova falhar, volta a que o aparelho escolher. */
+async function use(id: string, current: number): Promise<boolean> {
+  stream?.getTracks().forEach((t) => t.stop())
+  return show(await openLens(id).catch(() => openLens()), current)
+}
+
+async function nextLens() {
+  const at = lenses.value.findIndex((l) => l.deviceId === lensInUse())
+  const next = lenses.value[(at + 1) % lenses.value.length]!
+  switching.value = true
+  try {
+    if (await use(next.deviceId, run)) saveLens(next.deviceId)
+  } catch {
+    stop()
+    error.value = 'Não foi possível abrir a câmera. Escolha uma foto do cupom.'
+  } finally {
+    switching.value = false
+  }
+}
+
 async function start(first: Target) {
   stop()
   const current = ++run
@@ -119,16 +201,7 @@ async function start(first: Target) {
   dialog.value?.showModal() // o botão voltar do Android fecha a janela aberta
   platform.themeChanged?.(true, '#000000')
   try {
-    const opened = await navigator.mediaDevices.getUserMedia({
-      video: { facingMode: 'environment', width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } },
-    })
-    if (current !== run) return opened.getTracks().forEach((t) => t.stop())
-    stream = opened
-    const can = (opened.getVideoTracks()[0]?.getCapabilities?.() ?? {}) as { torch?: boolean; zoom?: { min: number; max: number } }
-    if (can.torch) torch.value = false
-    zooms.value = [1, 2, 3].filter((z) => can.zoom && z >= can.zoom.min && z <= can.zoom.max)
-    video.value!.srcObject = opened
-    await video.value!.play()
+    if (!(await openBest(current))) return
     // No navegador do celular, esconde também a barra de endereço. Onde não existe, a janela já ocupa a página.
     if (!platform.native && matchMedia('(pointer: coarse)').matches) void screen.value?.requestFullscreen?.().catch(() => {})
   } catch (e) {
@@ -143,7 +216,8 @@ async function start(first: Target) {
   }
   since = Date.now()
   watcher = setInterval(() => void watchLive(current), 500)
-  const decode = frameDecoder()
+  decoder?.close()
+  const { read: decode } = (decoder = frameDecoder())
   while (current === run) {
     if (!shooting.value && !review.value) {
       const wanted = target.value
@@ -283,7 +357,7 @@ async function shoot() {
     const photo = await takePhoto()
     try {
       if (current !== run) return
-      const code = await decodePhoto(photo).catch(() => null)
+      const code = await decodePhoto(photo, [1200]).catch(() => null) // com a pessoa esperando, a chave vem antes dos outros reparos
       if (current !== run) return
       const reading = code ? null : (await keyFromPhoto(photo, () => (sending.value = true)))
       if (current !== run) return
@@ -355,8 +429,8 @@ async function scanWithDevice() {
 }
 
 /** Cada ajuste substitui o anterior: vão sempre juntos. */
-const adjust = () => {
-  const all = { ...(torch.value !== null && { torch: torch.value }), ...(zooms.value.length && { zoom: zoom.value }) }
+const adjust = (extra: object = {}) => {
+  const all = { ...(refocus && { focusMode: 'continuous' }), ...(torch.value !== null && { torch: torch.value }), ...(zooms.value.length && { zoom: zoom.value }), ...extra }
   return stream?.getVideoTracks()[0]?.applyConstraints({ advanced: [all as MediaTrackConstraintSet] }) ?? Promise.resolve()
 }
 
@@ -380,7 +454,8 @@ async function nextZoom() {
     </div>
     <dialog ref="dialog" aria-label="Câmera" class="m-0 h-dvh max-h-none w-screen max-w-none overflow-hidden bg-black text-white" @close="active && stop()">
       <div ref="screen" class="relative h-full w-full overflow-hidden bg-black">
-        <video ref="video" muted playsinline class="absolute inset-0 h-full w-full object-cover" />
+        <video ref="video" muted playsinline class="absolute inset-0 h-full w-full object-cover" @click="focusAt" />
+        <span v-if="focus" class="pointer-events-none absolute size-16 -translate-1/2 rounded-full border-2 border-white" :style="{ left: `${focus.x}px`, top: `${focus.y}px` }" aria-hidden="true" />
         <Viewfinder :wide="target === 'key'" :place="place" :done="flash" />
 
         <div class="absolute inset-x-0 top-0 flex items-center justify-between gap-3 px-4 pt-[calc(var(--safe-top)+0.75rem)]">
@@ -389,10 +464,12 @@ async function nextZoom() {
             <AppIcon v-else name="close" />
           </button>
           <p v-if="count" class="rounded-full px-3 py-1.5 text-sm font-medium transition-colors" :class="flash ? 'bg-success-strong' : 'bg-black/60'">{{ count === 1 ? '1 cupom lido' : `${count} cupons lidos` }}</p>
+          <div class="flex min-w-12 gap-2">
+          <button v-if="lenses.length > 1" type="button" class="camera-button" :disabled="switching" aria-label="Trocar a lente" title="Trocar a lente" @click="nextLens"><AppIcon name="rotate" /></button>
           <button v-if="service" type="button" class="camera-button gap-1.5 pr-4 pl-3" :class="live && 'camera-button-on'" :aria-pressed="live" :title="`Leitura ao vivo por ${service}`" aria-label="Leitura por IA ao vivo" @click="toggleLive">
             <AppIcon name="spark" :class="sending && 'animate-pulse'" />IA
           </button>
-          <span v-else class="size-12" />
+          </div>
         </div>
 
         <div class="absolute inset-x-0 bottom-0 grid grid-cols-1 justify-items-center gap-4 px-4 pb-[calc(var(--safe-bottom)+1.25rem)]">
@@ -402,7 +479,7 @@ async function nextZoom() {
             <template v-else-if="shooting">Lendo a foto…</template>
             <template v-else-if="target === 'key' && place">Chave encontrada. Segure firme…</template>
             <template v-else-if="target === 'key'">Deixe os 44 números inteiros na tela. A leitura é automática.</template>
-            <template v-else-if="struggling">O QR Code não está lendo? Tire uma foto ou aponte para a chave de acesso.</template>
+            <template v-else-if="struggling">Não está lendo? Afaste um pouco o celular e toque na imagem para focar, ou tire uma foto.</template>
             <template v-else>Aponte para o QR Code do cupom.</template>
           </p>
           <button v-if="last" type="button" class="max-w-md cursor-pointer rounded-2xl bg-white px-4 py-2 text-center font-mono text-sm text-black active:scale-[.98] focus-visible:outline-2 focus-visible:outline-brand" :aria-label="`Corrigir a chave ${groupKey(last)}`" @click="review = { key: last, doubts: [], saved: true }">
