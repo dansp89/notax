@@ -538,7 +538,7 @@ export interface paths {
         put?: never;
         /**
          * Ler a chave de acesso de uma foto
-         * @description Envia a foto ao serviço configurado na instalação e devolve só uma chave válida. A foto não é guardada pelo NotaX, e nenhuma nota é criada.
+         * @description Envia a foto ao serviço configurado na instalação e devolve uma chave válida ou, com `draft`, o que foi lido para a pessoa completar. A foto não é guardada pelo NotaX, e nenhuma nota é criada.
          */
         post: operations["readNfcePhoto"];
         delete?: never;
@@ -3654,7 +3654,12 @@ export interface operations {
     };
     readNfcePhoto: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Quadro da câmera ao vivo. Faz uma tentativa só e responde mais rápido. */
+                live?: boolean;
+                /** @description Aceita uma chave incompleta em `draft` quando nenhuma passa nas conferências. */
+                draft?: boolean;
+            };
             header: {
                 "X-Workspace-Id": components["parameters"]["WorkspaceId"];
             };
@@ -3675,7 +3680,12 @@ export interface operations {
                 };
                 content: {
                     "application/json": {
+                        /** @description Vazia quando só há um rascunho */
                         accessKey: string;
+                        /** @description Os 44 caracteres, com `?` nos ilegíveis */
+                        draft: string;
+                        /** @description Posições a conferir no papel, a partir de zero */
+                        doubts: number[];
                     };
                 };
             };

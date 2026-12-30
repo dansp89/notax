@@ -36,6 +36,9 @@ const paths = {
   external: 'M14 4h6v6M20 4l-9 9M18 14v6H4V6h6',
   download: 'M12 4v11M7 10l5 5 5-5M4 16v4h16v-4',
   upload: 'M12 16V5M7 10l5-5 5 5M4 16v4h16v-4',
+  torch: 'M13 3 5 14h6l-1 7 8-11h-6z',
+  spark: 'M10 5l1.8 5.2L17 12l-5.2 1.8L10 19l-1.8-5.2L3 12l5.2-1.8zM18.5 3v5M16 5.5h5',
+  camera: 'M4 8h4l1.5-3h5L16 8h4v11H4zM12 10a3.2 3.2 0 1 0 0 6.4 3.2 3.2 0 0 0 0-6.4z',
   server: 'M4 5h16v6H4zM4 13h16v6H4zM8 8h.01M8 16h.01',
 }
 export type IconName = keyof typeof paths

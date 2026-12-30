@@ -92,7 +92,7 @@ func TestPhotoReader(t *testing.T) {
 	if r := dev.expect(200, "", dev.do("POST", path+"/test", m{"reader": in(nil)})); r.str("model") != "gpt-6-luna" {
 		t.Errorf("%v", r.body)
 	}
-	if e.photo.url != "https://api.openai.com/v1/chat/completions" || e.photo.header.Get("Authorization") != "Bearer token-secreto" || e.photo.body["reasoning_effort"] != "low" {
+	if e.photo.url != "https://api.openai.com/v1/chat/completions" || e.photo.header.Get("Authorization") != "Bearer token-secreto" || e.photo.body["reasoning_effort"] != "medium" {
 		t.Errorf("%s %v", e.photo.url, e.photo.body["model"])
 	}
 	if n := e.count(`SELECT count(*) FROM photo_reader`); n != 0 {
@@ -141,7 +141,33 @@ func TestPhotoReader(t *testing.T) {
 		e.photo.text = text
 		c.expect(422, "KEY_NOT_FOUND", send(photoOf(t, 30)))
 	}
+	// A primeira resposta não basta: a segunda leva a foto e as partes ampliadas.
+	content := e.photo.body["messages"].([]any)[0].(m)["content"].([]any)
+	if len(content) != 5 {
+		t.Errorf("%d itens na segunda tentativa", len(content))
+	}
+	// Pontas apagadas e CNPJ mal lido: o resto do cupom completa.
+	e.photo.text = "CHAVE: ??26 1111 2228 3300 0181 6500 1000 0001 2311 2345 6782\nCNPJ: 11.222.333/0001-81\nEMISSAO: 21/11/2026\nSERIE: 001\nNUMERO: 000000123"
+	if r := c.expect(200, "", send(photoOf(t, 30))); r.str("accessKey") != sampleKey {
+		t.Errorf("%v", r.body)
+	}
+	if r := c.expect(200, "", c.sendTo("?draft=true", photoOf(t, 30), c.workspace())); r.str("accessKey") != sampleKey || !strings.Contains(r.raw(), `"doubts":[0,1,`) {
+		t.Errorf("%s", r.raw())
+	}
+	// Um caractere do código numérico ilegível: só vira rascunho para quem pede.
+	e.photo.text = "CHAVE: 1326 1111 2223 3300 0181 6500 1000 0001 2311 2?45 6782"
+	c.expect(422, "KEY_NOT_FOUND", send(photoOf(t, 30)))
+	if r := c.expect(200, "", c.sendTo("?draft=true", photoOf(t, 30), c.workspace())); r.str("accessKey") != "" || r.str("draft") != "1326111122233300018165001000000123112?456782" || !strings.Contains(r.raw(), `"doubts":[37]`) {
+		t.Errorf("%s", r.raw())
+	}
+	// Um quadro da câmera ao vivo faz um pedido só.
+	e.photo.text = "NADA"
 	calls := e.photo.calls
+	c.expect(422, "KEY_NOT_FOUND", c.sendTo("?live=true", photoOf(t, 30), c.workspace()))
+	if e.photo.calls != calls+1 {
+		t.Errorf("%d pedidos ao vivo", e.photo.calls-calls)
+	}
+	calls = e.photo.calls
 	c.expect(422, "INVALID_IMAGE", send([]byte("isto não é uma foto")))
 	c.expect(422, "INVALID_IMAGE", send(photoOf(t, 2700)))
 	c.expect(422, "INVALID_IMAGE", send(make([]byte, 5<<20)))
@@ -169,7 +195,11 @@ func TestPhotoReader(t *testing.T) {
 func (r response) raw() string { b, _ := json.Marshal(r.body); return string(b) }
 
 func (c *client) send(photo []byte, workspace string) response {
-	r := httptest.NewRequest("POST", "/api/v1/nfce/photo-reader", bytes.NewReader(photo))
+	return c.sendTo("", photo, workspace)
+}
+
+func (c *client) sendTo(query string, photo []byte, workspace string) response {
+	r := httptest.NewRequest("POST", "/api/v1/nfce/photo-reader"+query, bytes.NewReader(photo))
 	r.Header.Set("Authorization", "Bearer "+c.token)
 	r.Header.Set("X-Workspace-Id", workspace)
 	r.Header.Set("Content-Type", "image/jpeg")

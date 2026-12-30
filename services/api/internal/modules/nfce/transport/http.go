@@ -94,11 +94,12 @@ func Routes(s *application.Service, handle func(string, http.HandlerFunc), requi
 		if err != nil {
 			return apperr.New(apperr.KindInvalid, "UPLOAD_INTERRUPTED", "O envio foi interrompido. Tente novamente.")
 		}
-		key, err := s.ReadPhoto(r.Context(), photo)
+		q := r.URL.Query()
+		out, err := s.ReadPhoto(r.Context(), photo, q.Get("live") == "true", q.Get("draft") == "true")
 		if err != nil {
 			return err
 		}
-		return httpx.WriteJSON(w, http.StatusOK, map[string]string{"accessKey": string(key)})
+		return httpx.WriteJSON(w, http.StatusOK, map[string]any{"accessKey": out.Key, "draft": out.Draft, "doubts": append([]int{}, out.Doubts...)})
 	}))
 	handle("POST /nfce/captures/batch", scoped(func(w http.ResponseWriter, r *http.Request, a application.Actor) error {
 		var in struct {

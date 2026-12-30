@@ -33,13 +33,13 @@ function pixels(source: Source, limit: number): Pixels | null {
 }
 
 /** Usa o leitor do navegador ou, quando não existe, uma biblioteca carregada sob demanda. */
-async function decode(source: Source): Promise<Found | null> {
+async function decode(source: Source, limit = 1200): Promise<Found | null> {
   const detector = await (native ??= createNative())
   if (detector) {
     const code = (await detector.detect(source))[0]
     return code?.rawValue ? { value: code.rawValue, place: placeOf(code.cornerPoints ?? []) } : null
   }
-  const image = pixels(source, 1200)
+  const image = pixels(source, limit)
   if (!image) return null
   const code = await read(image)
   if (!code?.data) return null
@@ -74,6 +74,7 @@ export async function decodePhoto(photo: ImageBitmap): Promise<string | null> {
 /** Lê os quadros da câmera. O reparo é mais lento e roda só de vez em quando. */
 export function frameDecoder() {
   let frames = 0
+  // Um quadro sim, outro não em tamanho maior: acha também o código pequeno ou longe.
   return async (video: HTMLVideoElement): Promise<Found> =>
-    (await decode(video).catch(() => null)) ?? { value: ++frames % 4 === 0 ? await decodeDamaged(video, [1200]) : null }
+    (await decode(video, frames % 2 ? 1900 : 1200).catch(() => null)) ?? { value: ++frames % 4 === 0 ? await decodeDamaged(video, [1200]) : null }
 }

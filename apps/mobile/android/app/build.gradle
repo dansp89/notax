@@ -9,6 +9,8 @@ def androidxEspressoCoreVersion = rootProject.ext.androidxEspressoCoreVersion
 
 // A versão é a mesma do site.
 def notaxVersion = (file('../../../web/src/version.ts').text =~ /VERSION = '([^']+)'/)[0][1]
+// O Android só atualiza se este número crescer: 2.0.04 vira 20004.
+def notaxCode = notaxVersion.tokenize('.')*.toInteger().with { it[0] * 10000 + it[1] * 100 + it[2] }
 
 android {
     namespace = "br.notax.app"
@@ -16,7 +18,7 @@ android {
     defaultConfig {
         applicationId "br.notax.app"
         minSdkVersion rootProject.ext.minSdkVersion
-        versionCode 12
+        versionCode notaxCode
         versionName notaxVersion
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {

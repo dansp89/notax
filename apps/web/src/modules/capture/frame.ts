@@ -1,3 +1,5 @@
+import type { Reading } from './findKey'
+
 export interface Point {
   x: number
   y: number
@@ -10,6 +12,8 @@ export interface Place extends Point {
 }
 export interface Found {
   value: string | null
+  /** O que se leu da chave quando ela não passou nas conferências. */
+  draft?: Reading
   place?: Place
 }
 
@@ -47,6 +51,7 @@ export function onScreen(p: Place, video: { videoWidth: number; videoHeight: num
 export interface Word {
   text: string
   bbox: { x0: number; y0: number; x1: number; y1: number }
+  symbols?: { text: string; confidence: number }[]
 }
 /**
  * Região dos grupos de números da chave, mesmo quando ela ainda não pôde ser lida

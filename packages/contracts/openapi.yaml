@@ -620,10 +620,12 @@ paths:
     post:
       tags: [NFC-e]
       summary: Ler a chave de acesso de uma foto
-      description: Envia a foto ao serviço configurado na instalação e devolve só uma chave válida. A foto não é guardada pelo NotaX, e nenhuma nota é criada.
+      description: Envia a foto ao serviço configurado na instalação e devolve uma chave válida ou, com `draft`, o que foi lido para a pessoa completar. A foto não é guardada pelo NotaX, e nenhuma nota é criada.
       operationId: readNfcePhoto
       parameters:
         - $ref: '#/components/parameters/WorkspaceId'
+        - { name: live, in: query, description: Quadro da câmera ao vivo. Faz uma tentativa só e responde mais rápido., schema: { type: boolean, default: false } }
+        - { name: draft, in: query, description: Aceita uma chave incompleta em `draft` quando nenhuma passa nas conferências., schema: { type: boolean, default: false } }
       requestBody:
         required: true
         description: JPEG de até 4 MB e 2600 pixels de lado
@@ -631,7 +633,15 @@ paths:
       responses:
         '200':
           description: Chave lida
-          content: { application/json: { schema: { type: object, required: [accessKey], properties: { accessKey: { type: string } } } } }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [accessKey, draft, doubts]
+                properties:
+                  accessKey: { type: string, description: Vazia quando só há um rascunho }
+                  draft: { type: string, description: 'Os 44 caracteres, com `?` nos ilegíveis' }
+                  doubts: { type: array, items: { type: integer, minimum: 0, maximum: 43 }, description: 'Posições a conferir no papel, a partir de zero' }
         default: { $ref: '#/components/responses/Error' }
   /nfce/sefaz/consultations/challenge:
     post:

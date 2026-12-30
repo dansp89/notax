@@ -50,12 +50,12 @@ type Preset struct {
 // Presets traz, em cada provedor, o modelo de melhor custo primeiro.
 var Presets = []Preset{
 	{OpenAI, "OpenAI", "https://api.openai.com/v1", []Model{
-		{"gpt-6-luna", "GPT-6 Luna: melhor custo-benefício", "low"},
+		{"gpt-6-luna", "GPT-6 Luna: melhor custo-benefício", "medium"},
 		{"gpt-6.1-terra", "GPT-6.1 Terra: intermediário", "low"},
 		{"gpt-6.2-sol", "GPT-6.2 Sol: mais capaz, mais caro", ""},
 	}},
 	{Claude, "Claude", "https://api.anthropic.com/v1", []Model{
-		{"claude-haiku-5-5", "Haiku 5.5: melhor custo-benefício", "low"},
+		{"claude-haiku-5-5", "Haiku 5.5: melhor custo-benefício", "medium"},
 		{"claude-sonnet-5-6", "Sonnet 5.6: intermediário", "low"},
 		{"claude-opus-5-6", "Opus 5.6: mais capaz, mais caro", "low"},
 	}},
@@ -254,7 +254,7 @@ func (s *Service) Test(ctx context.Context, actor identity.ID, in *Input) (TestR
 	if err != nil {
 		return TestResult{}, err
 	}
-	if key, ok := domain.FindAccessKey(text); !ok || key != sampleKey {
+	if key, ok := parse(text).AccessKey(); !ok || key != sampleKey {
 		return TestResult{}, apperr.New(apperr.KindUnprocessable, "PHOTO_READER_MISREAD", "O token e o modelo foram aceitos, mas o modelo não leu a chave do cupom de exemplo. Escolha outro modelo, que aceite imagens.")
 	}
 	return TestResult{c.model, time.Since(began).Milliseconds()}, nil
@@ -284,33 +284,34 @@ func (s *Service) Name(ctx context.Context) (string, error) {
 	return u.Hostname(), nil
 }
 
-// ReadKey devolve só uma chave que passa em todas as conferências. A foto não é guardada.
-func (s *Service) ReadKey(ctx context.Context, jpeg []byte) (domain.AccessKey, error) {
+// ReadKey devolve uma chave conferida ou, sem ela, um rascunho para a pessoa completar. A foto não é guardada.
+func (s *Service) ReadKey(ctx context.Context, jpeg []byte, live bool) (domain.Reading, error) {
 	saved, err := s.Config(ctx)
 	if err != nil {
-		return "", err
+		return domain.Reading{}, err
 	}
 	if !saved.Configured {
-		return "", notConfigured()
+		return domain.Reading{}, notConfigured()
 	}
 	c, err := s.open(saved)
-	var text string
+	var out domain.Reading
 	if err == nil {
-		text, err = ask(ctx, s.client, c, jpeg)
+		limited, cancel := context.WithTimeout(ctx, total)
+		defer cancel()
+		out, err = read(limited, s.client, c, jpeg, live)
 	}
 	if f, ok := errors.AsType[*failure](err); ok {
 		if ctx.Err() != nil {
-			return "", ctx.Err()
+			return domain.Reading{}, ctx.Err()
 		}
 		slog.WarnContext(ctx, "leitura de foto recusada", "provider", saved.Provider, "model", saved.Model, "reason", f.message)
-		return "", apperr.New(apperr.KindUnprocessable, "PHOTO_READER_FAILED", "O serviço que lê as fotos não respondeu. Tente de novo ou digite a chave.")
+		return domain.Reading{}, apperr.New(apperr.KindUnprocessable, "PHOTO_READER_FAILED", "O serviço que lê as fotos não respondeu. Tente de novo ou digite a chave.")
 	}
 	if err != nil {
-		return "", err
+		return domain.Reading{}, err
 	}
-	key, ok := domain.FindAccessKey(text)
-	if !ok {
-		return "", apperr.New(apperr.KindUnprocessable, "KEY_NOT_FOUND", "Não foi possível ler a chave. Fotografe de perto, sem reflexos e com todos os 44 números no quadro.")
+	if out.Key == "" {
+		slog.InfoContext(ctx, "chave não encontrada na foto", "provider", saved.Provider, "model", saved.Model)
 	}
-	return key, nil
+	return out, nil
 }

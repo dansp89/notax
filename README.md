@@ -163,7 +163,7 @@ echo "MAILPIT_PASSWORD=$(openssl rand -hex 24)" >> .env   # em deployments/docke
 
 | Forma | O que acontece |
 |---|---|
-| **Câmera** | Aponte para o QR Code do cupom. Ela continua aberta: passe um cupom atrás do outro e toque em **Concluir** no fim. O quadro encontra o código e vai até ele. Se ele não ler, toque em **Tirar foto** ou aponte para a **Chave de acesso** |
+| **Câmera** | Abre em tela cheia, com lanterna e zoom quando o aparelho tem. Aponte para o QR Code do cupom. Ela continua aberta: passe um cupom atrás do outro e toque em **Concluir** no fim. O quadro encontra o código e vai até ele. Se ele não ler, toque em **Tirar foto** ou aponte para a **Chave de acesso**. Caracteres em dúvida aparecem em vermelho: toque para corrigir. Qualquer outro também pode ser trocado, e a chave só é aceita quando a conta dela fecha |
 | **Fotos** | Arraste, cole ou escolha várias de uma vez, com um cupom por foto. Aceita JPG, PNG, HEIC, AVIF e WebP. Se o QR Code não ler, o NotaX procura a chave de acesso na mesma foto |
 | **Chave de acesso** | Fotografe os números, ou digite os 44 caracteres e escolha **Consultar**. A SEFAZ mostra uma imagem com 4 caracteres, que você digita ali mesmo, sem sair do NotaX |
 
@@ -259,7 +259,7 @@ Opcional e desligada de início. Quando o aparelho não consegue ler a chave de 
 3. Cole o token da API e toque em **Testar**: o NotaX envia um cupom fictício e confere endereço, token e modelo de uma vez.
 4. Salve. **Remover chave** apaga o token e desliga a leitura.
 
-O token fica cifrado no banco e nunca volta para a tela. Só as fotos que o aparelho não conseguiu ler são enviadas, a tela de captura avisa para qual serviço, e o NotaX não as guarda. O uso é cobrado pelo provedor na sua conta; o limite por pessoa fica em **Instalação → Limites → Uso**. A URL precisa ser pública e em HTTPS.
+O token fica cifrado no banco e nunca volta para a tela. Com a câmera aberta, a leitura é ao vivo: se o aparelho não ler em poucos segundos, o NotaX envia um quadro quando a imagem está parada e nítida, sem insistir na mesma cena. O botão **IA** da câmera desliga isso. Só as fotos e os quadros que o aparelho não conseguiu ler são enviados, a tela de captura avisa para qual serviço, e o NotaX não as guarda. O uso é cobrado pelo provedor na sua conta; o limite por pessoa fica em **Instalação → Limites → Uso**. A URL precisa ser pública e em HTTPS.
 
 ### Por variáveis de ambiente
 
@@ -422,7 +422,7 @@ Requer Docker e [Bun](https://bun.sh). O resultado fica em `apps/mobile/android/
 - **Atualizar:** puxe a tela para baixo e solte.
 - **Sem conexão:** as capturas ficam no aparelho e são enviadas quando a conexão volta, com o aplicativo aberto.
 - **Assinatura:** para o APK assinado e para a loja, defina `NOTAX_KEYSTORE`, `NOTAX_KEYSTORE_PASSWORD`, `NOTAX_KEY_ALIAS` e `NOTAX_KEY_PASSWORD`. Nunca coloque a chave no repositório e guarde uma cópia dela com a senha: o Android só aceita atualizar o aplicativo com a mesma chave.
-- **Atualização:** aumente `versionCode` e `versionName` em `apps/mobile/android/app/build.gradle` antes de compilar.
+- **Atualização:** aumente `VERSION` em `apps/web/src/version.ts` antes de compilar. O site e o aplicativo usam esse mesmo número.
 
 Se ainda não tiver uma chave, crie uma com o `keytool`, que vem com o Java, e guarde-a fora do projeto:
 

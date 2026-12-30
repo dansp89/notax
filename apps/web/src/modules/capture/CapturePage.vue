@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useTemplateRef, watch } from 'vue'
 import { UiAlert, UiButton, UiCard, UiInput } from '@notax/ui'
 import { api, ApiError, type CaptureResult, type DocumentDetail, type DocumentSummary, type ImportResult } from '../../lib/api'
 import { toBase64 } from '../../lib/base64'
@@ -10,12 +10,15 @@ import { platform } from '../../lib/platform'
 import { workspace } from '../../lib/session'
 import { playFailed, playSaved, sounds, toggleSounds, wakeSounds } from '../../lib/sounds'
 import { useAction } from '../../lib/useAction'
+import { confirmAction } from '../../lib/dialog'
+import ModalDialog from '../../components/ModalDialog.vue'
 import SefazConsult from '../documents/SefazConsult.vue'
 import CameraReader from './CameraReader.vue'
 import { chunkFiles, isTooLarge } from './chunkFiles'
 import { decodePhoto } from './decodeQr'
 import DropZone from './DropZone.vue'
-import { groupKey } from './findKey'
+import { groupKey, isKey, isSure, type Reading } from './findKey'
+import KeyEditor from './KeyEditor.vue'
 import KeyPhoto from './KeyPhoto.vue'
 import { loadPhoto, PHOTO_TYPES } from './loadPhoto'
 import PendingCard from './PendingCard.vue'
@@ -31,6 +34,10 @@ interface Entry {
   /** Preenchido enquanto a nota ainda não tem os itens. */
   detail?: DocumentDetail
   completing?: boolean
+  /** Leitura que a pessoa ainda precisa completar. */
+  draft?: Reading
+  /** Criada nesta visita: uma correção da chave pode substituí-la. */
+  created?: boolean
 }
 
 const methods: { id: Method; label: string }[] = [
@@ -68,7 +75,7 @@ function add(entry: Omit<Entry, 'id'>) {
 }
 
 function show(result: CaptureResult) {
-  const entry = add({ title: issuerLabel(result.document), message: messages[result.outcome], failed: false, document: result.document })
+  const entry = add({ title: issuerLabel(result.document), message: messages[result.outcome], failed: false, document: result.document, created: result.outcome === 'created' })
   if (result.outcome !== 'duplicate') playSaved()
   if (['xml', 'sefaz'].includes(result.document.dataSource)) return
   const known = entry.message
@@ -128,8 +135,55 @@ function capture(type: 'qr_code' | 'access_key', value: string) {
   })
 }
 
+/** Chave aberta para conferir, e o que fazer com ela depois. */
+const editor = useTemplateRef('editor')
+const editing = ref<{ reading: Reading; done: (key: string) => unknown }>()
+function edit(reading: Reading, done: (key: string) => unknown) {
+  editing.value = { reading, done }
+  editor.value?.show()
+}
+function edited(value: string) {
+  const done = editing.value?.done
+  editor.value?.close()
+  void done?.(value)
+}
+
+/** Corrige a chave de uma nota já guardada. A antiga só é apagada com a confirmação da pessoa. */
+const wrong = ref<Entry[]>([])
+async function correct(from: string, to: string): Promise<boolean> {
+  const before = entries.value.find((e) => e.document?.accessKey === from && e.created)
+  if (!(await receiveReading('key', to))) return false
+  if (before) wrong.value.push(before)
+  void offerRemoval()
+  return true
+}
+async function offerRemoval() {
+  if (filming.value) return // a janela da câmera cobriria a pergunta
+  for (let e = wrong.value.shift(); e; e = wrong.value.shift()) {
+    const { id, accessKey } = e.document!
+    const removed = await confirmAction(
+      { title: 'Apagar a nota com a chave errada?', text: `A chave corrigida já foi salva. A antiga era ${groupKey(accessKey!)}.`, confirm: 'Apagar', cancel: 'Manter as duas', danger: true },
+      () => api('DELETE', `/nfce/documents/${encodeURIComponent(id)}`),
+    )
+    if (!removed) continue
+    entries.value = entries.value.filter((x) => x.document?.id !== id)
+    waiting.delete(accessKey!)
+  }
+}
+watch(filming, (on) => !on && void offerRemoval())
+
+const editSaved = (e: Entry) => edit({ key: e.document!.accessKey!, doubts: [] }, (value) => value !== e.document!.accessKey && correct(e.document!.accessKey!, value))
+const finishDraft = (e: Entry) =>
+  edit(e.draft!, async (value) => {
+    if (await receiveReading('key', value)) entries.value = entries.value.filter((x) => x.id !== e.id)
+  })
+
 /** A chave fotografada já segue para a consulta: falta só o código da imagem. */
-function useKey(value: string) {
+function useKey(reading: Reading) {
+  if (!isSure(reading)) return edit(reading, consultKey)
+  consultKey(reading.key)
+}
+function consultKey(value: string) {
   key.value = groupKey(value)
   consulting.value = key.value
 }
@@ -195,8 +249,8 @@ function receive(selected: File[]) {
 
 /** Devolve true quando a nota foi capturada. */
 async function importPhoto(file: File): Promise<boolean> {
-  const failed = (message: string) => {
-    add({ title: file.name || 'Foto', message, failed: true })
+  const failed = (message: string, draft?: Reading) => {
+    add({ title: file.name || 'Foto', message, failed: true, draft })
     return false
   }
   await new Promise((r) => setTimeout(r, 30)) // deixa a tela mostrar o andamento
@@ -209,7 +263,9 @@ async function importPhoto(file: File): Promise<boolean> {
     if (!value) {
       type = 'access_key'
       progress.value = `${progress.value.replace(/…$/, '')}: QR Code ilegível, procurando a chave de acesso…`
-      value = await keyFromPhoto(photo)
+      const reading = await keyFromPhoto(photo)
+      if (reading && !isKey(reading.key)) return failed('A chave foi lida em parte. Complete os caracteres que faltam.', reading)
+      value = reading?.key ?? null
     }
   } catch (e) {
     return failed(e instanceof ApiError ? e.message : 'O QR Code está ilegível, e o leitor da chave não abriu. Confira a conexão e envie a foto de novo.')
@@ -285,7 +341,7 @@ async function queueFiles(selected: File[]) {
             :busy-text="progress || 'Enviando…'"
             @files="receive"
           />
-          <CameraReader v-model:active="filming" :busy="state.busy" :send="receiveReading" />
+          <CameraReader v-model:active="filming" :busy="state.busy" :service="service" :send="receiveReading" :correct="correct" />
         </div>
         <div v-else class="grid grid-cols-1 gap-4">
           <KeyPhoto :busy="state.busy" :service="service" @read="useKey" />
@@ -305,6 +361,9 @@ async function queueFiles(selected: File[]) {
           <SefazConsult v-if="consulting" :key="consulting" :access-key="consulting" @saved="consulted" @close="consulting = ''" />
         </div>
       </UiCard>
+      <ModalDialog ref="editor" label="Conferir a chave" keep>
+        <KeyEditor v-if="editing" :reading="editing.reading" @confirm="edited" @cancel="editor?.close()" />
+      </ModalDialog>
       <PendingCard v-if="platform.native" />
       <UiAlert v-if="batch" :tone="batch.failed ? 'warning' : 'success'">
         <p role="status">{{ batch.read === 1 ? '1 foto lida' : `${batch.read} fotos lidas` }}{{ batch.failed ? ` e ${batch.failed} com falha. Veja quais na lista abaixo.` : '.' }}</p>
@@ -324,6 +383,8 @@ async function queueFiles(selected: File[]) {
                 <RouterLink :to="{ name: 'document', params: { id: e.document.id } }" class="py-2 underline-offset-4 hover:underline">Ver nota</RouterLink>
               </div>
             </div>
+            <button v-if="e.document?.accessKey && !e.completing" type="button" class="mt-1 block cursor-pointer rounded-lg py-1 text-left font-mono text-xs text-muted hover:text-ink focus-visible:outline-2 focus-visible:outline-brand" title="Corrigir a chave" @click="editSaved(e)">{{ groupKey(e.document.accessKey) }}</button>
+            <UiButton v-if="e.draft" variant="secondary" class="mt-2" @click="finishDraft(e)">Completar a chave</UiButton>
             <template v-if="canComplete(e)">
               <SefazConsult v-if="e.completing" class="mt-3" :access-key="e.detail!.accessKey!" @saved="completed(e, $event)" @close="cancelConsult(e)" />
               <UiButton v-else variant="secondary" class="mt-2" @click="e.completing = true">Trazer os itens da SEFAZ</UiButton>

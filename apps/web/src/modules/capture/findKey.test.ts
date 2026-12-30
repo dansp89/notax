@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test'
-import { findKey, groupKey } from './findKey'
+import { draftOf, findKey, groupKey, problemOf, solve } from './findKey'
 
 /** Emitente e nota fictícios. */
 const digit = (s: string) => {
@@ -37,4 +37,23 @@ test('não devolve uma chave com erro de leitura', () => {
   expect(findKey(key.slice(1))).toBeNull()
   expect(findKey(make('112223330001', '55'))).toBeNull()
   expect(findKey(make('112223330001', '65', '13'))).toBeNull()
+})
+
+const KEY = '13261111222333000181650010000001231123456782'
+const symbols = (text: string, low: number[] = []) => [...text].map((c, i) => ({ text: c, confidence: low.includes(i) ? 40 : 98 }))
+
+test('o rascunho marca o que vale conferir', () => {
+  expect(draftOf(symbols(KEY, [40]))).toEqual({ key: KEY, doubts: [40] })
+  expect(draftOf(symbols(`B${KEY.slice(1)}`))).toEqual({ key: `8${KEY.slice(1)}`, doubts: [0] })
+  expect(draftOf(symbols(KEY))!.doubts).toHaveLength(4)
+  expect(draftOf(symbols(KEY.slice(1)))).toBeNull()
+})
+
+test('diz o que falta e acha o único número que fecha a chave', () => {
+  const missing = `${KEY.slice(0, 40)}?${KEY.slice(41)}`
+  expect(problemOf(missing)).toContain('vermelho')
+  expect(solve(missing, 40)).toBe(KEY[40]!)
+  expect(problemOf(KEY)).toBe('')
+  expect(problemOf(`${KEY.slice(0, 7)}9${KEY.slice(8)}`)).toContain('CNPJ')
+  expect(problemOf(`${KEY.slice(0, 40)}0${KEY.slice(41)}`)).toContain('número errado')
 })

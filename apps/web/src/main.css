@@ -252,16 +252,56 @@ body:has(dialog[open]) {
 }
 
 /* Quadro da câmera: quatro cantos que vão até o código achado. */
+.camera-button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 3rem;
+  min-width: 3rem;
+  border-radius: 999px;
+  background: rgb(0 0 0 / 0.55);
+  color: #fff;
+  font-size: 0.875rem;
+  font-weight: 500;
+  transition:
+    scale 0.15s,
+    background-color 0.15s;
+}
+.camera-button-on {
+  background: var(--brand);
+}
+.camera-shutter {
+  display: grid;
+  place-items: center;
+  width: 4.75rem;
+  height: 4.75rem;
+  border: 4px solid #fff;
+  border-radius: 999px;
+  background: var(--brand);
+  color: #fff;
+  transition: scale 0.15s;
+}
+.camera-shutter:disabled {
+  opacity: 0.7;
+}
+.camera-button:active,
+.camera-shutter:active {
+  scale: 0.92;
+}
+.camera-button:focus-visible,
+.camera-shutter:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
 .viewfinder {
   position: absolute;
   top: 50%;
   left: 50%;
   aspect-ratio: 1;
-  height: 60%;
+  width: min(72%, 50vh);
   transform: translate(-50%, -50%);
-  color: #fff;
+  color: #ea580c; /* branco sumiria sobre o papel */
   pointer-events: none;
-  filter: drop-shadow(0 1px 3px rgb(0 0 0 / 0.5));
   transition:
     left 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15),
     top 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.15),
@@ -272,12 +312,11 @@ body:has(dialog[open]) {
 }
 .viewfinder-wide {
   aspect-ratio: auto;
-  width: 94%;
-  height: 33%;
+  width: min(92%, 60rem);
+  height: min(28%, 13rem);
 }
 .viewfinder-found {
   aspect-ratio: auto;
-  color: #ff9a57;
 }
 .viewfinder-done {
   color: #4ade80;
@@ -314,7 +353,6 @@ body:has(dialog[open]) {
   height: 2px;
   border-radius: 1px;
   background: linear-gradient(90deg, transparent, #ff9a57, transparent);
-  box-shadow: 0 0 12px 1px #ff9a57;
 }
 @media (prefers-reduced-motion: no-preference) {
   .viewfinder:not(.viewfinder-found, .viewfinder-done) i {

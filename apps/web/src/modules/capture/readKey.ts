@@ -1,5 +1,5 @@
 import type { Worker } from 'tesseract.js'
-import { findKey } from './findKey'
+import { draftOf, findKey } from './findKey'
 import { keyRegion, type Found, type Word } from './frame'
 import { toGray } from './repairQr'
 import { findTurn, flatten } from './straighten'
@@ -47,8 +47,11 @@ export const seeKey = (photo: ImageBitmap, patience = PATIENCE) => withReader(pa
   // Desfaz o giro e a escala da imagem preparada para a leitura.
   const scale = scaleOf(photo, ATTEMPTS[0][0]), back = (-turn * Math.PI) / 180
   const x = (region.x0 + region.x1 - width) / 2, y = (region.y0 + region.y1 - height) / 2
+  const { x0, y0, x1, y1 } = region
+  const inside = words.filter(({ bbox: b }) => b.x0 >= x0 && b.x1 <= x1 && b.y0 >= y0 && b.y1 <= y1)
   return {
     value: findKey(data.text),
+    draft: draftOf(inside.flatMap((w) => w.symbols ?? [])) ?? undefined,
     place: {
       x: photo.width / 2 + (x * Math.cos(back) - y * Math.sin(back)) / scale,
       y: photo.height / 2 + (x * Math.sin(back) + y * Math.cos(back)) / scale,
